@@ -7,4 +7,5 @@ RUN bun install --frozen-lockfile --production --ignore-scripts
 COPY . .
 
 EXPOSE 3000
-CMD ["sh", "-c", "bun run db:migrate && bun run src/main.ts"]
+# main.ts applies pending migrations at startup.
+CMD ["bun", "run", "src/main.ts"]
