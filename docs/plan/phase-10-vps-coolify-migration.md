@@ -20,12 +20,16 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 
 - [x] Connect GitHub to Coolify: GitHub App `coolify-valencia-transit-joelvp`, installed only on `valencia-transit`, no PR access. Project `valencia-transit` with environments `production` and `dev`
 - [ ] GitHub webhooks and the CD call (10C) can't reach Coolify while 8000 is firewalled — needs a domain with HTTPS on 443
+- [x] `dev`: Coolify PostgreSQL 17 `postgres-dev`, database `metrovalencia`, private (no public port). Backups still pending
 - [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to S3-compatible storage (e.g. Hetzner Object Storage) — the `users` table can't be re-imported like GTFS
+- [x] `dev`: app `bot-dev` (branch `dev`, Dockerfile, no public domain), env vars runtime-only, created and configured through Coolify's API. Coolify's healthcheck is off: it needs `curl`/`wget` and the Bun image has neither (`/health` answers 200 from inside)
 - [ ] Per environment: create the app from the **`Dockerfile`** (branch `dev` / `main`); `DATABASE_URL` is that environment's Coolify Postgres internal URL
 - [ ] One Telegram bot per environment (already created): only one process may poll a token, so `dev` and `prod` must never share `BOT_TOKEN`
 - [ ] Deploys must stop the old container before starting the new one — two containers polling the same token make Telegram reject one of them. Check Coolify's behaviour and configure it; a few seconds of downtime per deploy is acceptable
 - [x] Optional `FGV_PROXY_URL` secret: only FGV calls go through it (see provider-fgv NOTES)
-- [ ] If the VPS IP is blocked by FGV: run Cloudflare WARP in proxy mode as its own Coolify container on the app's network (the app can't reach the host's `127.0.0.1`), set `FGV_PROXY_URL` to it, and confirm live departures work
+- [x] WARP on the host (official `cloudflare-warp` package, proxy mode on `127.0.0.1:40000`); systemd unit `warp-proxy-bridge` (socat) exposes it only on the `coolify` network gateway. Apps use `FGV_PROXY_URL=http://10.0.1.1:40000` — verified from a container: FGV 200 via proxy, direct times out, port closed from the internet
+- [ ] Confirm live departures work from the deployed bot through the proxy — `dev` script check 2026-12-01: 3/5 live, 2/5 fell back to scheduled (1.5 s budget vs ~0.6–1 s per FGV request through WARP); watch it from the bot before tuning `timeoutMs`
+- [x] `dev` data: GTFS `20261201_090122` imported by hand (`docker cp` + `import:gtfs` in the container; 144 stations, 16,902 trips) and `sync:fgv` mapped 144/144
 - [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `NAP_USERNAME`, `NAP_PASSWORD`, `ADMIN_CHAT_ID`, `APP_ENV` (+ `FGV_PROXY_URL` if needed)
 - [x] Dockerfile runs migrations once (in `main.ts`); the duplicate `db:migrate` in `CMD` was removed
 - [ ] First deploy: verify the container builds and the `/health` endpoint responds
