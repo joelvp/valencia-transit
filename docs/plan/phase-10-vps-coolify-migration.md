@@ -6,21 +6,27 @@ The project outgrew Railway (Phase 2) and later moved to Northflank, but free/ch
 
 ## 10A — Provision the VPS
 
-- [ ] Create a Hetzner Cloud VPS (CX22 or similar — 2 vCPU / 4 GB is plenty for Coolify + two environments), region Falkenstein/Nuremberg, SSH key auth only
-- [ ] **Before anything else, check FGV answers from the VPS IP** — some services block datacenter IPs, and live departures depend on it. Run the same `curl` check as in [phase 9 NOTES](../../src/adapters/out/live-departures/provider-fgv/NOTES.md) a few times (`/estaciones` + `/horarios-prevision-3/15`). If FGV blocks it, revisit provider/region before going further.
-- [ ] Basic hardening: Hetzner Cloud Firewall (SSH only from your IP, 80/443 open), password login disabled, unattended security upgrades
-- [ ] Install Coolify on the VPS (`curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash`) and keep it updated
+- [x] Create a Hetzner Cloud VPS — done 2026-11-30: CX23 (2 vCPU / 4 GB), Helsinki, Ubuntu 24.04, SSH key only
+- [x] **Before anything else, check FGV answers from the VPS IP** (it doesn't: blocked range, so WARP is needed) — some services block datacenter IPs, and live departures depend on it. Run the same `curl` check as in [phase 9 NOTES](../../src/adapters/out/live-departures/provider-fgv/NOTES.md) a few times (`/estaciones` + `/horarios-prevision-3/15`). If FGV blocks it, don't change provider: route FGV through WARP (`FGV_PROXY_URL`, see 10B). Recently transferred Hetzner ranges (46.224.x, 2.31.x, 5.222.x) are blocked; WARP was verified to work from a blocked IP on 2026-11-30.
+- [x] Hetzner Cloud Firewall `valencia-transit-fw`: 80/443 open; 22, 8000, 6001, 6002 only from home IP + mobile range (its exit IP rotates)
+- [x] Unattended security upgrades (enabled by default); root has no password, SSH key only
+- [ ] Set `PasswordAuthentication no` in sshd — not exploitable today (no user has a password), do it together with Tailscale
+- [ ] Tailscale on the server and the laptop, then close 22/8000/6001/6002 to the internet — the mobile exit IP keeps changing
+- [x] Install Coolify (v4.7.10), root account created, `/data/coolify/source/.env` backed up in the password manager
 
 ## 10B — Connect the repo and configure the resources
 
 Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `docker-compose.yml` (which stays local-only, see [database-environments.md](../database-environments.md)).
 
-- [ ] Connect GitHub to Coolify (so it can pull `valencia-transit`)
+- [x] Connect GitHub to Coolify: GitHub App `coolify-valencia-transit-joelvp`, installed only on `valencia-transit`, no PR access. Project `valencia-transit` with environments `production` and `dev`
+- [ ] GitHub webhooks and the CD call (10C) can't reach Coolify while 8000 is firewalled — needs a domain with HTTPS on 443
 - [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to S3-compatible storage (e.g. Hetzner Object Storage) — the `users` table can't be re-imported like GTFS
 - [ ] Per environment: create the app from the **`Dockerfile`** (branch `dev` / `main`); `DATABASE_URL` is that environment's Coolify Postgres internal URL
 - [ ] One Telegram bot per environment (already created): only one process may poll a token, so `dev` and `prod` must never share `BOT_TOKEN`
 - [ ] Deploys must stop the old container before starting the new one — two containers polling the same token make Telegram reject one of them. Check Coolify's behaviour and configure it; a few seconds of downtime per deploy is acceptable
-- [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `NAP_USERNAME`, `NAP_PASSWORD`, `ADMIN_CHAT_ID`, `APP_ENV`
+- [x] Optional `FGV_PROXY_URL` secret: only FGV calls go through it (see provider-fgv NOTES)
+- [ ] If the VPS IP is blocked by FGV: run Cloudflare WARP in proxy mode as its own Coolify container on the app's network (the app can't reach the host's `127.0.0.1`), set `FGV_PROXY_URL` to it, and confirm live departures work
+- [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `NAP_USERNAME`, `NAP_PASSWORD`, `ADMIN_CHAT_ID`, `APP_ENV` (+ `FGV_PROXY_URL` if needed)
 - [x] Dockerfile runs migrations once (in `main.ts`); the duplicate `db:migrate` in `CMD` was removed
 - [ ] First deploy: verify the container builds and the `/health` endpoint responds
 
