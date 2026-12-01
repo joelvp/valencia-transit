@@ -99,3 +99,6 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
   only FGV calls go through it.
 - Measured cost: ~+0.3 s latency. The ~1/10 hung requests happen equally without the proxy
   (FGV's own behaviour, handled by `hedgedFetch`).
+- Through WARP a normal answer takes 0.6–1.1 s, so the 600 ms hedge fired on almost every lookup
+  and the 1.5 s budget dropped live results (2/5 in a 2026-12-01 check). `dev`/`prod` (behind WARP)
+  use `hedgeAfterMs: 1000` and `timeoutMs: 2500`; `local` (direct) keeps 600/1500.
