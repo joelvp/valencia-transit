@@ -4,6 +4,7 @@ export type AppEnv = (typeof APP_ENV_VALUES)[number];
 export interface LocalSecrets {
   APP_ENV: "local";
   DATABASE_URL: string;
+  FGV_PROXY_URL?: string;
 }
 
 export interface DevSecrets {
@@ -13,6 +14,7 @@ export interface DevSecrets {
   ADMIN_CHAT_ID: string;
   NAP_USERNAME: string;
   NAP_PASSWORD: string;
+  FGV_PROXY_URL?: string;
 }
 
 export interface ProdSecrets {
@@ -22,9 +24,14 @@ export interface ProdSecrets {
   ADMIN_CHAT_ID: string;
   NAP_USERNAME: string;
   NAP_PASSWORD: string;
+  FGV_PROXY_URL?: string;
 }
 
 export type Secrets = LocalSecrets | DevSecrets | ProdSecrets;
+
+function optionalEnv(name: string): string | undefined {
+  return process.env[name] || undefined;
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -52,11 +59,13 @@ export function loadSecrets(): Secrets {
       return {
         APP_ENV: "local",
         DATABASE_URL: requireEnv("DATABASE_URL"),
+        FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
       };
     case "dev":
       return {
         APP_ENV: "dev",
         DATABASE_URL: requireEnv("DATABASE_URL"),
+        FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
         NAP_USERNAME: requireEnv("NAP_USERNAME"),
@@ -66,6 +75,7 @@ export function loadSecrets(): Secrets {
       return {
         APP_ENV: "prod",
         DATABASE_URL: requireEnv("DATABASE_URL"),
+        FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
         NAP_USERNAME: requireEnv("NAP_USERNAME"),

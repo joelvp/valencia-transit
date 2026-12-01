@@ -28,6 +28,7 @@ import {
   FgvApiClient,
   FGV_BASE_URL,
 } from "@/adapters/out/live-departures/provider-fgv/FgvApiClient";
+import { proxiedFetch } from "@/adapters/out/live-departures/provider-fgv/proxiedFetch";
 import { hedgedFetch } from "@/adapters/out/live-departures/provider-fgv/hedgedFetch";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import { FgvLiveStationCatalog } from "@/adapters/out/live-departures/provider-fgv/FgvLiveStationCatalog";
@@ -80,12 +81,13 @@ export function createContainer(): Container {
   const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepository);
   const eventBus = new InMemoryEventBus([persistDomainEvents, persistAnalyticsEvents]);
 
+  const fgvFetch = secrets.FGV_PROXY_URL ? proxiedFetch(fetch, secrets.FGV_PROXY_URL) : fetch;
   const liveStationCatalog = new FgvLiveStationCatalog(
-    new FgvApiClient(fetch, FGV_BASE_URL, 30_000),
+    new FgvApiClient(fgvFetch, FGV_BASE_URL, 30_000),
   );
   const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, "metrovalencia");
   const { timeoutMs, hedgeAfterMs } = publicConfig.liveDepartures;
-  const liveFetch = hedgedFetch(fetch, hedgeAfterMs);
+  const liveFetch = hedgedFetch(fgvFetch, hedgeAfterMs);
   const liveClient = new FgvApiClient(liveFetch, FGV_BASE_URL, timeoutMs);
   const liveDepartureProvider = new LiveDepartureProviderFgv(liveStationLinkRepository, liveClient);
 

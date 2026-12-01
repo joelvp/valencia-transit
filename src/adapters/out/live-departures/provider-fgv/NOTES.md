@@ -90,3 +90,12 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
   bot actually needs), and isolating this FGV-specific client entirely behind the
   `LiveDepartureProvider` port so it can be swapped out or disabled without touching the rest of
   the app if FGV ever objects.
+
+## Proxy for blocked hosting IPs
+
+- FGV drops HTTPS from some recently transferred hosting IP ranges (seen on Hetzner 46.224.x,
+  2.31.x, 5.222.x).
+- Setting `FGV_PROXY_URL` to a Cloudflare WARP proxy (e.g. `http://127.0.0.1:40000`) fixes it;
+  only FGV calls go through it.
+- Measured cost: ~+0.3 s latency. The ~1/10 hung requests happen equally without the proxy
+  (FGV's own behaviour, handled by `hedgedFetch`).
