@@ -118,7 +118,16 @@ kept locking us out.
 - **Updates:** `unattended-upgrades` enabled (Ubuntu default).
 - **Docker** 29.x, installed by the Coolify script. Address pool `10.0.0.0/8` in /24 blocks:
   `docker0` 10.0.0.1, `coolify` 10.0.1.1, `source_default` 10.0.2.1.
+- **Coolify's own SSH key:** Coolify manages Docker by SSH-ing into this host as root from its
+  container (`10.0.1.x` → `host.docker.internal:22`, never through the Hetzner firewall). Its private
+  key is in `/data/coolify/ssh/keys/`; the public one is the `coolify` line in
+  `/root/.ssh/authorized_keys`. **Don't remove that line** or deploys stop; regenerate it from Coolify
+  → Keys & Tokens → Private Keys if it gets lost.
 - **Host services we added:** `warp-svc` (Cloudflare) and `warp-proxy-bridge` (socat), see section 4.
+- **All host changes are scripted** in [`ops/server-setup.sh`](../ops/server-setup.sh) (SSH
+  hardening, Tailscale, WARP, the bridge unit and an FGV check). It is idempotent: re-running it on
+  a configured server changes nothing. Run it from the laptop:
+  `ssh root@<SERVER_TS_IP> 'bash -s' < ops/server-setup.sh`.
 
 ## 4. WARP egress proxy (FGV only)
 
@@ -288,19 +297,22 @@ redeploy.
 
 1. Hetzner: create CX23 (or any ≥ 2 vCPU / 4 GB), Ubuntu 24.04, SSH key, no backups; apply
    `valencia-transit-fw` plus a temporary TCP 22 rule for your current IP.
-2. `ssh-keygen -R <old ip>` if the IP is reused; verify the fingerprint. Install Tailscale
-   (`curl -fsSL https://tailscale.com/install.sh | sh`, `tailscale up --hostname=valencia-transit
-   --accept-dns=false`), disable key expiry, then drop the temporary SSH rule; add
-   `10-no-passwords.conf`.
-3. Install Coolify (script above), create the admin account **immediately** (first visitor becomes
-   admin), restore/back up `/data/coolify/source/.env`.
-4. Settings → Advanced: API on, MCP off. Create an API token.
-5. Install WARP + `warp-proxy-bridge` exactly as in section 4; test from a container.
-6. Coolify: project `valencia-transit`, environments `production` + `dev`; GitHub App source
+2. `ssh-keygen -R <old ip>` if the IP is reused; verify the fingerprint.
+3. `ssh root@<new ip> 'bash -s' < ops/server-setup.sh` — open the Tailscale login URL it prints and
+   approve the machine; in the Tailscale admin console **disable its key expiry**. The bridge step
+   warns that Coolify is missing; that's expected on the first run.
+4. Check `ssh root@<SERVER_TS_IP>` works, then delete the temporary TCP 22 rule.
+5. Over Tailscale: install Coolify (script in section 5) and create the admin account at
+   `http://<SERVER_TS_IP>:8000` (the panel is never public, so nobody can claim it first). Back up
+   `/data/coolify/source/.env` to the password manager.
+6. Run `ops/server-setup.sh` again: it creates the WARP bridge on the new `coolify` network and
+   checks FGV (expect 200). Note the `FGV_PROXY_URL` it prints.
+7. Coolify Settings → Advanced: API on, MCP off. Create an API token.
+8. Coolify: project `valencia-transit`, environments `production` + `dev`; GitHub App source
    installed on this repo only.
-7. Per environment: PostgreSQL 17 (private), app from Dockerfile with no domain and healthcheck off,
+9. Per environment: PostgreSQL 17 (private), app from Dockerfile with no domain and healthcheck off,
    env vars from the password manager + `DATABASE_URL` + `FGV_PROXY_URL`.
-8. Deploy, import GTFS, run `sync:fgv`, test a departure search.
+10. Deploy, import GTFS, run `sync:fgv`, test a departure search.
 
 ## 9. Open items
 

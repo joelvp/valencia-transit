@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Prepares the Hetzner host for valencia-transit: SSH hardening, Tailscale and the WARP egress
+# proxy for FGV. Idempotent: safe to re-run; it only changes what differs. See docs/infrastructure.md.
+#
+# Run from the laptop (root on an Ubuntu 24.04 server):
+#   ssh root@<host> 'bash -s' < ops/server-setup.sh
+#
+# Order on a new server: run once (Tailscale prints a login URL to approve), install Coolify,
+# then run again so the WARP bridge can bind to the Coolify Docker network.
+set -euo pipefail
+
+TS_HOSTNAME="${TS_HOSTNAME:-valencia-transit}"
+WARP_PORT=40000
+DOCKER_NETWORK=coolify
+FGV_URL="https://www.fgv.es/fgv/app/ca/api/v1/V/estaciones"
+
+log() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARN: %s\n' "$*" >&2; }
+
+[[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq >/dev/null; }
+
+ssh_hardening() {
+  log "SSH: key-only login"
+  local conf=/etc/ssh/sshd_config.d/10-no-passwords.conf
+  local want=$'PasswordAuthentication no\nKbdInteractiveAuthentication no'
+  if [[ "$(cat "$conf" 2>/dev/null)" != "$want" ]]; then
+    printf '%s\n' "$want" >"$conf"
+    sshd -t
+    systemctl reload ssh
+    echo "written $conf"
+  else
+    echo "unchanged"
+  fi
+}
+
+tailscale_setup() {
+  log "Tailscale"
+  command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+  if [[ "$(tailscale status --json 2>/dev/null | jq -r .BackendState)" == "Running" ]]; then
+    echo "already in the tailnet as $(tailscale ip -4)"
+  else
+    echo "Open the login URL below, approve the machine, then disable its key expiry in the admin console."
+    tailscale up --hostname="$TS_HOSTNAME" --accept-dns=false
+  fi
+}
+
+warp_setup() {
+  log "Cloudflare WARP (proxy mode on 127.0.0.1:$WARP_PORT)"
+  if ! command -v warp-cli >/dev/null; then
+    curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg |
+      gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+    echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" \
+      >/etc/apt/sources.list.d/cloudflare-client.list
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends cloudflare-warp >/dev/null
+    sleep 3
+  fi
+  command -v socat >/dev/null || apt-get install -y -qq socat >/dev/null
+
+  local w=(warp-cli --accept-tos)
+  "${w[@]}" registration show >/dev/null 2>&1 || "${w[@]}" registration new >/dev/null
+  # Proxy mode before connect: the default tunnel mode would route SSH through WARP too.
+  if [[ "$("${w[@]}" settings)" != *"WarpProxy on port $WARP_PORT"* ]]; then
+    "${w[@]}" mode proxy
+    "${w[@]}" proxy port "$WARP_PORT"
+  fi
+  [[ "$("${w[@]}" status)" == *Connected* ]] || "${w[@]}" connect
+  sleep 2
+  "${w[@]}" status | head -1
+}
+
+warp_bridge() {
+  log "warp-proxy-bridge (WARP proxy exposed only on the $DOCKER_NETWORK network)"
+  local gw
+  if ! gw=$(docker network inspect "$DOCKER_NETWORK" -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null); then
+    warn "Docker network '$DOCKER_NETWORK' not found: install Coolify, then re-run this script."
+    return 0
+  fi
+  local unit=/etc/systemd/system/warp-proxy-bridge.service
+  local want
+  want=$(cat <<EOF
+[Unit]
+Description=Expose the local WARP proxy to the $DOCKER_NETWORK Docker network only
+After=docker.service warp-svc.service
+Wants=docker.service warp-svc.service
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:$WARP_PORT,bind=$gw,fork,reuseaddr TCP:127.0.0.1:$WARP_PORT
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+)
+  if [[ "$(cat "$unit" 2>/dev/null)" != "$want" ]]; then
+    printf '%s\n' "$want" >"$unit"
+    systemctl daemon-reload
+    systemctl enable warp-proxy-bridge.service >/dev/null
+    systemctl restart warp-proxy-bridge.service
+    echo "written $unit (bind $gw)"
+  else
+    systemctl enable --now warp-proxy-bridge.service >/dev/null
+    echo "unchanged (bind $gw)"
+  fi
+  echo "Apps use FGV_PROXY_URL=http://$gw:$WARP_PORT"
+
+  log "Check: FGV through the proxy from the $DOCKER_NETWORK network"
+  local code
+  docker pull -q curlimages/curl:8.11.1 >/dev/null
+  code=$(docker run --rm --network "$DOCKER_NETWORK" curlimages/curl:8.11.1 -sS -m 15 -o /dev/null \
+    -w '%{http_code}' -x "http://$gw:$WARP_PORT" "$FGV_URL" || true)
+  docker rmi -f curlimages/curl:8.11.1 >/dev/null 2>&1 || true
+  [[ "$code" == 200 ]] && echo "FGV via WARP: 200" || warn "FGV via WARP returned '$code' (FGV hangs ~1/10 requests; retry before debugging)"
+}
+
+ssh_hardening
+tailscale_setup
+warp_setup
+warp_bridge
+
+log "Done. Manual steps are listed in docs/infrastructure.md (Rebuild the server from scratch)."
