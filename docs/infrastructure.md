@@ -1,0 +1,292 @@
+# Infrastructure — Hetzner VPS + Coolify
+
+How the bot runs in `dev`/`prod`: the server, its firewall, Coolify, the WARP egress proxy, GitHub,
+secrets and the manual runbooks. State as of **2026-12-01** (Phase 10 in progress, see
+[phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migration.md)).
+
+> **This repository is public.** Real IPs, resource UUIDs, the host-key fingerprint and token
+> locations live in a private file outside the repo (`~/.config/coolify/valencia-transit-infra.private.md`,
+> mirrored in the password manager). Here they appear as `<SERVER_IP>`, `<HOME_IP>`, etc.
+> Never commit secrets or those values.
+
+## Overview
+
+```mermaid
+flowchart LR
+  user([Telegram user]) <--> tg[Telegram API]
+  subgraph hetzner["Hetzner Cloud · CX23 · Helsinki"]
+    fw{{Cloud Firewall<br/>valencia-transit-fw}}
+    subgraph host["Ubuntu 24.04 host"]
+      warp[warp-svc<br/>proxy 127.0.0.1:40000]
+      bridge[warp-proxy-bridge<br/>socat 10.0.1.1:40000]
+      subgraph net["Docker network 'coolify' 10.0.1.0/24"]
+        bot[bot-dev<br/>Bun · :3000 /health]
+        pg[(postgres-dev<br/>PG 17)]
+        coolify[Coolify 4.7.10<br/>:8000]
+        traefik[Traefik<br/>:80/:443]
+      end
+    end
+  end
+  bot -- long polling --> tg
+  bot -- DATABASE_URL --> pg
+  bot -- FGV_PROXY_URL --> bridge --> warp
+  warp -- WireGuard tunnel --> cf[Cloudflare WARP edge] --> fgv[FGV API<br/>www.fgv.es]
+  coolify -- GitHub App: clone --> gh[GitHub<br/>joelvp/valencia-transit]
+  gh -. webhooks / CD: blocked until 10C .-> coolify
+  laptop([Laptop]) -- SSH 22 · panel/API 8000 --> fw --> host
+```
+
+Everything outbound from the server leaves directly with `<SERVER_IP>` **except** FGV calls, which
+go through WARP because FGV drops HTTPS from that IP range.
+
+## 1. Hetzner Cloud
+
+| Item         | Value                                                                       |
+| ------------ | --------------------------------------------------------------------------- |
+| Project      | `valencia-transit`                                                          |
+| Server       | `valencia-transit` — CX23 (Cost-Optimized, x86), 2 vCPU, 4 GB RAM, 40 GB SSD |
+| Location     | Helsinki (`hel1`)                                                           |
+| Image        | Ubuntu 24.04 LTS (chosen over 26.04: Coolify only lists ≤ 24.04 as supported) |
+| Networking   | Public IPv4 `<SERVER_IP>` + IPv6 `<SERVER_IPV6>`; no private network         |
+| Backups      | Hetzner backups **off** (Postgres backups belong in Coolify, still pending) |
+| Price        | ~€7.25/month incl. VAT (server €6.64 + IPv4 €0.61), billed hourly           |
+| Account      | ⚠️ 2FA not enabled yet on the Hetzner account                               |
+
+**Availability:** Cost-Optimized (CX/CAX) types have been "Limited availability" since mid-2026 and
+restock for minutes at a time. If the server must be recreated and no CX is offered, check other EU
+locations; any location works now that FGV goes through WARP.
+
+**FGV blocks recently transferred IP ranges.** FGV drops TCP 443 from hosting ranges that changed
+owner recently (stale GeoIP/reputation): Hetzner `46.224.x`, `2.31.x` (Nuremberg) and `5.222.x`
+(Helsinki, Hetzner since 2026-11-15) are all blocked; older ranges such as `142.132.x` work. Range age
+can be checked with RIPEstat:
+`https://stat.ripe.net/data/routing-history/data.json?resource=<ip>`. We don't chase IPs any more —
+WARP (section 4) makes the server IP irrelevant.
+
+**Reused IP:** Hetzner gave the production server the same IPv4 as a deleted test server, so SSH
+warned "REMOTE HOST IDENTIFICATION HAS CHANGED". Expected after recreating a server: compare the
+fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` in the Hetzner web console, then
+`ssh-keygen -R <SERVER_IP>`.
+
+## 2. Firewall (`valencia-transit-fw`)
+
+Hetzner Cloud Firewall, applied to the server. It filters **before** traffic reaches the VM, so
+Docker's own iptables rules cannot bypass it.
+
+| Port      | Proto | Source                          | Purpose                                         |
+| --------- | ----- | ------------------------------- | ----------------------------------------------- |
+| 22        | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | SSH                                             |
+| 8000      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify panel + REST API (plain HTTP)           |
+| 6001      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify realtime (websockets)                   |
+| 6002      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify web terminal                            |
+| 80, 443   | TCP   | Any IPv4 / IPv6                 | Traefik (no app published yet → 503)            |
+| _outbound_ | —    | no rules = everything allowed   | Docker pulls, GitHub, Telegram, WARP            |
+
+Not opened (internal only): `8080` Traefik dashboard, `40000` WARP bridge, `5432` Postgres.
+
+- `<MOBILE_RANGE>` is a whole CIDR because the mobile carrier (CGNAT) rotates the exit IP per
+  connection — two services saw two different IPs in the same minute.
+- **Locked out?** Check your IP (`curl -4 ifconfig.me`; on mobile, also `api.ipify.org`) and add it
+  in Hetzner Console → Firewalls. The Hetzner web console (`>_`) always works.
+- Planned: Tailscale on server + laptop, then close 22/8000/6001/6002 to the internet.
+
+## 3. Host (Ubuntu)
+
+- **SSH:** `root` only, key-based. Root password is locked (`passwd -S` → `L`);
+  `PermitRootLogin without-password`. `PasswordAuthentication` is still `yes` (not exploitable: no
+  account has a password) — set to `no` together with Tailscale.
+- **Updates:** `unattended-upgrades` enabled (Ubuntu default).
+- **Docker** 29.x, installed by the Coolify script. Address pool `10.0.0.0/8` in /24 blocks:
+  `docker0` 10.0.0.1, `coolify` 10.0.1.1, `source_default` 10.0.2.1.
+- **Host services we added:** `warp-svc` (Cloudflare) and `warp-proxy-bridge` (socat), see section 4.
+
+## 4. WARP egress proxy (FGV only)
+
+**Why:** FGV blocks the server's IP range. Cloudflare WARP tunnels the request so FGV sees a
+Cloudflare IP. Decided 2026-11-30 instead of changing provider. Only FGV calls use it; Telegram,
+GitHub, Postgres etc. go direct.
+
+**How it is wired:**
+
+1. Official `cloudflare-warp` package from `pkg.cloudflareclient.com` (apt), registered with the free
+   consumer WARP (`warp-cli registration new`).
+2. `warp-cli mode proxy` + `warp-cli proxy port 40000` → HTTP/SOCKS5 proxy on `127.0.0.1:40000`.
+   Proxy mode does **not** touch the host's routing, so SSH and everything else are unaffected.
+   (Never run `warp-cli connect` in the default tunnel mode on this server: it would route all
+   traffic, SSH included, through WARP.)
+3. Containers can't reach the host's loopback, so the systemd unit
+   `/etc/systemd/system/warp-proxy-bridge.service` runs
+   `socat TCP-LISTEN:40000,bind=10.0.1.1,fork,reuseaddr TCP:127.0.0.1:40000`. It listens **only** on
+   the `coolify` Docker network gateway, not on the public interface (also closed in the firewall).
+4. The app gets `FGV_PROXY_URL=http://10.0.1.1:40000`; `proxiedFetch` adds Bun's `proxy` option to
+   the FGV clients only (see [provider-fgv/NOTES.md](../src/adapters/out/live-departures/provider-fgv/NOTES.md)).
+
+**Measured:** FGV answers 0.6–1.1 s through WARP vs 0.45–0.6 s direct. FGV's own ~1/10 hangs happen
+either way. Hence `dev`/`prod` use `timeoutMs: 2500`, `hedgeAfterMs: 1000` (`local`: 1500/600);
+after the change 10/10 test lookups returned live data.
+
+**Why not a container:** the community image (`caomingjun/warp`) needs `NET_ADMIN` + `/dev/net/tun`
+and third-party code; a host install of the official package is what we tested and auto-updates with
+apt. Trade-off: it is not visible in Coolify's panel.
+
+**Operate:**
+
+```bash
+warp-cli --accept-tos status                  # expect "Connected"
+systemctl status warp-svc warp-proxy-bridge
+# from a container on the coolify network (what the bot does):
+docker run --rm --network coolify curlimages/curl:8.11.1 -sS -o /dev/null -w "%{http_code}\n" \
+  -x http://10.0.1.1:40000 https://www.fgv.es/fgv/app/ca/api/v1/V/estaciones
+# if WARP misbehaves:
+warp-cli --accept-tos disconnect && warp-cli --accept-tos connect
+```
+
+If Coolify ever recreates the `coolify` network with another gateway, update the `bind=` in the
+unit and `FGV_PROXY_URL`.
+
+## 5. Coolify
+
+| Item              | Value                                                                    |
+| ----------------- | ------------------------------------------------------------------------ |
+| Version           | 4.7.10, installed with `curl -fsSL https://cdn.coollabs.io/coolify/install.sh \| bash` |
+| Panel / API       | `http://<SERVER_IP>:8000` (plain HTTP until a domain + HTTPS exist)      |
+| Data              | `/data/coolify/{source,applications,databases,proxy,ssh,…}`             |
+| Instance secrets  | `/data/coolify/source/.env` (APP_KEY, DB/Redis passwords, Pusher keys) — **backed up in the password manager**; without it encrypted data can't be restored |
+| Own containers    | `coolify`, `coolify-db` (PG 15), `coolify-redis`, `coolify-proxy` (Traefik 3), `coolify-proxy-error-pages`, `coolify-sentinel` |
+| RAM               | ~1.1 GB for Coolify itself; ~2.4 GB still free with `dev` running        |
+| Server entry      | `localhost` (Coolify deploys onto its own host)                          |
+| Team / user       | Root Team, single admin account; **registration disabled**               |
+| API               | Enabled, allowlist empty (the firewall is the allowlist). **MCP server disabled** |
+
+### Project layout
+
+```
+Project valencia-transit
+├── production   (empty — Phase 10 still to do)
+└── dev
+    ├── postgres-dev   PostgreSQL 17 (postgres:17-alpine), db "metrovalencia", user "postgres",
+    │                  generated password, private (no public port). Backups: pending.
+    └── bot-dev        Application from GitHub App source, branch "dev", build pack Dockerfile,
+                       port 3000, no domain (fqdn empty), Coolify healthcheck OFF
+```
+
+- **Healthcheck off:** Coolify's check runs `curl`/`wget` inside the container and the `oven/bun`
+  image has neither, so every deploy was marked unhealthy although the bot worked. `/health` still
+  answers 200 (`docker exec <app> bun -e 'console.log((await fetch("http://localhost:3000/health")).status)'`).
+- **No domain:** Coolify auto-assigns an `sslip.io` domain; it was removed so Traefik doesn't publish
+  the bot. The bot needs no inbound traffic (Telegram long polling).
+- **Env vars** (runtime-only, not passed to the Docker build): `APP_ENV=dev`, `DATABASE_URL`
+  (postgres-dev internal URL), `FGV_PROXY_URL=http://10.0.1.1:40000`, `BOT_TOKEN` (dev bot),
+  `ADMIN_CHAT_ID`, `NAP_USERNAME`, `NAP_PASSWORD` (⚠️ placeholders in `dev`, real ones still needed).
+- Migrations run at app start (`main.ts`), so each deploy migrates `postgres-dev`.
+
+### GitHub connection
+
+- Source: GitHub App **`coolify-valencia-transit-joelvp`** on the personal account, created through
+  Coolify's manifest flow.
+- Installed on **`joelvp/valencia-transit` only**. Permissions: contents, metadata and
+  administration **read**; deployments **read/write**; user email read. No pull-request access
+  (preview deployments off).
+- Webhook URL is `http://<SERVER_IP>:8000`, which GitHub can't reach through the firewall → push
+  doesn't auto-deploy. Same for `.github/workflows/cd.yml` (needs `COOLIFY_URL`, `COOLIFY_TOKEN`,
+  `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID` secrets and a reachable Coolify).
+  Both wait for Phase 10C (domain + HTTPS on 443).
+
+## 6. Connections
+
+| From               | To                          | How                                      | Notes                                   |
+| ------------------ | --------------------------- | ---------------------------------------- | --------------------------------------- |
+| bot-dev            | Telegram API                | HTTPS long polling, outbound             | One process per token, or Telegram 409s |
+| bot-dev            | postgres-dev                | `coolify` network, internal hostname     | Never exposed                           |
+| bot-dev            | FGV                         | HTTP proxy `10.0.1.1:40000` → WARP       | Only FGV                                |
+| Coolify            | GitHub                      | GitHub App token, HTTPS clone            | Works (outbound)                        |
+| GitHub / Actions   | Coolify                     | Webhook / `POST /api/v1/deploy`          | ❌ Blocked until 10C                    |
+| Laptop             | Server                      | SSH 22 (key), panel/API 8000             | Only from firewall sources              |
+| Laptop (Claude)    | Coolify API                 | `curl` + bearer token from a local file  | Used for app/env setup and deploys      |
+
+## 7. Secrets and tokens
+
+Source of truth for every secret: **the password manager**, one note per environment. Coolify and
+local files are copies.
+
+| Secret                          | Where it lives                                             | Used by                       | Notes                                                                |
+| ------------------------------- | ---------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------- |
+| Coolify instance `.env`         | Server + password manager                                  | Coolify                       | Needed to restore Coolify                                            |
+| Coolify admin login             | Password manager                                           | You                           |                                                                      |
+| Coolify API token `claude-cli`  | Coolify + laptop `~/.config/coolify/valencia-transit.token` (600) | Claude (curl)          | Root, all resources, **expires 2026-12-31**. Revoke when not needed  |
+| bot-dev secrets                 | Coolify env vars; staging copy `~/.config/coolify/valencia-transit-dev.env` (600) | bot-dev | Copy to the password manager, then delete the local file             |
+| Telegram bot tokens             | @BotFather; one bot per environment                        | bot-dev / bot-prod            | `dev` and `prod` must never share a token                            |
+| `ADMIN_CHAT_ID`                 | Same as above                                              | Error notifications           | From @userinfobot                                                    |
+| NAP credentials                 | NAP portal account                                         | `import:gtfs` download        | Placeholders in `dev` for now                                        |
+| postgres-dev password           | Generated by Coolify, inside `DATABASE_URL`                | bot-dev                       | Readable via API (`internal_db_url`)                                 |
+| GitHub App private key / secret | Coolify (source settings)                                  | Coolify → GitHub              | Regenerable in GitHub → Developer settings                           |
+| SSH key                         | Laptop `~/.ssh/id_ed25519`                                 | You, Claude                   | Registered in the Hetzner project                                    |
+| WARP registration               | `warp-svc` on the server                                   | Host                          | Re-register with `warp-cli registration new`                         |
+| Old Northflank secrets          | Northflank dashboard                                       | —                             | Decommission in 10D                                                  |
+
+Rules: never paste secrets in chat or commit them; stage them in `chmod 600` files and load them
+with `jq`/`curl` so values never get printed.
+
+## 8. Runbooks
+
+All API calls assume `T=$(cat ~/.config/coolify/valencia-transit.token)` and
+`API=http://<SERVER_IP>:8000/api/v1`; UUIDs are in the private file.
+
+**Deploy `dev` by hand** (until CD works):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $T" "$API/deploy?uuid=<BOT_DEV_UUID>"
+curl -s -H "Authorization: Bearer $T" "$API/deployments/<DEPLOYMENT_UUID>" | jq -r .status
+```
+
+**Logs:** `ssh root@<SERVER_IP> 'docker logs --tail 100 $(docker ps -qf name=<BOT_DEV_UUID>)'`
+
+**Import GTFS by hand** (until Phase 11 automates it): put the zip in `data/gtfs/` (git-ignored,
+keep the original file name — the feed id is derived from it), then:
+
+```bash
+Z=<file>.zip
+scp data/gtfs/$Z root@<SERVER_IP>:/tmp/
+ssh root@<SERVER_IP> "c=\$(docker ps --format '{{.Names}}' -f name=<BOT_DEV_UUID>); \
+  docker cp /tmp/$Z \$c:/tmp/ && rm /tmp/$Z && \
+  docker exec \$c bun run scripts/import-gtfs.ts /tmp/$Z && \
+  docker exec \$c bun run scripts/sync-fgv-station-ids.ts && docker exec \$c rm /tmp/$Z"
+```
+
+`sync:fgv` must follow every import or the bot shows no live times. Last import: `20261201_090122`
+(144 stations, 16,902 trips, 144/144 FGV links).
+
+**Check live departures from the server:**
+`docker exec <app> bun run scripts/test-departures.ts Xàtiva Benimaclet` — "Live departures failed"
+in the output means it fell back to the timetable.
+
+**Update an env var:** `PATCH $API/applications/<uuid>/envs/bulk` with
+`{"data":[{"key":…,"value":…,"is_literal":true,"is_buildtime":false,"is_runtime":true}]}`, then
+redeploy.
+
+### Rebuild the server from scratch
+
+1. Hetzner: create CX23 (or any ≥ 2 vCPU / 4 GB), Ubuntu 24.04, SSH key, no backups; apply
+   `valencia-transit-fw` (update source IPs first).
+2. `ssh-keygen -R <old ip>` if the IP is reused; verify the fingerprint.
+3. Install Coolify (script above), create the admin account **immediately** (first visitor becomes
+   admin), restore/back up `/data/coolify/source/.env`.
+4. Settings → Advanced: API on, MCP off. Create an API token.
+5. Install WARP + `warp-proxy-bridge` exactly as in section 4; test from a container.
+6. Coolify: project `valencia-transit`, environments `production` + `dev`; GitHub App source
+   installed on this repo only.
+7. Per environment: PostgreSQL 17 (private), app from Dockerfile with no domain and healthcheck off,
+   env vars from the password manager + `DATABASE_URL` + `FGV_PROXY_URL`.
+8. Deploy, import GTFS, run `sync:fgv`, test a departure search.
+
+## 9. Open items
+
+Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migration.md):
+
+- `production` environment (Postgres, app, prod bot token) and cut-over; decommission Northflank.
+- Scheduled Postgres backups to S3-compatible storage (the `users` table can't be re-imported).
+- Domain + HTTPS on 443 → GitHub webhooks and CD (10C); then revisit the API allowlist.
+- Deploys must stop the old container before starting the new one (two pollers → Telegram 409).
+- Tailscale; then `PasswordAuthentication no` and close 22/8000/6001/6002 publicly.
+- Enable 2FA on the Hetzner account.
+- Real NAP credentials in `dev`.
