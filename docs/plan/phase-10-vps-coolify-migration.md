@@ -8,10 +8,10 @@ The project outgrew Railway (Phase 2) and later moved to Northflank, but free/ch
 
 - [x] Create a Hetzner Cloud VPS — done 2026-11-30: CX23 (2 vCPU / 4 GB), Helsinki, Ubuntu 24.04, SSH key only — full setup in [infrastructure.md](../infrastructure.md)
 - [x] **Before anything else, check FGV answers from the VPS IP** (it doesn't: blocked range, so WARP is needed) — some services block datacenter IPs, and live departures depend on it. Run the same `curl` check as in [phase 9 NOTES](../../src/adapters/out/live-departures/provider-fgv/NOTES.md) a few times (`/estaciones` + `/horarios-prevision-3/15`). If FGV blocks it, don't change provider: route FGV through WARP (`FGV_PROXY_URL`, see 10B). Recently transferred Hetzner ranges (46.224.x, 2.31.x, 5.222.x) are blocked; WARP was verified to work from a blocked IP on 2026-11-30.
-- [x] Hetzner Cloud Firewall `valencia-transit-fw`: 80/443 open; 22, 8000, 6001, 6002 only from home IP + mobile range (values in the private infra file)
+- [x] Hetzner Cloud Firewall `valencia-transit-fw`: only 80/443 (TCP) and 41641 (UDP, Tailscale) open
 - [x] Unattended security upgrades (enabled by default); root has no password, SSH key only
-- [ ] Set `PasswordAuthentication no` in sshd — not exploitable today (no user has a password), do it together with Tailscale
-- [ ] Tailscale on the server and the laptop, then close 22/8000/6001/6002 to the internet — the mobile exit IP keeps changing
+- [x] SSH passwords off (`PasswordAuthentication no`, `/etc/ssh/sshd_config.d/10-no-passwords.conf`) — 2026-12-02
+- [x] Tailscale on the server (key expiry off) and the laptop; 22/8000/6001/6002 closed to the internet, UDP 41641 open for direct Tailscale links — 2026-12-02
 - [x] Install Coolify (v4.7.10), root account created, `/data/coolify/source/.env` backed up in the password manager
 
 ## 10B — Connect the repo and configure the resources

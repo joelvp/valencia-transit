@@ -1,7 +1,7 @@
 # Infrastructure — Hetzner VPS + Coolify
 
 How the bot runs in `dev`/`prod`: the server, its firewall, Coolify, the WARP egress proxy, GitHub,
-secrets and the manual runbooks. State as of **2026-12-01** (Phase 10 in progress, see
+secrets and the manual runbooks. State as of **2026-12-02** (Phase 10 in progress, see
 [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migration.md)).
 
 > **This repository is public.** Real IPs, resource UUIDs, the host-key fingerprint and token
@@ -33,7 +33,8 @@ flowchart LR
   warp -- WireGuard tunnel --> cf[Cloudflare WARP edge] --> fgv[FGV API<br/>www.fgv.es]
   coolify -- GitHub App: clone --> gh[GitHub<br/>joelvp/valencia-transit]
   gh -. webhooks / CD: blocked until 10C .-> coolify
-  laptop([Laptop]) -- SSH 22 · panel/API 8000 --> fw --> host
+  laptop([Laptop]) -- Tailscale: SSH 22 · panel/API 8000 --> host
+  internet([Internet]) -- 80/443 only --> fw --> traefik
 ```
 
 Everything outbound from the server leaves directly with `<SERVER_IP>` **except** FGV calls, which
@@ -73,28 +74,47 @@ fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` in the Hetzn
 Hetzner Cloud Firewall, applied to the server. It filters **before** traffic reaches the VM, so
 Docker's own iptables rules cannot bypass it.
 
-| Port      | Proto | Source                          | Purpose                                         |
-| --------- | ----- | ------------------------------- | ----------------------------------------------- |
-| 22        | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | SSH                                             |
-| 8000      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify panel + REST API (plain HTTP)           |
-| 6001      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify realtime (websockets)                   |
-| 6002      | TCP   | `<HOME_IP>`, `<MOBILE_RANGE>`   | Coolify web terminal                            |
-| 80, 443   | TCP   | Any IPv4 / IPv6                 | Traefik (no app published yet → 503)            |
-| _outbound_ | —    | no rules = everything allowed   | Docker pulls, GitHub, Telegram, WARP            |
+Since 2026-12-02 nothing administrative is reachable from the internet; admin access goes through
+Tailscale (section 2b).
 
-Not opened (internal only): `8080` Traefik dashboard, `40000` WARP bridge, `5432` Postgres.
+| Port       | Proto | Source                        | Purpose                                            |
+| ---------- | ----- | ----------------------------- | -------------------------------------------------- |
+| 80, 443    | TCP   | Any IPv4 / IPv6               | Traefik (no app published yet → 503)               |
+| 41641      | UDP   | Any IPv4 / IPv6               | Tailscale direct (WireGuard) connections           |
+| _outbound_ | —     | no rules = everything allowed | Docker pulls, GitHub, Telegram, WARP, Tailscale    |
 
-- `<MOBILE_RANGE>` is a whole CIDR because the mobile carrier (CGNAT) rotates the exit IP per
-  connection — two services saw two different IPs in the same minute.
-- **Locked out?** Check your IP (`curl -4 ifconfig.me`; on mobile, also `api.ipify.org`) and add it
-  in Hetzner Console → Firewalls. The Hetzner web console (`>_`) always works.
-- Planned: Tailscale on server + laptop, then close 22/8000/6001/6002 to the internet.
+Closed to the internet: `22` SSH, `8000` Coolify panel/API, `6001` realtime, `6002` web terminal
+(all reachable over Tailscale), plus `8080` Traefik dashboard, `40000` WARP bridge and `5432`
+Postgres, which were never opened.
+
+- UDP 41641 only lets authenticated tailnet peers in. Without it Tailscale still works through its
+  DERP relays, just slower (e.g. from mobile data).
+- **Locked out?** The Hetzner web console (`>_`) works without SSH or the firewall. As a last resort,
+  add a temporary TCP 22 rule for your current IP (`curl -4 ifconfig.me`) and remove it afterwards.
+
+## 2b. Tailscale (admin access)
+
+Private WireGuard mesh ("tailnet", free plan, account `joelvp@github`) between the laptop and the
+server. Replaces firewall allow-lists: the mobile carrier rotates the exit IP per connection, which
+kept locking us out.
+
+| Machine            | Tailscale IP          | Notes                                                    |
+| ------------------ | --------------------- | -------------------------------------------------------- |
+| `valencia-transit` | `<SERVER_TS_IP>`      | Server. **Key expiry disabled** (else access dies after 180 days) |
+| `omen-joel`        | `<LAPTOP_TS_IP>`      | Laptop (Arch/Omarchy, `tailscaled` service)              |
+
+- Server joined with `tailscale up --hostname=valencia-transit --accept-dns=false` (official install
+  script). `--accept-dns=false` keeps the host's and Docker's DNS untouched.
+- Use `ssh root@<SERVER_TS_IP>` and `http://<SERVER_TS_IP>:8000` for the panel/API. Traffic on the
+  `tailscale0` interface never touches the Hetzner firewall, so 6001/6002 work too.
+- Check: `tailscale status`, `tailscale ping valencia-transit` ("via <SERVER_IP>:41641" = direct).
+- New device: install Tailscale, log in with the same account, approve it in the admin console.
 
 ## 3. Host (Ubuntu)
 
-- **SSH:** `root` only, key-based. Root password is locked (`passwd -S` → `L`);
-  `PermitRootLogin without-password`. `PasswordAuthentication` is still `yes` (not exploitable: no
-  account has a password) — set to `no` together with Tailscale.
+- **SSH:** `root` only, key-based, reachable only over Tailscale. Root password is locked
+  (`passwd -S` → `L`); `PermitRootLogin without-password`. Passwords and keyboard-interactive auth
+  are off (`/etc/ssh/sshd_config.d/10-no-passwords.conf`).
 - **Updates:** `unattended-upgrades` enabled (Ubuntu default).
 - **Docker** 29.x, installed by the Coolify script. Address pool `10.0.0.0/8` in /24 blocks:
   `docker0` 10.0.0.1, `coolify` 10.0.1.1, `source_default` 10.0.2.1.
@@ -149,7 +169,7 @@ unit and `FGV_PROXY_URL`.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | Version           | 4.7.10, installed with `curl -fsSL https://cdn.coollabs.io/coolify/install.sh \| bash` |
-| Panel / API       | `http://<SERVER_IP>:8000` (plain HTTP until a domain + HTTPS exist)      |
+| Panel / API       | `http://<SERVER_TS_IP>:8000`, over Tailscale only (plain HTTP inside the WireGuard tunnel) |
 | Data              | `/data/coolify/{source,applications,databases,proxy,ssh,…}`             |
 | Instance secrets  | `/data/coolify/source/.env` (APP_KEY, DB/Redis passwords, Pusher keys) — **backed up in the password manager**; without it encrypted data can't be restored |
 | Own containers    | `coolify`, `coolify-db` (PG 15), `coolify-redis`, `coolify-proxy` (Traefik 3), `coolify-proxy-error-pages`, `coolify-sentinel` |
@@ -187,7 +207,7 @@ Project valencia-transit
 - Installed on **`joelvp/valencia-transit` only**. Permissions: contents, metadata and
   administration **read**; deployments **read/write**; user email read. No pull-request access
   (preview deployments off).
-- Webhook URL is `http://<SERVER_IP>:8000`, which GitHub can't reach through the firewall → push
+- Webhook URL is `http://<SERVER_IP>:8000`, which GitHub can't reach (8000 is closed to the internet) → push
   doesn't auto-deploy. Same for `.github/workflows/cd.yml` (needs `COOLIFY_URL`, `COOLIFY_TOKEN`,
   `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID` secrets and a reachable Coolify).
   Both wait for Phase 10C (domain + HTTPS on 443).
@@ -201,7 +221,7 @@ Project valencia-transit
 | bot-dev            | FGV                         | HTTP proxy `10.0.1.1:40000` → WARP       | Only FGV                                |
 | Coolify            | GitHub                      | GitHub App token, HTTPS clone            | Works (outbound)                        |
 | GitHub / Actions   | Coolify                     | Webhook / `POST /api/v1/deploy`          | ❌ Blocked until 10C                    |
-| Laptop             | Server                      | SSH 22 (key), panel/API 8000             | Only from firewall sources              |
+| Laptop             | Server                      | Tailscale → SSH 22 (key), panel/API 8000 | Not reachable from the internet         |
 | Laptop (Claude)    | Coolify API                 | `curl` + bearer token from a local file  | Used for app/env setup and deploys      |
 
 ## 7. Secrets and tokens
@@ -230,7 +250,7 @@ with `jq`/`curl` so values never get printed.
 ## 8. Runbooks
 
 All API calls assume `T=$(cat ~/.config/coolify/valencia-transit.token)` and
-`API=http://<SERVER_IP>:8000/api/v1`; UUIDs are in the private file.
+`API=http://<SERVER_TS_IP>:8000/api/v1`; UUIDs are in the private file.
 
 **Deploy `dev` by hand** (until CD works):
 
@@ -239,15 +259,15 @@ curl -s -X POST -H "Authorization: Bearer $T" "$API/deploy?uuid=<BOT_DEV_UUID>"
 curl -s -H "Authorization: Bearer $T" "$API/deployments/<DEPLOYMENT_UUID>" | jq -r .status
 ```
 
-**Logs:** `ssh root@<SERVER_IP> 'docker logs --tail 100 $(docker ps -qf name=<BOT_DEV_UUID>)'`
+**Logs:** `ssh root@<SERVER_TS_IP> 'docker logs --tail 100 $(docker ps -qf name=<BOT_DEV_UUID>)'`
 
 **Import GTFS by hand** (until Phase 11 automates it): put the zip in `data/gtfs/` (git-ignored,
 keep the original file name — the feed id is derived from it), then:
 
 ```bash
 Z=<file>.zip
-scp data/gtfs/$Z root@<SERVER_IP>:/tmp/
-ssh root@<SERVER_IP> "c=\$(docker ps --format '{{.Names}}' -f name=<BOT_DEV_UUID>); \
+scp data/gtfs/$Z root@<SERVER_TS_IP>:/tmp/
+ssh root@<SERVER_TS_IP> "c=\$(docker ps --format '{{.Names}}' -f name=<BOT_DEV_UUID>); \
   docker cp /tmp/$Z \$c:/tmp/ && rm /tmp/$Z && \
   docker exec \$c bun run scripts/import-gtfs.ts /tmp/$Z && \
   docker exec \$c bun run scripts/sync-fgv-station-ids.ts && docker exec \$c rm /tmp/$Z"
@@ -267,8 +287,11 @@ redeploy.
 ### Rebuild the server from scratch
 
 1. Hetzner: create CX23 (or any ≥ 2 vCPU / 4 GB), Ubuntu 24.04, SSH key, no backups; apply
-   `valencia-transit-fw` (update source IPs first).
-2. `ssh-keygen -R <old ip>` if the IP is reused; verify the fingerprint.
+   `valencia-transit-fw` plus a temporary TCP 22 rule for your current IP.
+2. `ssh-keygen -R <old ip>` if the IP is reused; verify the fingerprint. Install Tailscale
+   (`curl -fsSL https://tailscale.com/install.sh | sh`, `tailscale up --hostname=valencia-transit
+   --accept-dns=false`), disable key expiry, then drop the temporary SSH rule; add
+   `10-no-passwords.conf`.
 3. Install Coolify (script above), create the admin account **immediately** (first visitor becomes
    admin), restore/back up `/data/coolify/source/.env`.
 4. Settings → Advanced: API on, MCP off. Create an API token.
@@ -287,6 +310,6 @@ Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migrati
 - Scheduled Postgres backups to S3-compatible storage (the `users` table can't be re-imported).
 - Domain + HTTPS on 443 → GitHub webhooks and CD (10C); then revisit the API allowlist.
 - Deploys must stop the old container before starting the new one (two pollers → Telegram 409).
-- Tailscale; then `PasswordAuthentication no` and close 22/8000/6001/6002 publicly.
+- Optional: Tailscale on the phone for emergencies.
 - Enable 2FA on the Hetzner account.
 - Real NAP credentials in `dev`.
