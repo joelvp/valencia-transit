@@ -49,7 +49,7 @@ go through WARP because FGV drops HTTPS from that IP range.
 | Location     | Helsinki (`hel1`)                                                           |
 | Image        | Ubuntu 24.04 LTS (chosen over 26.04: Coolify only lists ≤ 24.04 as supported) |
 | Networking   | Public IPv4 `<SERVER_IP>` + IPv6 `<SERVER_IPV6>`; no private network         |
-| Backups      | Hetzner backups **off** (Postgres backups belong in Coolify, still pending) |
+| Backups      | Hetzner backups **off** (Postgres backups go to R2 from Coolify, see [Backups](#backups)) |
 | Price        | ~€7.25/month incl. VAT (server €6.64 + IPv4 €0.61), billed hourly           |
 | Account      | ⚠️ 2FA not enabled yet on the Hetzner account                               |
 
@@ -194,7 +194,7 @@ Project valencia-transit
 ├── production   (empty — Phase 10 still to do)
 └── dev
     ├── postgres-dev   PostgreSQL 17 (postgres:17-alpine), db "metrovalencia", user "postgres",
-    │                  generated password, private (no public port). Backups: pending.
+    │                  generated password, private (no public port). Backups: daily → R2.
     └── bot-dev        Application from GitHub App source, branch "dev", build pack Dockerfile,
                        port 3000, no domain (fqdn empty), Coolify healthcheck OFF
 ```
@@ -242,7 +242,7 @@ local files are copies.
 | ------------------------------- | ---------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------- |
 | Coolify instance `.env`         | Server + password manager                                  | Coolify                       | Needed to restore Coolify                                            |
 | Coolify admin login             | Password manager                                           | You                           |                                                                      |
-| Coolify API token `claude-cli`  | Coolify + laptop `~/.config/coolify/valencia-transit.token` (600) | Claude (curl)          | Root, all resources, **expires 2026-12-31**. Revoke when not needed  |
+| Coolify API token `claude-cli`  | Coolify + laptop `~/.config/coolify/valencia-transit.token` (600) | Claude (curl)          | `read` + `write` + `deploy` since 2026-12-06 (was root): secrets hidden, no deletes. **Expires 2026-12-31**; revoke after Phase 10 |
 | bot-dev secrets                 | Coolify env vars; staging copy `~/.config/coolify/valencia-transit-dev.env` (600) | bot-dev | Copy to the password manager, then delete the local file             |
 | Telegram bot tokens             | @BotFather; one bot per environment                        | bot-dev / bot-prod            | `dev` and `prod` must never share a token                            |
 | `ADMIN_CHAT_ID`                 | Same as above                                              | Error notifications           | From @userinfobot                                                    |
@@ -314,12 +314,46 @@ redeploy.
    env vars from the password manager + `DATABASE_URL` + `FGV_PROXY_URL`.
 10. Deploy, import GTFS, run `sync:fgv`, test a departure search.
 
+## Backups
+
+Decided 2026-12-06. Coolify takes a **daily full `pg_dump`** of each environment's Postgres and
+uploads it to **Cloudflare R2**, keeping **30 days**.
+
+- **Why R2:** free up to 10 GB, no egress fees, and a different provider than the server, so
+  losing the Hetzner server or account doesn't take the backups with it.
+- **Why a full dump:** it's ~2.2 MB compressed (dev, 2026-12-06; `passing_times` is 51 of 63 MB
+  raw). A dump of only our own tables is 13 KB, but Coolify can't exclude tables, so it would need
+  a custom script, and a restore would depend on getting the same GTFS version back from the NAP.
+- **What can't be rebuilt:** `users`, `user_identities`, `analytics_events`, `domain_events`.
+  GTFS tables come back with `import:gtfs`, and `fgv_station_ids` with `sync:fgv`.
+### Setup (`dev`, 2026-12-06)
+
+- **R2:** bucket `valencia-transit-backups` in the personal Cloudflare account. Account API token
+  `coolify-backups`, Object Read & Write on that bucket only, no expiry; keys in the password manager.
+- **Coolify S3 storage `r2-backups`:** host `<ACCOUNT_ID>.r2.cloudflarestorage.com`, region `auto`,
+  path-style URLs on.
+- **`postgres-dev` schedule:** `30 3 * * *` (server time, UTC), database `metrovalencia`
+  (`pg_dump -Fc`), 30 days kept in R2, last 7 kept on the server, alert if none in 2 days.
+- **Verified:** first dump (2.2 MB) landed in R2 and restored cleanly into a fresh
+  `postgres:17-alpine` with matching row counts.
+
+### Restore
+
+1. Download the `.dmp`: Cloudflare dashboard → R2 → bucket, or
+   `bunx wrangler r2 object get "valencia-transit-backups/<key>" --remote --file dev.dmp`.
+2. Copy it into the target Postgres container and run
+   `pg_restore -U postgres -d metrovalencia --clean --if-exists --no-owner dev.dmp`.
+3. Restart the bot. No `import:gtfs` or `sync:fgv` needed: the dump has every table.
+
+- **Plan B if every backup is lost:** run `import:gtfs` + `sync:fgv`. The bot works again;
+  only users and history are gone.
+
 ## 9. Open items
 
 Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migration.md):
 
 - `production` environment (Postgres, app, prod bot token) and cut-over; decommission Northflank.
-- Scheduled Postgres backups to S3-compatible storage (the `users` table can't be re-imported).
+- Scheduled Postgres backups to Cloudflare R2 (the `users` table can't be re-imported) — see [Backups](#backups).
 - Domain + HTTPS on 443 → GitHub webhooks and CD (10C); then revisit the API allowlist.
 - Deploys must stop the old container before starting the new one (two pollers → Telegram 409).
 - Optional: Tailscale on the phone for emergencies.

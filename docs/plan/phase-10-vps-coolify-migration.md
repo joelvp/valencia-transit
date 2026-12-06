@@ -20,8 +20,8 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 
 - [x] Connect GitHub to Coolify: GitHub App `coolify-valencia-transit-joelvp`, installed only on `valencia-transit`, no PR access. Project `valencia-transit` with environments `production` and `dev`
 - [ ] GitHub webhooks and the CD call (10C) can't reach Coolify while 8000 is firewalled — needs a domain with HTTPS on 443
-- [x] `dev`: Coolify PostgreSQL 17 `postgres-dev`, database `metrovalencia`, private (no public port). Backups still pending
-- [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to S3-compatible storage (e.g. Hetzner Object Storage) — the `users` table can't be re-imported like GTFS
+- [x] `dev`: Coolify PostgreSQL 17 `postgres-dev`, database `metrovalencia`, private (no public port). Daily backups to R2 since 2026-12-06, restore tested
+- [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to Cloudflare R2 — the `users` table can't be re-imported like GTFS. Decided 2026-12-06: daily full dump (~2.2 MB compressed), 30 days kept; skipping GTFS tables would save ~65 MB and need a custom script, see [infrastructure.md](../infrastructure.md#backups)
 - [x] `dev`: app `bot-dev` (branch `dev`, Dockerfile, no public domain), env vars runtime-only, created and configured through Coolify's API. Coolify's healthcheck is off: it needs `curl`/`wget` and the Bun image has neither (`/health` answers 200 from inside)
 - [ ] Per environment: create the app from the **`Dockerfile`** (branch `dev` / `main`); `DATABASE_URL` is that environment's Coolify Postgres internal URL
 - [ ] One Telegram bot per environment (already created): only one process may poll a token, so `dev` and `prod` must never share `BOT_TOKEN`
@@ -52,6 +52,6 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [ ] Run `bun run sync:fgv` on the new instance after the import — without the station links the bot never shows live times
 - [ ] Decommission the Northflank services (`prod-metrovalencia-bot`, `dev-metrovalencia-bot`)
 - [ ] Remove `NORTHFLANK_API_KEY` secret from the GitHub repo settings
-- [ ] Update `CLAUDE.md` / `.env.example` comments that still reference Northflank
+- [x] Update `CLAUDE.md` / `.env.example` comments that still reference Northflank — none left (checked 2026-12-06)
 
 **Exit criteria**: Bot is live and responding from the Hetzner VPS via Coolify. Pushing to `dev`/`main` redeploys automatically. Northflank is fully decommissioned.

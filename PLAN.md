@@ -72,7 +72,7 @@ Detailed checklists live in [`docs/plan/`](./docs/plan/), one file per phase —
 | 7     | Event Bus & Event Store                                | ✅ Done                       | [phase-7-event-bus.md](./docs/plan/phase-7-event-bus.md)                           |
 | 8     | UX & Usability                                         | ✅ Done                       | [phase-8-ux-usability.md](./docs/plan/phase-8-ux-usability.md)                     |
 | 9     | Live Departures (FGV real-time provider)               | ✅ Done                       | [phase-9-live-departures-fgv.md](./docs/plan/phase-9-live-departures-fgv.md)       |
-| 10    | Migrate Deployment: Northflank → Hetzner VPS + Coolify | ⏸️ Postponed (after Phase 9)  | [phase-10-vps-coolify-migration.md](./docs/plan/phase-10-vps-coolify-migration.md) |
+| 10    | Migrate Deployment: Northflank → Hetzner VPS + Coolify | 🚧 In progress                | [phase-10-vps-coolify-migration.md](./docs/plan/phase-10-vps-coolify-migration.md) |
 | 11    | Automatic GTFS Download & Version Detection            | ⏸️ Postponed (after Phase 10) | [phase-11-gtfs-auto-download.md](./docs/plan/phase-11-gtfs-auto-download.md)       |
 | 12    | Hardening                                              | ⬜ Not started                | [phase-12-hardening.md](./docs/plan/phase-12-hardening.md)                         |
 
