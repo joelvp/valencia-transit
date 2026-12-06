@@ -196,7 +196,8 @@ Project valencia-transit
     ├── postgres-dev   PostgreSQL 17 (postgres:17-alpine), db "metrovalencia", user "postgres",
     │                  generated password, private (no public port). Backups: daily → R2.
     └── bot-dev        Application from GitHub App source, branch "dev", build pack Dockerfile,
-                       port 3000, no domain (fqdn empty), Coolify healthcheck OFF
+                       port 3000, no domain (fqdn empty), Coolify healthcheck OFF,
+                       consistent container name ON (stop old → start new, no two pollers)
 ```
 
 - **Healthcheck off:** Coolify's check runs `curl`/`wget` inside the container and the `oven/bun`
@@ -355,7 +356,6 @@ Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migrati
 - `production` environment (Postgres, app, prod bot token) and cut-over; decommission Northflank.
 - Scheduled Postgres backups to Cloudflare R2 (the `users` table can't be re-imported) — see [Backups](#backups).
 - Domain + HTTPS on 443 → GitHub webhooks and CD (10C); then revisit the API allowlist.
-- Deploys must stop the old container before starting the new one (two pollers → Telegram 409).
 - Optional: Tailscale on the phone for emergencies.
 - Enable 2FA on the Hetzner account.
 - Real NAP credentials in `dev`.

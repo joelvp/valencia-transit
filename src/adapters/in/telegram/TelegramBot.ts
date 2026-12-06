@@ -141,6 +141,10 @@ export class TelegramBot {
     await this.bot.start();
   }
 
+  async stop(): Promise<void> {
+    await this.bot.stop();
+  }
+
   async restoreCommandScopes(languages: Map<string, string>): Promise<void> {
     for (const [chatId, lang] of languages) {
       if (lang === "val" || lang === "en") {

@@ -2,6 +2,7 @@ import { serve } from "bun";
 import { createContainer } from "@/adapters/container";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { logger } from "@/config/logger";
+import { registerGracefulShutdown } from "@/config/gracefulShutdown";
 import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import { FindStation } from "@/core/application/query/FindStation";
 import { ListLines } from "@/core/application/query/ListLines";
@@ -71,7 +72,7 @@ const bot = new TelegramBot(
 );
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;
-serve({
+const healthServer = serve({
   port,
   fetch(req) {
     const { pathname } = new URL(req.url);
@@ -80,6 +81,12 @@ serve({
   },
 });
 logger.info({ port }, "Health check server listening");
+
+registerGracefulShutdown([
+  { name: "telegram-bot", run: () => bot.stop() },
+  { name: "health-server", run: () => healthServer.stop() },
+  { name: "container", run: () => container.dispose() },
+]);
 
 logger.info("Bot starting");
 await bot.restoreCommandScopes(languages);
