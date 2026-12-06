@@ -32,7 +32,7 @@ flowchart LR
   bot -- FGV_PROXY_URL --> bridge --> warp
   warp -- WireGuard tunnel --> cf[Cloudflare WARP edge] --> fgv[FGV API<br/>www.fgv.es]
   coolify -- GitHub App: clone --> gh[GitHub<br/>joelvp/valencia-transit]
-  gh -. webhooks / CD: blocked until 10C .-> coolify
+  gh -- "CD job: Tailscale (tag:ci) → POST /api/v1/deploy" --> coolify
   laptop([Laptop]) -- Tailscale: SSH 22 · panel/API 8000 --> host
   internet([Internet]) -- 80/443 only --> fw --> traefik
 ```
@@ -217,10 +217,18 @@ Project valencia-transit
 - Installed on **`joelvp/valencia-transit` only**. Permissions: contents, metadata and
   administration **read**; deployments **read/write**; user email read. No pull-request access
   (preview deployments off).
-- Webhook URL is `http://<SERVER_IP>:8000`, which GitHub can't reach (8000 is closed to the internet) → push
-  doesn't auto-deploy. Same for `.github/workflows/cd.yml` (needs `COOLIFY_URL`, `COOLIFY_TOKEN`,
-  `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID` secrets and a reachable Coolify).
-  Both wait for Phase 10C (domain + HTTPS on 443).
+- Coolify's own push webhook can't reach the panel (8000 is closed to the internet) and **Auto
+  Deploy is off** on the apps, so a push never deploys by itself.
+- Deploys come from `.github/workflows/cd.yml`, decided 2026-12-06 instead of a public domain:
+  1. Runs only after CI passes on a push to `dev`/`main`, and only if the tested commit is still
+     the branch tip (Coolify always builds the tip).
+  2. Joins the tailnet as an ephemeral `tag:ci` node, which the ACL limits to the server's port 8000.
+  3. Calls `POST /api/v1/deploy`, waits for the deployment, then for `running:healthy` — with
+     consistent container names Coolify reports "finished" before the new container is healthy.
+     A red CD run means use Coolify's **Rollback**.
+- Secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL` (`http://<SERVER_TS_IP>:8000`),
+  `COOLIFY_TOKEN` (`read` + `deploy` only), `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID`.
+- Healthcheck: `bun scripts/healthcheck.ts` (Coolify command type; the Bun image has no curl).
 
 ## 6. Connections
 
@@ -230,7 +238,7 @@ Project valencia-transit
 | bot-dev            | postgres-dev                | `coolify` network, internal hostname     | Never exposed                           |
 | bot-dev            | FGV                         | HTTP proxy `10.0.1.1:40000` → WARP       | Only FGV                                |
 | Coolify            | GitHub                      | GitHub App token, HTTPS clone            | Works (outbound)                        |
-| GitHub / Actions   | Coolify                     | Webhook / `POST /api/v1/deploy`          | ❌ Blocked until 10C                    |
+| GitHub Actions     | Coolify API                 | Tailscale `tag:ci` → `POST /api/v1/deploy` | CD only, after CI; webhooks unused    |
 | Laptop             | Server                      | Tailscale → SSH 22 (key), panel/API 8000 | Not reachable from the internet         |
 | Laptop (Claude)    | Coolify API                 | `curl` + bearer token from a local file  | Used for app/env setup and deploys      |
 
@@ -355,7 +363,6 @@ Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migrati
 
 - `production` environment (Postgres, app, prod bot token) and cut-over; decommission Northflank.
 - Scheduled Postgres backups to Cloudflare R2 (the `users` table can't be re-imported) — see [Backups](#backups).
-- Domain + HTTPS on 443 → GitHub webhooks and CD (10C); then revisit the API allowlist.
 - Optional: Tailscale on the phone for emergencies.
 - Enable 2FA on the Hetzner account.
 - Real NAP credentials in `dev`.

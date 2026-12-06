@@ -19,7 +19,7 @@ The project outgrew Railway (Phase 2) and later moved to Northflank, but free/ch
 Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `docker-compose.yml` (which stays local-only, see [database-environments.md](../database-environments.md)).
 
 - [x] Connect GitHub to Coolify: GitHub App `coolify-valencia-transit-joelvp`, installed only on `valencia-transit`, no PR access. Project `valencia-transit` with environments `production` and `dev`
-- [ ] GitHub webhooks and the CD call (10C) can't reach Coolify while 8000 is firewalled — needs a domain with HTTPS on 443
+- [x] ~~Domain with HTTPS on 443 for webhooks/CD~~ — not needed: CD reaches Coolify over Tailscale (decided 2026-12-06, see 10C)
 - [x] `dev`: Coolify PostgreSQL 17 `postgres-dev`, database `metrovalencia`, private (no public port). Daily backups to R2 since 2026-12-06, restore tested
 - [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to Cloudflare R2 — the `users` table can't be re-imported like GTFS. Decided 2026-12-06: daily full dump (~2.2 MB compressed), 30 days kept; skipping GTFS tables would save ~65 MB and need a custom script, see [infrastructure.md](../infrastructure.md#backups)
 - [x] `dev`: app `bot-dev` (branch `dev`, Dockerfile, no public domain), env vars runtime-only, created and configured through Coolify's API. Coolify's healthcheck is off: it needs `curl`/`wget` and the Bun image has neither (`/health` answers 200 from inside)
@@ -36,14 +36,13 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 
 ## 10C — Automate deploys
 
-- [x] Rewrite `.github/workflows/cd.yml` — replaced the Northflank `curl` step with a call to Coolify's `POST /api/v1/deploy` API. Guarded with a placeholder check: if the secrets below aren't set, it logs a warning and exits cleanly instead of failing the run.
-- [ ] Once the Coolify resource exists, create a **deploy-scoped API token** (Coolify → Keys & Tokens) and grab the resource's UUID (Coolify → your app → General)
-- [ ] Add these as GitHub repo secrets (Settings → Secrets and variables → Actions):
-  - `COOLIFY_URL` — base URL of your Coolify instance
-  - `COOLIFY_TOKEN` — the deploy-scoped API token
-  - `COOLIFY_PROD_RESOURCE_UUID` — resource UUID for the `main`-branch app
-  - `COOLIFY_DEV_RESOURCE_UUID` — resource UUID for the `dev`-branch app
-- [ ] Verify: push to `dev`/`main` triggers an automatic redeploy (the CD run should stop showing the "secrets not configured" warning)
+- [x] Rewrite `.github/workflows/cd.yml` for Coolify — 2026-12-06: joins the tailnet as `tag:ci`, deploys only the commit CI tested (skips if the branch moved), waits for `running:healthy`, one deploy per branch at a time. Setup in [infrastructure.md](../infrastructure.md)
+- [x] Auto Deploy (push webhook) off on `bot-dev`, so nothing deploys without CI
+- [x] Healthcheck on `bot-dev`: command `bun scripts/healthcheck.ts`, 30 s interval, 3 retries — applies from the first deploy that contains the script
+- [ ] Tailscale: `tag:ci` in `tagOwners`, ACL `tag:ci` → server `:8000` only, OAuth client (Auth Keys write, tag `tag:ci`)
+- [ ] Coolify token `github-cd` with `read` + `deploy` only
+- [ ] GitHub repo secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_DEV_RESOURCE_UUID` (`COOLIFY_PROD_RESOURCE_UUID` once prod exists)
+- [ ] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy`
 
 ## 10D — Cut over and clean up
 

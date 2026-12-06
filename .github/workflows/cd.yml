@@ -6,38 +6,82 @@ on:
     types: [completed]
     branches: [dev, main]
 
+# One deploy per branch at a time; a queued one waits instead of cancelling a running deploy.
+concurrency:
+  group: cd-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: Deploy via Coolify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
 
-    steps:
-      - name: Trigger Coolify deployment
-        env:
-          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-          COOLIFY_PROD_RESOURCE_UUID: ${{ secrets.COOLIFY_PROD_RESOURCE_UUID }}
-          COOLIFY_DEV_RESOURCE_UUID: ${{ secrets.COOLIFY_DEV_RESOURCE_UUID }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-        run: |
-          if [ "$BRANCH" = "main" ]; then
-            RESOURCE_UUID="$COOLIFY_PROD_RESOURCE_UUID"
-          else
-            RESOURCE_UUID="$COOLIFY_DEV_RESOURCE_UUID"
-          fi
+    env:
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+      COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      RESOURCE_UUID: ${{ github.event.workflow_run.head_branch == 'main' && secrets.COOLIFY_PROD_RESOURCE_UUID || secrets.COOLIFY_DEV_RESOURCE_UUID }}
 
-          # Placeholder guard: these secrets don't exist yet (no Coolify instance
-          # set up). Once Phase 10 (docs/plan/phase-10-vps-coolify-migration.md) is
-          # done, add COOLIFY_URL, COOLIFY_TOKEN, COOLIFY_PROD_RESOURCE_UUID and
-          # COOLIFY_DEV_RESOURCE_UUID as repo secrets and this check passes through.
+    steps:
+      - name: Check secrets and that the tested commit is still the branch tip
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_TOKEN" ] || [ -z "$RESOURCE_UUID" ]; then
-            echo "::warning::Coolify secrets not configured yet for branch '$BRANCH' — skipping deploy (see docs/plan/phase-10-vps-coolify-migration.md)"
+            echo "::warning::Coolify secrets not configured for '$BRANCH' — skipping deploy (see docs/infrastructure.md)"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # Coolify builds the branch tip, so only deploy if that tip is the commit CI just passed.
+          TIP=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+          if [ "$TIP" != "$TESTED_SHA" ]; then
+            echo "::notice::$BRANCH moved to ${TIP:0:7} after ${TESTED_SHA:0:7} was tested — its own CI run will deploy it"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
 
-          curl --fail-with-body -s --request POST \
-            "$COOLIFY_URL/api/v1/deploy" \
-            --header "Authorization: Bearer $COOLIFY_TOKEN" \
-            --header "Content-Type: application/json" \
-            --data "{\"uuid\": \"$RESOURCE_UUID\"}"
+      - name: Join the tailnet (Coolify's API is only reachable over Tailscale)
+        if: steps.gate.outputs.deploy == 'true'
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy and wait for a healthy container
+        if: steps.gate.outputs.deploy == 'true'
+        run: |
+          api() { curl --fail-with-body -sS -m 30 -H "Authorization: Bearer $COOLIFY_TOKEN" "$@"; }
+
+          DEPLOYMENT=$(api -X POST -H "Content-Type: application/json" \
+            -d "{\"uuid\": \"$RESOURCE_UUID\"}" "$COOLIFY_URL/api/v1/deploy" \
+            | jq -r '.deployments[0].deployment_uuid')
+          echo "Deployment $DEPLOYMENT queued for ${TESTED_SHA:0:7}"
+
+          for _ in $(seq 1 90); do
+            STATUS=$(api "$COOLIFY_URL/api/v1/deployments/$DEPLOYMENT" | jq -r .status)
+            case "$STATUS" in
+              finished) break ;;
+              failed|cancelled*) echo "::error::Coolify deployment $STATUS"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [ "$STATUS" = "finished" ] || { echo "::error::Deployment still '$STATUS' after 15 min"; exit 1; }
+
+          # Coolify reports "finished" once the new container starts, not when it is healthy.
+          for _ in $(seq 1 24); do
+            APP_STATUS=$(api "$COOLIFY_URL/api/v1/applications/$RESOURCE_UUID" | jq -r .status)
+            echo "App status: $APP_STATUS"
+            [ "$APP_STATUS" = "running:healthy" ] && exit 0
+            sleep 5
+          done
+          echo "::error::Container not healthy after 2 min ($APP_STATUS) — use Coolify's Rollback"
+          exit 1
