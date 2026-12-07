@@ -20,7 +20,7 @@ jobs:
     name: Deploy via Coolify
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
 
     env:
       BRANCH: ${{ github.event.workflow_run.head_branch }}

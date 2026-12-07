@@ -5,6 +5,8 @@ on:
     branches: [dev, main]
   pull_request:
     branches: [dev, main]
+  # Manual re-run for runs GitHub ends in startup_failure, which can't be retried.
+  workflow_dispatch:
 
 jobs:
   quality:
@@ -113,9 +115,9 @@ jobs:
           docker run --rm -e APP_ENV=local "$LOCAL" \
             bun -e 'await import("./src/adapters/container.ts"); console.log("modules load")'
 
-      # Only pushes publish: the CD promotes this exact image instead of rebuilding.
+      # Pushes and manual runs publish (never PRs): the CD promotes this exact image.
       - name: Log in to GHCR
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -123,7 +125,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push sha-${{ github.sha }}
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: |
           docker tag "$LOCAL" "$IMAGE:sha-$GITHUB_SHA"
           docker push "$IMAGE:sha-$GITHUB_SHA"
