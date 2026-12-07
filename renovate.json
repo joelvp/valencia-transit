@@ -2,7 +2,14 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "schedule": ["before 6am on Monday"],
+  "automergeStrategy": "squash",
   "packageRules": [
+    {
+      "description": "Patch/minor merge themselves once CI passes; merging to dev deploys bot-dev",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "automerge": true,
+      "platformAutomerge": false
+    },
     {
       "matchPackageNames": ["eslint", "@eslint/**", "eslint-*"],
       "groupName": "ESLint"
@@ -12,8 +19,15 @@
       "groupName": "GitHub Actions"
     },
     {
+      "description": "Runtime: .bun-version, .mise.toml, engines and the Docker image move together and are merged by hand",
+      "matchDepNames": ["bun", "oven/bun"],
+      "groupName": "Bun",
+      "automerge": false
+    },
+    {
       "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "automerge": false
     },
     {
       "matchPackageNames": ["postgres"],
