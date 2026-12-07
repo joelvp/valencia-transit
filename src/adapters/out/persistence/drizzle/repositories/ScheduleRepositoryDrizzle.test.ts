@@ -182,4 +182,25 @@ describe("ScheduleRepositoryDrizzle", () => {
       ["2026-05-11", false],
     ]);
   });
+
+  it("should update an existing exception when the schedule is saved again", async () => {
+    const schedule = new Schedule(
+      new ScheduleId("SC3"),
+      new Weekdays(true, false, false, false, false, false, false),
+      new DateRange("2026-01-01", "2026-12-31"),
+      [new ScheduleException("2026-05-04", true)],
+    );
+    await repo.save(schedule, FEED_ID);
+
+    const cancelled = new Schedule(
+      new ScheduleId("SC3"),
+      new Weekdays(true, false, false, false, false, false, false),
+      new DateRange("2026-01-01", "2026-12-31"),
+      [new ScheduleException("2026-05-04", false)],
+    );
+    await repo.save(cancelled, FEED_ID);
+
+    const result = await repo.findById(new ScheduleId("SC3"));
+    expect(result!.exceptions.map((e) => [e.date, e.isActive])).toEqual([["2026-05-04", false]]);
+  });
 });

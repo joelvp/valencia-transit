@@ -1,4 +1,4 @@
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
 import type { Schedule } from "@/core/domain/schedule/Schedule";
@@ -76,7 +76,7 @@ export class ScheduleRepositoryDrizzle implements ScheduleRepository {
         .values(exceptionRows)
         .onConflictDoUpdate({
           target: [scheduleExceptions.scheduleId, scheduleExceptions.date, scheduleExceptions.feedId],
-          set: { isActive: scheduleExceptions.isActive },
+          set: { isActive: sql`excluded.is_active` },
         });
     }
   }

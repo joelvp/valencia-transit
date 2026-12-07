@@ -23,10 +23,7 @@ export class TimeOfDay {
     if (this.seconds < 0 || this.seconds > 59) {
       throw new InvalidArgumentError(`Seconds must be 0-59, got ${this.seconds}`);
     }
-    // Hours can be > 23 for GTFS next-day trips (e.g., 25:30:00)
-    if (this.hours < 0) {
-      throw new InvalidArgumentError(`Hours cannot be negative, got ${this.hours}`);
-    }
+    // No upper bound on hours: GTFS next-day trips go past 24 (e.g., 25:30:00).
   }
 
   private toTotalSeconds(): number {

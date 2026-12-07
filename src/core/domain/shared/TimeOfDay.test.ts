@@ -36,6 +36,11 @@ describe("TimeOfDay", () => {
     expect(() => new TimeOfDay("14:30:00:00")).toThrow(InvalidArgumentError);
   });
 
+  it("should reject negative hours", () => {
+    expect(() => new TimeOfDay("-1:00:00")).toThrow(InvalidArgumentError);
+    expect(() => TimeOfDay.of(-1, 0, 0)).toThrow(InvalidArgumentError);
+  });
+
   it("should reject invalid minutes", () => {
     expect(() => new TimeOfDay("14:60:00")).toThrow(InvalidArgumentError);
   });
