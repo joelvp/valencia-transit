@@ -1,4 +1,17 @@
-bun run format
-git add -u
+# Format only the staged files. If any needed fixing, stop the commit and leave the
+# fixes unstaged for review: the hook never adds files to a commit by itself.
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -n "$staged" ]; then
+  unformatted=$(printf '%s\n' "$staged" | tr '\n' '\0' | xargs -0 bun x prettier --list-different --ignore-unknown)
+  if [ -n "$unformatted" ]; then
+    printf '%s\n' "$unformatted" | tr '\n' '\0' | xargs -0 bun x prettier --write --ignore-unknown --log-level warn
+    echo ""
+    echo "Reformatted (not staged):"
+    printf '%s\n' "$unformatted" | sed 's/^/  /'
+    echo "Review with 'git diff', then 'git add' them and commit again."
+    exit 1
+  fi
+fi
+
 bun x tsc --noEmit
 bun run lint
