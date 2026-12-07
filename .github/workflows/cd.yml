@@ -18,7 +18,7 @@ jobs:
   deploy:
     name: Deploy via Coolify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
 
     env:
@@ -76,9 +76,9 @@ jobs:
           done
           [ "$STATUS" = "finished" ] || { echo "::error::Deployment still '$STATUS' after 15 min"; exit 1; }
 
-          # Coolify reports "finished" once the new container starts, not when it is healthy,
-          # and its status lags Docker's health by up to ~5 min (seen 2.5 and 4.7 min).
-          for _ in $(seq 1 120); do
+          # Coolify reports "finished" once the new container starts, not when it is healthy;
+          # its status follows Sentinel's 60 s pushes (see docs/infrastructure.md → Coolify).
+          for _ in $(seq 1 36); do
             APP_STATUS=$(api "$COOLIFY_URL/api/v1/applications/$RESOURCE_UUID" | jq -r .status)
             echo "App status: $APP_STATUS"
             case "$APP_STATUS" in
@@ -88,5 +88,5 @@ jobs:
             esac
             sleep 5
           done
-          echo "::error::Container not healthy after 10 min ($APP_STATUS) — use Coolify's Rollback"
+          echo "::error::Container not healthy after 3 min ($APP_STATUS) — use Coolify's Rollback"
           exit 1

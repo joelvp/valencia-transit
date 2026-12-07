@@ -196,13 +196,18 @@ Project valencia-transit
     ├── postgres-dev   PostgreSQL 17 (postgres:17-alpine), db "metrovalencia", user "postgres",
     │                  generated password, private (no public port). Backups: daily → R2.
     └── bot-dev        Application from GitHub App source, branch "dev", build pack Dockerfile,
-                       port 3000, no domain (fqdn empty), Coolify healthcheck OFF,
+                       port 3000, no domain (fqdn empty), healthcheck `bun scripts/healthcheck.ts`,
                        consistent container name ON (stop old → start new, no two pollers)
 ```
 
-- **Healthcheck off:** Coolify's check runs `curl`/`wget` inside the container and the `oven/bun`
-  image has neither, so every deploy was marked unhealthy although the bot worked. `/health` still
-  answers 200 (`docker exec <app> bun -e 'console.log((await fetch("http://localhost:3000/health")).status)'`).
+- **Healthcheck:** command type, `bun scripts/healthcheck.ts` (the `oven/bun` image has no
+  `curl`/`wget` for Coolify's HTTP check). `/health` answers 200 only while the bot is polling
+  Telegram, 503 otherwise.
+- **Status lag:** Coolify skips a Sentinel push whose containers look the same as the last one (name,
+  state, health, restarts) and only forces an update every `SENTINEL_PUSH_FORCE_INTERVAL_SECONDS`
+  (default 300). With a consistent container name a redeploy can look identical, so the app stayed
+  `running:starting` for up to 5 min. Set to `60` in `/data/coolify/source/.env` (2026-12-07; kept by
+  Coolify upgrades) so the status follows each 60 s push.
 - **No domain:** Coolify auto-assigns an `sslip.io` domain; it was removed so Traefik doesn't publish
   the bot. The bot needs no inbound traffic (Telegram long polling).
 - **Env vars** (runtime-only, not passed to the Docker build): `APP_ENV=dev`, `DATABASE_URL`

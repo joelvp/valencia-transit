@@ -116,9 +116,30 @@ EOF
   [[ "$code" == 200 ]] && echo "FGV via WARP: 200" || warn "FGV via WARP returned '$code' (FGV hangs ~1/10 requests; retry before debugging)"
 }
 
+# Coolify skips Sentinel pushes that look unchanged for up to 5 min; redeploys with a consistent
+# container name can look unchanged, so force an update on every 60 s push.
+coolify_status_refresh() {
+  log "Coolify status refresh"
+  local src=/data/coolify/source key=SENTINEL_PUSH_FORCE_INTERVAL_SECONDS
+  if [[ ! -f "$src/.env" ]]; then
+    warn "Coolify not installed yet; re-run after installing it"
+    return
+  fi
+  if grep -q "^$key=60$" "$src/.env"; then
+    echo "unchanged"
+    return
+  fi
+  sed -i "/^$key=/d" "$src/.env"
+  echo "$key=60" >> "$src/.env"
+  (cd "$src" && docker compose --env-file .env -f docker-compose.yml -f docker-compose.prod.yml \
+    up -d --no-deps coolify >/dev/null)
+  echo "set $key=60, restarted the coolify container"
+}
+
 ssh_hardening
 tailscale_setup
 warp_setup
 warp_bridge
+coolify_status_refresh
 
 log "Done. Manual steps are listed in docs/infrastructure.md (Rebuild the server from scratch)."
