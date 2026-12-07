@@ -45,6 +45,7 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy` — 2026-12-07, `0432f1f`: CI → CD over Tailscale → healthy in ~1 min, ephemeral node gone afterwards
 - [x] Build once (2026-12-07): CI builds and pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`, CD promotes it to `dev` and Coolify deploys the image (new `bot-dev` app of type Docker image; old Dockerfile app `bot-dev-old` stopped, to delete)
 - [ ] `prod`: promote the image of the `dev` commit merged into `main` instead of building the merge commit again
+- [ ] `prod`: run the CD job in a GitHub `environment: prod` with a required reviewer, so production deploys wait for a click (also lists deployments per commit)
 
 ## 10D — Cut over and clean up
 
