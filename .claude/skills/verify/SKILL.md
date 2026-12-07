@@ -29,9 +29,9 @@ Run the full verification suite in order. All 4 steps must pass.
 4. **Unit tests**: Run `bun test src/core src/adapters/out/persistence/drizzle/mappers`
    - Report pass/fail count and any failures
 
-5. **All tests**: Run `bun test` (needs the test DB container up: `bun run test:db`; bun test migrates it)
+5. **All tests + coverage**: Run `bun test --coverage` (same as CI; needs the test DB container up: `bun run test:db`; bun test migrates it)
    - Report pass/fail count and any failures
-   - NOTE: `--coverage` is disabled due to a Bun segfault bug. Re-enable once fixed.
+   - Report the `All files` line: thresholds are in `bunfig.toml` (lines 97%, functions 90%); falling below fails CI
 
 ## Output
 
