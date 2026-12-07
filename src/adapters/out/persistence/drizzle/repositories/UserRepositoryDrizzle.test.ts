@@ -37,4 +37,33 @@ describe("UserRepositoryDrizzle", () => {
       expect(result).toBeNull();
     });
   });
+
+  describe("updateLanguage", () => {
+    it("should persist the language so it can be read back", async () => {
+      const internalId = await repo.upsertByProvider("telegram", "12345");
+      const id = new UserId(internalId);
+
+      await repo.updateLanguage(id, "ca");
+
+      expect(await repo.findLanguageByUserId(id)).toBe("ca");
+    });
+
+    it("should overwrite a previously stored language", async () => {
+      const id = new UserId(await repo.upsertByProvider("telegram", "12345"));
+      await repo.updateLanguage(id, "ca");
+
+      await repo.updateLanguage(id, "es");
+
+      expect(await repo.findLanguageByUserId(id)).toBe("es");
+    });
+
+    it("should expose the language by telegram provider id in findAllLanguages", async () => {
+      const id = new UserId(await repo.upsertByProvider("telegram", "12345"));
+      await repo.updateLanguage(id, "ca");
+
+      const result = await repo.findAllLanguages();
+
+      expect(result.get("12345")).toBe("ca");
+    });
+  });
 });

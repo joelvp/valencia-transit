@@ -146,4 +146,131 @@ describe("BuildLines", () => {
     const sequences = lines[0]!.stops.map((s) => s.sequence);
     expect(sequences).toEqual([1, 2, 3]);
   });
+  it("should merge the routes of both directions into a single line", () => {
+    const routes = [makeRoute("R1a", "1"), makeRoute("R1b", "1")];
+    const trips = [makeTrip("T1", "R1a", ["A", "B", "C"]), makeTrip("T2", "R1b", ["C", "B", "A"])];
+
+    const lines = BuildLines.fromRoutesAndTrips(routes, trips);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.stops).toHaveLength(3);
+  });
+
+  it("should ignore trips that belong to routes of other lines", () => {
+    const routes = [makeRoute("R1", "1"), makeRoute("R2", "2")];
+    const trips = [makeTrip("T1", "R1", ["A", "B"]), makeTrip("T2", "R2", ["X", "Y", "Z"])];
+
+    const lines = BuildLines.fromRoutesAndTrips(routes, trips);
+
+    const line1 = lines.find((l) => l.id.value === "1")!;
+    expect(line1.stops.map((s) => s.stationId.value)).toEqual(["A", "B"]);
+  });
+
+  it("should order the reference trip by passing-time sequence, not by array order", () => {
+    const routes = [makeRoute("R1", "1")];
+    const trip = new Trip(new TripId("T1"), new RouteId("R1"), SCHEDULE, [
+      makePt("C", 3),
+      makePt("A", 1),
+      makePt("B", 2),
+    ]);
+
+    const lines = BuildLines.fromRoutesAndTrips(routes, [trip]);
+
+    expect(lines[0]!.stops.map((s) => s.stationId.value)).toEqual(["A", "B", "C"]);
+  });
+
+  it("should use the longest trip as the reference sequence", () => {
+    const routes = [makeRoute("R1", "1")];
+    const trips = [
+      makeTrip("T1", "R1", ["B", "C"]),
+      makeTrip("T2", "R1", ["A", "B", "C", "D"]),
+      makeTrip("T3", "R1", ["B", "C"]),
+    ];
+
+    const lines = BuildLines.fromRoutesAndTrips(routes, trips);
+
+    expect(lines[0]!.stops.map((s) => s.stationId.value)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  describe("branch stations missing from the reference trip", () => {
+    const refTrips = (count: number) =>
+      Array.from({ length: count }, (_, i) => makeTrip(`REF${i}`, "R1", ["A", "B", "C", "D", "E"]));
+    const twice = (ids: string[]) => [makeTrip("B1", "R1", ids), makeTrip("B2", "R1", ids)];
+    const stopsOf = (trips: Trip[]) =>
+      BuildLines.fromRoutesAndTrips([makeRoute("R1", "1")], trips)[0]!.stops;
+    const stopIdsOf = (trips: Trip[]) => stopsOf(trips).map((s) => s.stationId.value);
+
+    it("should insert the station after its preceding neighbour when both neighbours exist", () => {
+      expect(stopIdsOf([...refTrips(3), ...twice(["A", "B", "X", "E"])])).toEqual([
+        "A",
+        "B",
+        "X",
+        "C",
+        "D",
+        "E",
+      ]);
+    });
+
+    it("should insert the station after its preceding neighbour when it ends the branch trip", () => {
+      expect(stopIdsOf([...refTrips(3), ...twice(["A", "B", "X"])])).toEqual([
+        "A",
+        "B",
+        "X",
+        "C",
+        "D",
+        "E",
+      ]);
+    });
+
+    it("should insert the station before its following neighbour when it starts the branch trip", () => {
+      expect(stopIdsOf([...refTrips(3), ...twice(["X", "B", "C"])])).toEqual([
+        "A",
+        "X",
+        "B",
+        "C",
+        "D",
+        "E",
+      ]);
+    });
+
+    it("should pick the furthest insertion point when trips disagree", () => {
+      const branch = [makeTrip("B1", "R1", ["A", "X", "B"]), makeTrip("B2", "R1", ["C", "X", "D"])];
+
+      expect(stopIdsOf([...refTrips(3), ...branch])).toEqual(["A", "B", "C", "X", "D", "E"]);
+    });
+
+    it("should prepend a covered station that shares no neighbour with the sequence", () => {
+      // Y and Z are below the 15% threshold, so X is left with no anchor station
+      const branch = [makeTrip("B1", "R1", ["X", "Y"]), makeTrip("B2", "R1", ["X", "Z"])];
+
+      expect(stopIdsOf([...refTrips(10), ...branch])).toEqual(["X", "A", "B", "C", "D", "E"]);
+    });
+
+    it("should keep stop sequences contiguous after inserting a branch station", () => {
+      const stops = stopsOf([...refTrips(3), ...twice(["A", "B", "X", "E"])]);
+
+      expect(stops.map((s) => s.sequence)).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+  });
+
+  describe("transport type", () => {
+    it("should map line 4 to tram and line 1 to metro", () => {
+      const lines = BuildLines.fromRoutesAndTrips(
+        [makeRoute("R1", "1"), makeRoute("R4", "4")],
+        [makeTrip("T1", "R1", ["A", "B"]), makeTrip("T4", "R4", ["C", "D"])],
+      );
+
+      expect(lines.find((l) => l.id.value === "1")!.transportType).toBe(TransportType.METRO);
+      expect(lines.find((l) => l.id.value === "4")!.transportType).toBe(TransportType.TRAM);
+    });
+
+    it("should default unknown lines to metro", () => {
+      const lines = BuildLines.fromRoutesAndTrips(
+        [makeRoute("R99", "99")],
+        [makeTrip("T1", "R99", ["A", "B"])],
+      );
+
+      expect(lines[0]!.transportType).toBe(TransportType.METRO);
+    });
+  });
 });

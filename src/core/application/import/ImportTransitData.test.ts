@@ -23,6 +23,8 @@ import { Weekdays } from "@/core/domain/schedule/Weekdays";
 import { DateRange } from "@/core/domain/schedule/DateRange";
 import { Trip } from "@/core/domain/trip/Trip";
 import { TripId } from "@/core/domain/trip/TripId";
+import { PassingTime } from "@/core/domain/trip/PassingTime";
+import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
 
 function makeGtfsData(): GtfsData {
   const s1 = new Station(
@@ -269,5 +271,36 @@ describe("ImportTransitData", () => {
 
     await expect(useCase.execute(makeGtfsData(), "feed-2026")).rejects.toThrow("db down");
     expect(mocks.eventBus.publish).not.toHaveBeenCalled();
+  });
+
+  it("should drop truncated copies of longer trips before importing", async () => {
+    const mocks = makeMocks();
+    const useCase = new ImportTransitData(
+      mocks.stationRepository,
+      mocks.routeRepository,
+      mocks.lineRepository,
+      mocks.scheduleRepository,
+      mocks.tripRepository,
+      mocks.eventBus,
+      mocks.transactionManager,
+    );
+    const data = makeGtfsData();
+    const at = (station: string, time: string, sequence: number) =>
+      new PassingTime(new StationId(station), new TimeOfDay(time), new TimeOfDay(time), sequence);
+    const full = new Trip(new TripId("FULL"), new RouteId("V1-1-3"), new ScheduleId("SC1"), [
+      at("S1", "08:00:00", 1),
+      at("S2", "08:10:00", 2),
+    ]);
+    const truncated = new Trip(new TripId("CUT"), new RouteId("V1-1-3"), new ScheduleId("SC1"), [
+      at("S1", "08:00:00", 1),
+    ]);
+    data.trips = [truncated, full];
+
+    const result = await useCase.execute(data, "feed-2026");
+
+    expect(result.tripsImported).toBe(1);
+    const saved = (mocks.tripRepository.saveAll as ReturnType<typeof mock>).mock
+      .calls[0]![0] as Trip[];
+    expect(saved.map((t) => t.id.value)).toEqual(["FULL"]);
   });
 });

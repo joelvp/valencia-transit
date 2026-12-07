@@ -18,8 +18,23 @@ coveragePathIgnorePatterns = [
   # Infrastructure plumbing — no logic, just type definitions and client setup
   "src/adapters/out/persistence/drizzle/schema.ts",
   "src/adapters/out/persistence/drizzle/db.ts",
+  "src/adapters/container.ts",
+  "src/config/environments/**",
+  "src/config/logger.ts",
+  # Telegram glue — maps grammY events to use cases; departureHandler, formatters,
+  # disambiguation and userMiddleware carry logic and stay measured
+  "src/adapters/in/telegram/TelegramBot.ts",
+  "src/adapters/in/telegram/commands.ts",
+  "src/adapters/in/telegram/i18n.ts",
+  "src/adapters/in/telegram/conversationStore.ts",
+  "src/adapters/in/telegram/languageStore.ts",
+  "src/adapters/in/telegram/lineEmoji.ts",
+  "src/adapters/in/telegram/handlers/callbackHandler.ts",
+  "src/adapters/in/telegram/handlers/languageHandler.ts",
+  "src/adapters/in/telegram/handlers/helpHandler.ts",
+  "src/adapters/in/telegram/handlers/lineHandler.ts",
 ]
 
 [test.coverageThreshold]
-line = 0.97
-function = 0.90
+line = 0.99
+function = 0.98

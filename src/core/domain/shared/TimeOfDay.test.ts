@@ -170,4 +170,14 @@ describe("TimeOfDay", () => {
       expect(a.equals(b)).toBe(false);
     });
   });
+
+  describe("toString", () => {
+    it("should return the HH:MM:SS value", () => {
+      expect(new TimeOfDay("25:30:00").toString()).toBe("25:30:00");
+    });
+
+    it("should return the normalised value for a time built with of()", () => {
+      expect(TimeOfDay.of(7, 5, 9).toString()).toBe("07:05:09");
+    });
+  });
 });

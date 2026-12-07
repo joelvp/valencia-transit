@@ -51,4 +51,8 @@ describe("ServiceDate", () => {
       expect(new ServiceDate("2026-09-18").equals(new ServiceDate("2026-09-19"))).toBe(false);
     });
   });
+
+  it("should expose its value through toString", () => {
+    expect(new ServiceDate("2026-09-18").toString()).toBe("2026-09-18");
+  });
 });

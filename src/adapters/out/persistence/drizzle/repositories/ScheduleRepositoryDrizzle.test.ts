@@ -6,6 +6,7 @@ import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
 import { Schedule } from "@/core/domain/schedule/Schedule";
 import { Weekdays } from "@/core/domain/schedule/Weekdays";
 import { DateRange } from "@/core/domain/schedule/DateRange";
+import { ScheduleException } from "@/core/domain/schedule/ScheduleException";
 import { schedules, scheduleExceptions } from "@/adapters/out/persistence/drizzle/schema";
 import { ScheduleMother } from "@/adapters/out/persistence/drizzle/repositories/mothers/ScheduleMother";
 import { ServiceDate } from "@/core/domain/shared/ServiceDate";
@@ -163,5 +164,22 @@ describe("ScheduleRepositoryDrizzle", () => {
       const rows = await container.db.select().from(schedules);
       expect(rows.length).toBe(2); // pre-seeded rows still present
     });
+  });
+
+  it("should persist exceptions when saving a schedule", async () => {
+    const schedule = new Schedule(
+      new ScheduleId("SC3"),
+      new Weekdays(true, false, false, false, false, false, false),
+      new DateRange("2026-01-01", "2026-12-31"),
+      [new ScheduleException("2026-05-04", true), new ScheduleException("2026-05-11", false)],
+    );
+
+    await repo.save(schedule, FEED_ID);
+
+    const result = await repo.findById(new ScheduleId("SC3"));
+    expect(result!.exceptions.map((e) => [e.date, e.isActive])).toEqual([
+      ["2026-05-04", true],
+      ["2026-05-11", false],
+    ]);
   });
 });

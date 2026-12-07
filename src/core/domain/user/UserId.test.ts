@@ -32,4 +32,8 @@ describe("UserId", () => {
       false,
     );
   });
+
+  it("should expose its value through toString", () => {
+    expect(new UserId(validUuid).toString()).toBe(validUuid);
+  });
 });

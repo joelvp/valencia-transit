@@ -97,4 +97,17 @@ describe("ListLines", () => {
     const result = await useCase.execute();
     expect(result).toHaveLength(0);
   });
+
+  it("should sort lines with non-numeric ids alphabetically", async () => {
+    const s1 = makeStation("S1", "Xàtiva");
+    const useCase = new ListLines(
+      makeLineRepo([makeLine("B", ["S1"]), makeLine("A", ["S1"])]),
+      makeStationRepo([s1]),
+      mockEventBus,
+    );
+
+    const result = await useCase.execute();
+
+    expect(result.map((r) => r.line.id.value)).toEqual(["A", "B"]);
+  });
 });

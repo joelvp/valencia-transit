@@ -1368,4 +1368,69 @@ describe("SearchNextDepartures", () => {
       expect(result.data.departures[1]!.minutesRemaining).toBe(55);
     });
   });
+
+  describe("trips on routes outside the official lines", () => {
+    it("should return a departure without line name or color when no official line serves both stations", async () => {
+      const { stationRepo, lineRepo, routeRepo, scheduleRepo, tripRepo, eventBus } = makeRepos({
+        findByName: (name) =>
+          Promise.resolve(name === "Xàtiva" ? origin : name === "Colón" ? destination : null),
+        findByStationIds: () => Promise.resolve([]),
+      });
+      const useCase = new SearchNextDepartures(
+        stationRepo,
+        lineRepo,
+        scheduleRepo,
+        tripRepo,
+        routeRepo,
+        eventBus,
+        calendar,
+      );
+
+      const result = await useCase.execute("Xàtiva", "Colón", now);
+
+      expect(result.type).toBe("departures");
+      if (result.type !== "departures") return;
+      expect(result.data.departures).toHaveLength(1);
+      expect(result.data.departures[0]!.lineName).toBeNull();
+      expect(result.data.departures[0]!.lineColor).toBeNull();
+    });
+
+    it("should return a first-tomorrow departure without line name when no official line serves both stations", async () => {
+      const lateNow = serviceInstant("2026-03-18", "23:00:00");
+      const earlyTrip = new Trip(
+        new TripId("T-early"),
+        routeId,
+        scheduleId,
+        [
+          new PassingTime(originId, new TimeOfDay("06:00:00"), new TimeOfDay("06:00:00"), 1),
+          new PassingTime(destId, new TimeOfDay("06:10:00"), new TimeOfDay("06:10:00"), 2),
+        ],
+        "Direction A",
+      );
+      const { stationRepo, lineRepo, routeRepo, scheduleRepo, tripRepo, eventBus } = makeRepos({
+        findByName: (name) =>
+          Promise.resolve(name === "Xàtiva" ? origin : name === "Colón" ? destination : null),
+        findByStationIds: () => Promise.resolve([]),
+        findDeparturesFromStation: (_stationId, after) =>
+          Promise.resolve(after.value === "00:00:00" ? [earlyTrip] : []),
+      });
+      const useCase = new SearchNextDepartures(
+        stationRepo,
+        lineRepo,
+        scheduleRepo,
+        tripRepo,
+        routeRepo,
+        eventBus,
+        calendar,
+      );
+
+      const result = await useCase.execute("Xàtiva", "Colón", lateNow);
+
+      expect(result.type).toBe("no_more_today");
+      if (result.type !== "no_more_today") return;
+      expect(result.firstTomorrow).not.toBeNull();
+      expect(result.firstTomorrow!.lineName).toBeNull();
+      expect(result.firstTomorrow!.lineColor).toBeNull();
+    });
+  });
 });
