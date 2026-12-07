@@ -47,6 +47,12 @@ describe("TelegramBot", () => {
     await initI18n();
   });
 
+  describe("isPolling", () => {
+    it("should be false until the bot starts polling Telegram", () => {
+      expect(makeBot().isPolling()).toBe(false);
+    });
+  });
+
   describe("restoreCommandScopes", () => {
     it("should call setMyCommands for val users with correct chatId and lang-specific commands", async () => {
       const bot = makeBot();

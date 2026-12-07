@@ -76,7 +76,12 @@ const healthServer = serve({
   port,
   fetch(req) {
     const { pathname } = new URL(req.url);
-    if (pathname === "/health") return new Response("OK", { status: 200 });
+    // Healthy only while polling Telegram: a bad token or a 409 from a second poller fails it.
+    if (pathname === "/health") {
+      return bot.isPolling()
+        ? new Response("OK", { status: 200 })
+        : new Response("Not polling Telegram", { status: 503 });
+    }
     return new Response("Not Found", { status: 404 });
   },
 });
