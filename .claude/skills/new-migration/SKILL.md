@@ -34,6 +34,12 @@ Check the generated files in `drizzle/` directory.
 > ⚠️ **NEVER create migration SQL files manually.** Always use `bun run db:generate`.
 > Manual SQL files won't have a snapshot in `drizzle/meta/` and won't be tracked in `_journal.json`, causing `bun run db:migrate` to silently skip them even though the file exists on disk.
 
+**Is it destructive?** Look for `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, `SET NOT NULL` on existing rows, `TRUNCATE`, or `DELETE`/`UPDATE` of data. The deployed app applies migrations on startup (`main.ts`), so a merge to `dev`/`main` runs it against real data. If it is destructive:
+
+- Tell the user before merging, and say which tables lose or change data.
+- Ask them to take a manual backup of that environment's Postgres first: Coolify → the database → **Backups** → **Backup Now**, and check it reached R2 (restore steps in `docs/infrastructure.md` → Backups).
+- GTFS tables can be re-imported; `users`, `user_identities`, `analytics_events` and `domain_events` cannot.
+
 ### 4. Apply migration
 
 ```bash
