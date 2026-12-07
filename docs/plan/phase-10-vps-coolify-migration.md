@@ -23,7 +23,7 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] `dev`: Coolify PostgreSQL 17 `postgres-dev`, database `metrovalencia`, private (no public port). Daily backups to R2 since 2026-12-06, restore tested
 - [ ] Per environment (`dev`, `prod`): create a **Coolify PostgreSQL** resource, never exposed publicly, with **scheduled backups** to Cloudflare R2 — the `users` table can't be re-imported like GTFS. Decided 2026-12-06: daily full dump (~2.2 MB compressed), 30 days kept; skipping GTFS tables would save ~65 MB and need a custom script, see [infrastructure.md](../infrastructure.md#backups)
 - [x] `dev`: app `bot-dev` (branch `dev`, Dockerfile, no public domain), env vars runtime-only, created and configured through Coolify's API. Coolify's healthcheck is off: it needs `curl`/`wget` and the Bun image has neither (`/health` answers 200 from inside)
-- [ ] Per environment: create the app from the **`Dockerfile`** (branch `dev` / `main`); `DATABASE_URL` is that environment's Coolify Postgres internal URL
+- [ ] Per environment: create the app as a **Docker image** (`ghcr.io/joelvp/valencia-transit`, tag `dev` / `prod`), not from the Dockerfile; `DATABASE_URL` is that environment's Coolify Postgres internal URL. `dev` done 2026-12-07
 - [ ] One Telegram bot per environment (already created): only one process may poll a token, so `dev` and `prod` must never share `BOT_TOKEN`
 - [x] Deploys must stop the old container before starting the new one — two containers polling the same token make Telegram reject one of them. Check Coolify's behaviour and configure it; a few seconds of downtime per deploy is acceptable. Done 2026-12-06 on `bot-dev`: **Consistent container name** on (Coolify skips its rolling update then); verified old container destroyed before the new one starts, no 409. Graceful SIGTERM shutdown since `e8d5dde`: the old container exits 0 in ~1 s (was 30 s + SIGKILL)
 - [x] Optional `FGV_PROXY_URL` secret: only FGV calls go through it (see provider-fgv NOTES)
@@ -43,6 +43,8 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Coolify token `github-cd` with `read` + `deploy` only
 - [x] GitHub repo secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_DEV_RESOURCE_UUID` (`COOLIFY_PROD_RESOURCE_UUID` once prod exists)
 - [x] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy` — 2026-12-07, `0432f1f`: CI → CD over Tailscale → healthy in ~1 min, ephemeral node gone afterwards
+- [x] Build once (2026-12-07): CI builds and pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`, CD promotes it to `dev` and Coolify deploys the image (new `bot-dev` app of type Docker image; old Dockerfile app `bot-dev-old` stopped, to delete)
+- [ ] `prod`: promote the image of the `dev` commit merged into `main` instead of building the merge commit again
 
 ## 10D — Cut over and clean up
 

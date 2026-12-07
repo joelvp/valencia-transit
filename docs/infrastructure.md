@@ -195,8 +195,8 @@ Project valencia-transit
 └── dev
     ├── postgres-dev   PostgreSQL 17 (postgres:17-alpine), db "metrovalencia", user "postgres",
     │                  generated password, private (no public port). Backups: daily → R2.
-    └── bot-dev        Application from GitHub App source, branch "dev", build pack Dockerfile,
-                       port 3000, no domain (fqdn empty), healthcheck `bun scripts/healthcheck.ts`,
+    └── bot-dev        Docker image ghcr.io/joelvp/valencia-transit:dev (built by CI, never on the
+                       server), port 3000, no domain, healthcheck `bun scripts/healthcheck.ts`,
                        consistent container name ON (stop old → start new, no two pollers)
 ```
 
@@ -224,15 +224,22 @@ Project valencia-transit
   (preview deployments off).
 - Coolify's own push webhook can't reach the panel (8000 is closed to the internet) and **Auto
   Deploy is off** on the apps, so a push never deploys by itself.
-- Deploys come from `.github/workflows/cd.yml`, decided 2026-12-06 instead of a public domain:
-  1. Runs only after CI passes on a push to `dev`/`main`, and only if the tested commit is still
-     the branch tip (Coolify always builds the tip).
-  2. Joins the tailnet as an ephemeral `tag:ci` node, which the ACL limits to the server's port 8000.
-  3. Calls `POST /api/v1/deploy`, waits for the deployment, then for `running:healthy` — with
-     consistent container names Coolify reports "finished" before the new container is healthy.
-     A red CD run means use Coolify's **Rollback**.
+- The GitHub App is only used by the old Dockerfile-built app; `bot-dev` now deploys an image.
+- **Build once, deploy that image** (2026-12-07, like a JFrog + Bamboo setup):
+  1. **CI** (`ci.yml`, job *Docker image*): after the tests, builds the image, smoke-tests it and
+     pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`. PRs only build it. The package is
+     public (public repo), so pulls need no credentials and storage is free.
+  2. **CD** (`cd.yml`): runs after CI passes on a push to `dev`/`main`, only if the tested commit
+     is still the branch tip (so a late run can't move the tag backwards). Points the environment
+     tag (`dev`, later `prod`) at `sha-<commit>`, joins the tailnet as an ephemeral `tag:ci` node
+     (ACL: server port 8000 only), calls `POST /api/v1/deploy` and waits for `running:healthy`.
+     Coolify pulls the tag (`--pull always`); a deploy takes ~10 s plus the health wait.
+- **Rollback:** point the tag back at an earlier image and redeploy:
+  `docker buildx imagetools create -t ghcr.io/joelvp/valencia-transit:dev ghcr.io/joelvp/valencia-transit:sha-<older-commit>`
+  (needs `docker login ghcr.io` with a token with `write:packages`), then Coolify → `bot-dev` → Deploy.
 - Secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL` (`http://<SERVER_TS_IP>:8000`),
   `COOLIFY_TOKEN` (`read` + `deploy` only), `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID`.
+  GHCR uses the workflow's own `GITHUB_TOKEN` (`packages: write`).
 - Healthcheck: `bun scripts/healthcheck.ts` (Coolify command type; the Bun image has no curl).
 
 ## 6. Connections
@@ -324,8 +331,10 @@ redeploy.
 7. Coolify Settings → Advanced: API on, MCP off. Create an API token.
 8. Coolify: project `valencia-transit`, environments `production` + `dev`; GitHub App source
    installed on this repo only.
-9. Per environment: PostgreSQL 17 (private), app from Dockerfile with no domain and healthcheck off,
-   env vars from the password manager + `DATABASE_URL` + `FGV_PROXY_URL`.
+9. Per environment: PostgreSQL 17 (private) with R2 backups, and an app of type **Docker image**
+   (`ghcr.io/joelvp/valencia-transit`, tag `dev`/`prod`) with no domain, the command healthcheck,
+   consistent container name on, env vars from the password manager + `DATABASE_URL` +
+   `FGV_PROXY_URL`. Put its UUID in the `COOLIFY_*_RESOURCE_UUID` GitHub secret.
 10. Deploy, import GTFS, run `sync:fgv`, test a departure search.
 
 ## Backups
