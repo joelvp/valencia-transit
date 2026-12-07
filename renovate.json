@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "schedule": ["before 6am on Monday"],
-  "automergeStrategy": "squash",
+  "automergeStrategy": "merge-commit",
   "packageRules": [
     {
       "description": "Patch/minor merge themselves once CI passes; merging to dev deploys bot-dev",
