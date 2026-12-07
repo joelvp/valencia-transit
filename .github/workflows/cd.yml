@@ -13,12 +13,13 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   deploy:
     name: Deploy via Coolify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
 
     env:
@@ -27,6 +28,8 @@ jobs:
       COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
       RESOURCE_UUID: ${{ github.event.workflow_run.head_branch == 'main' && secrets.COOLIFY_PROD_RESOURCE_UUID || secrets.COOLIFY_DEV_RESOURCE_UUID }}
+      IMAGE: ghcr.io/${{ github.repository }}
+      ENV_TAG: ${{ github.event.workflow_run.head_branch == 'main' && 'prod' || 'dev' }}
 
     steps:
       - name: Check secrets and that the tested commit is still the branch tip
@@ -39,7 +42,7 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Coolify builds the branch tip, so only deploy if that tip is the commit CI just passed.
+          # Only the branch tip moves the environment tag, so an older run finishing late can't roll it back.
           TIP=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
           if [ "$TIP" != "$TESTED_SHA" ]; then
             echo "::notice::$BRANCH moved to ${TIP:0:7} after ${TESTED_SHA:0:7} was tested — its own CI run will deploy it"
@@ -47,6 +50,19 @@ jobs:
             exit 0
           fi
           echo "deploy=true" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: steps.gate.outputs.deploy == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build once: CI pushed sha-<commit> after the tests; point the environment tag at it.
+      - name: Promote sha-${{ github.event.workflow_run.head_sha }} to ${{ env.ENV_TAG }}
+        if: steps.gate.outputs.deploy == 'true'
+        run: docker buildx imagetools create --tag "$IMAGE:$ENV_TAG" "$IMAGE:sha-$TESTED_SHA"
 
       - name: Join the tailnet (Coolify's API is only reachable over Tailscale)
         if: steps.gate.outputs.deploy == 'true'
@@ -66,7 +82,8 @@ jobs:
             | jq -r '.deployments[0].deployment_uuid')
           echo "Deployment $DEPLOYMENT queued for ${TESTED_SHA:0:7}"
 
-          for _ in $(seq 1 90); do
+          # Coolify only pulls the image (no build), so this takes about a minute.
+          for _ in $(seq 1 30); do
             STATUS=$(api "$COOLIFY_URL/api/v1/deployments/$DEPLOYMENT" | jq -r .status)
             case "$STATUS" in
               finished) break ;;
@@ -74,7 +91,7 @@ jobs:
             esac
             sleep 10
           done
-          [ "$STATUS" = "finished" ] || { echo "::error::Deployment still '$STATUS' after 15 min"; exit 1; }
+          [ "$STATUS" = "finished" ] || { echo "::error::Deployment still '$STATUS' after 5 min"; exit 1; }
 
           # Coolify reports "finished" once the new container starts, not when it is healthy;
           # its status follows Sentinel's 60 s pushes (see docs/infrastructure.md → Coolify).
@@ -84,9 +101,9 @@ jobs:
             case "$APP_STATUS" in
               running:healthy) exit 0 ;;
               *unhealthy*|exited*|restarting*)
-                echo "::error::Container is $APP_STATUS — use Coolify's Rollback"; exit 1 ;;
+                echo "::error::Container is $APP_STATUS — roll back (docs/infrastructure.md → Rollback)"; exit 1 ;;
             esac
             sleep 5
           done
-          echo "::error::Container not healthy after 3 min ($APP_STATUS) — use Coolify's Rollback"
+          echo "::error::Container not healthy after 3 min ($APP_STATUS) — roll back (docs/infrastructure.md → Rollback)"
           exit 1
