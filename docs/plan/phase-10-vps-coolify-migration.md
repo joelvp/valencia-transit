@@ -39,10 +39,10 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Rewrite `.github/workflows/cd.yml` for Coolify — 2026-12-06: joins the tailnet as `tag:ci`, deploys only the commit CI tested (skips if the branch moved), waits for `running:healthy`, one deploy per branch at a time. Setup in [infrastructure.md](../infrastructure.md)
 - [x] Auto Deploy (push webhook) off on `bot-dev`, so nothing deploys without CI
 - [x] Healthcheck on `bot-dev`: command `bun scripts/healthcheck.ts`, 30 s interval, 3 retries — applies from the first deploy that contains the script
-- [ ] Tailscale: `tag:ci` in `tagOwners`, ACL `tag:ci` → server `:8000` only, OAuth client (Auth Keys write, tag `tag:ci`)
-- [ ] Coolify token `github-cd` with `read` + `deploy` only
-- [ ] GitHub repo secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_DEV_RESOURCE_UUID` (`COOLIFY_PROD_RESOURCE_UUID` once prod exists)
-- [ ] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy`
+- [x] Tailscale: `tag:ci` in `tagOwners`, ACL `tag:ci` → server `:8000` only, OAuth client (Auth Keys write, tag `tag:ci`)
+- [x] Coolify token `github-cd` with `read` + `deploy` only
+- [x] GitHub repo secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_DEV_RESOURCE_UUID` (`COOLIFY_PROD_RESOURCE_UUID` once prod exists)
+- [x] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy` — 2026-12-07, `0432f1f`: CI → CD over Tailscale → healthy in ~1 min, ephemeral node gone afterwards
 
 ## 10D — Cut over and clean up
 
