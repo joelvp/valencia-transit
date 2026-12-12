@@ -15,57 +15,91 @@ permissions:
   contents: read
   packages: write
 
+env:
+  BRANCH: ${{ github.event.workflow_run.head_branch }}
+  TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
+  # Decides what to deploy before the prod approval, so nothing waits for a click only to skip.
+  plan:
+    name: Choose the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
+    outputs:
+      deploy: ${{ steps.gate.outputs.deploy }}
+      image_sha: ${{ steps.gate.outputs.image_sha }}
+
+    steps:
+      - name: Check secrets, branch tip and which image to promote
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SECRETS: ${{ secrets.COOLIFY_URL != '' && secrets.COOLIFY_TOKEN != '' && (github.event.workflow_run.head_branch == 'main' && secrets.COOLIFY_PROD_RESOURCE_UUID || secrets.COOLIFY_DEV_RESOURCE_UUID) != '' }}
+        run: |
+          skip() { echo "$1"; echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          commit() { gh api "repos/$GITHUB_REPOSITORY/commits/$1" --jq "$2"; }
+
+          [ "$HAS_SECRETS" = "true" ] ||
+            skip "::warning::Coolify secrets not configured for '$BRANCH' — skipping deploy (see docs/infrastructure.md)"
+
+          # Only the branch tip moves the environment tag, so an older run finishing late can't roll it back.
+          TIP=$(commit "$BRANCH" .sha)
+          [ "$TIP" = "$TESTED_SHA" ] ||
+            skip "::notice::$BRANCH moved to ${TIP:0:7} after ${TESTED_SHA:0:7} was tested — its own CI run will deploy it"
+
+          IMAGE_SHA=$TESTED_SHA
+          if [ "$BRANCH" = "main" ]; then
+            # main only takes merges of dev: promote the dev commit's image if the merge changed nothing.
+            DEV_SHA=$(commit "$TESTED_SHA" '.parents[1].sha // empty')
+            [ -n "$DEV_SHA" ] || { echo "::error::${TESTED_SHA:0:7} is not a merge — main only takes PRs from dev"; exit 1; }
+            [ "$(commit "$TESTED_SHA" .commit.tree.sha)" = "$(commit "$DEV_SHA" .commit.tree.sha)" ] ||
+              { echo "::error::The merge differs from dev's ${DEV_SHA:0:7}, so no tested image matches it — merge dev into main without changes"; exit 1; }
+            IN_DEV=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEV_SHA...dev" --jq .status)
+            case "$IN_DEV" in
+              identical|ahead) ;;
+              *) echo "::error::${DEV_SHA:0:7} is not on dev ($IN_DEV) — only dev commits go to prod"; exit 1 ;;
+            esac
+            IMAGE_SHA=$DEV_SHA
+          fi
+
+          docker buildx imagetools inspect "$IMAGE:sha-$IMAGE_SHA" > /dev/null ||
+            { echo "::error::$IMAGE:sha-$IMAGE_SHA not found — did CI on dev push it?"; exit 1; }
+          echo "Will deploy $IMAGE:sha-$IMAGE_SHA to $BRANCH"
+          echo "image_sha=$IMAGE_SHA" >> "$GITHUB_OUTPUT"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Deploy via Coolify
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    # prod has a required reviewer, so production waits for a click; dev deploys straight away.
+    environment:
+      name: ${{ github.event.workflow_run.head_branch == 'main' && 'prod' || 'dev' }}
 
     env:
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
       COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
       RESOURCE_UUID: ${{ github.event.workflow_run.head_branch == 'main' && secrets.COOLIFY_PROD_RESOURCE_UUID || secrets.COOLIFY_DEV_RESOURCE_UUID }}
-      IMAGE: ghcr.io/${{ github.repository }}
       ENV_TAG: ${{ github.event.workflow_run.head_branch == 'main' && 'prod' || 'dev' }}
+      IMAGE_SHA: ${{ needs.plan.outputs.image_sha }}
 
     steps:
-      - name: Check secrets and that the tested commit is still the branch tip
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_TOKEN" ] || [ -z "$RESOURCE_UUID" ]; then
-            echo "::warning::Coolify secrets not configured for '$BRANCH' — skipping deploy (see docs/infrastructure.md)"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Only the branch tip moves the environment tag, so an older run finishing late can't roll it back.
-          TIP=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
-          if [ "$TIP" != "$TESTED_SHA" ]; then
-            echo "::notice::$BRANCH moved to ${TIP:0:7} after ${TESTED_SHA:0:7} was tested — its own CI run will deploy it"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "deploy=true" >> "$GITHUB_OUTPUT"
-
       - name: Log in to GHCR
-        if: steps.gate.outputs.deploy == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build once: CI pushed sha-<commit> after the tests; point the environment tag at it.
-      - name: Promote sha-${{ github.event.workflow_run.head_sha }} to ${{ env.ENV_TAG }}
-        if: steps.gate.outputs.deploy == 'true'
-        run: docker buildx imagetools create --tag "$IMAGE:$ENV_TAG" "$IMAGE:sha-$TESTED_SHA"
+      # Build once: CI pushed sha-<commit> on dev after the tests; point the environment tag at it.
+      - name: Promote sha-${{ needs.plan.outputs.image_sha }} to ${{ env.ENV_TAG }}
+        run: docker buildx imagetools create --tag "$IMAGE:$ENV_TAG" "$IMAGE:sha-$IMAGE_SHA"
 
       - name: Join the tailnet (Coolify's API is only reachable over Tailscale)
-        if: steps.gate.outputs.deploy == 'true'
         uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -73,14 +107,13 @@ jobs:
           tags: tag:ci
 
       - name: Deploy and wait for a healthy container
-        if: steps.gate.outputs.deploy == 'true'
         run: |
           api() { curl --fail-with-body -sS -m 30 -H "Authorization: Bearer $COOLIFY_TOKEN" "$@"; }
 
           DEPLOYMENT=$(api -X POST -H "Content-Type: application/json" \
             -d "{\"uuid\": \"$RESOURCE_UUID\"}" "$COOLIFY_URL/api/v1/deploy" \
             | jq -r '.deployments[0].deployment_uuid')
-          echo "Deployment $DEPLOYMENT queued for ${TESTED_SHA:0:7}"
+          echo "Deployment $DEPLOYMENT queued for ${IMAGE_SHA:0:7}"
 
           # Coolify only pulls the image (no build), so this takes about a minute.
           for _ in $(seq 1 30); do
