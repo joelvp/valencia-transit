@@ -83,10 +83,12 @@ jobs:
       - name: All tests
         run: bun test --coverage
 
+  # Not for main: prod promotes the image already built for the dev commit (see cd.yml).
   image:
     name: Docker image
     runs-on: ubuntu-latest
     needs: test
+    if: github.ref_name != 'main' && github.base_ref != 'main'
     permissions:
       contents: read
       packages: write
