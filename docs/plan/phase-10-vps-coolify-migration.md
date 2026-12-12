@@ -45,13 +45,12 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy` — 2026-12-07, `0432f1f`: CI → CD over Tailscale → healthy in ~1 min, ephemeral node gone afterwards
 - [x] Build once (2026-12-07): CI builds and pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`, CD promotes it to `dev` and Coolify deploys the image (new `bot-dev` app of type Docker image; old Dockerfile app `bot-dev-old` stopped, to delete)
 - [x] `prod`: promote the image of the `dev` commit merged into `main` instead of building the merge commit again — 2026-12-12: CI skips the image for `main`; CD promotes `sha-<second parent>` if the merge's tree equals it and it is on `dev`, else fails. `main`'s unrelated initial commit (`LICENSE`) merged into `dev` so `dev` → `main` PRs work
-- [x] `prod`: run the CD job in a GitHub `environment: prod` with a required reviewer — 2026-12-12: CD split into *Choose the image* (gate, before approval) and *Deploy via Coolify* (environment `dev` / `prod`)
-- [ ] GitHub → Settings → Environments → `prod`: add yourself as required reviewer (leave "Prevent self-review" off), deployment branches `main` only (before the first merge into `main`, or the environment is auto-created without protection)
+- [x] ~~`prod`: run the CD job in a GitHub `environment: prod` with a required reviewer~~ — decided 2026-12-12: no reviewer, merging the `dev` → `main` PR is the approval. CD split into *Choose the image* (gate) and *Deploy via Coolify* (environment `dev` / `prod`, unprotected, for the deployment history)
 
 ## 10D — Cut over and clean up
 
 - [ ] Confirm the bot responds live from the new VPS (real Telegram message round-trip)
-- [ ] First prod release: PR `dev` → `main`, CD waits for approval, promotes `sha-<dev commit>` to `prod` and `bot-prod` ends `running:healthy`
+- [ ] First prod release: PR `dev` → `main`, CD promotes `sha-<dev commit>` to `prod` and `bot-prod` ends `running:healthy`
 - [ ] Import real GTFS data on each instance (`bun run import:gtfs` with the zip copied into the container, or from your machine through an SSH tunnel to that Postgres)
 - [ ] Run `bun run sync:fgv` on the new instance after the import — without the station links the bot never shows live times
 - [ ] Decommission the Northflank services (`prod-metrovalencia-bot`, `dev-metrovalencia-bot`)

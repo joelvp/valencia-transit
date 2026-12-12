@@ -21,7 +21,7 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # Decides what to deploy before the prod approval, so nothing waits for a click only to skip.
+  # Picks the image; the deploy job only runs when there is one to deploy.
   plan:
     name: Choose the image
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 15
     needs: plan
     if: needs.plan.outputs.deploy == 'true'
-    # prod has a required reviewer, so production waits for a click; dev deploys straight away.
+    # No reviewer: merging the dev → main PR is the approval. The environment lists deploys per commit.
     environment:
       name: ${{ github.event.workflow_run.head_branch == 'main' && 'prod' || 'dev' }}
 

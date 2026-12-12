@@ -235,13 +235,13 @@ Project valencia-transit
      backwards) and picks the image: on `dev`, `sha-<commit>`; on `main`, `sha-<dev commit>` of
      the merge's second parent, only if the merge's tree equals that dev commit's and it is on
      `dev` (otherwise it fails rather than build). Job *Deploy via Coolify* runs in the GitHub
-     environment `dev` or `prod`; **`prod` has a required reviewer**, so production waits for a
-     click in the Actions run. It points the environment tag (`dev`/`prod`) at that image, joins
+     environment `dev` or `prod` (no required reviewer: merging into `main` is the approval; the
+     environments just list deployments per commit). It points the environment tag (`dev`/`prod`) at that image, joins
      the tailnet as an ephemeral `tag:ci` node (ACL: server port 8000 only), calls
      `POST /api/v1/deploy` and waits for `running:healthy`. Coolify pulls the tag
      (`--pull always`); a deploy takes ~10 s plus the health wait.
 - **Releasing to prod:** PR `dev` → `main` with no other changes (the ruleset only allows merge
-  commits), merge, then approve the *Deploy via Coolify* job in the CD run. `main` and `dev`
+  commits) and merge it; CD deploys to prod by itself. `main` and `dev`
   share history since 2026-12-12 (main's initial `LICENSE` commit merged into dev); before that
   GitHub couldn't open a `dev` → `main` PR.
 - **Rollback:** point the tag back at an earlier image and redeploy:
