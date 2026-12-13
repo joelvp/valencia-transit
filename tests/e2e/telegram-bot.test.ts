@@ -19,6 +19,7 @@ import {
   scheduleExceptions,
   trips,
   passingTimes,
+  userIdentities,
 } from "@/adapters/out/persistence/drizzle/schema";
 
 const FEED_ID = "FV1";
@@ -50,10 +51,25 @@ function makeTextUpdate(text: string, chatId = 1): Update {
   };
 }
 
+function makeGroupUpdate(text: string): Update {
+  return {
+    update_id: 3,
+    message: {
+      message_id: 3,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: -1001, type: "group", title: "Group" },
+      from: { id: 1, is_bot: false, first_name: "Test" },
+      text,
+      entities: [{ type: "bot_command", offset: 0, length: text.split(" ")[0]!.length }],
+    },
+  };
+}
+
 describe("TelegramBot E2E", () => {
   let container: Container;
   let bot: TelegramBot;
   let replies: string[];
+  let apiCalls: string[];
 
   beforeAll(async () => {
     await initI18n();
@@ -105,10 +121,12 @@ describe("TelegramBot E2E", () => {
     );
 
     replies = [];
+    apiCalls = [];
     bot["bot"].api.config.use((_prev, method, payload) => {
       if (method === "sendMessage") {
         replies.push((payload as { text: string }).text);
       }
+      apiCalls.push(method);
       return Promise.resolve({ ok: true, result: true } as never);
     });
   });
@@ -116,6 +134,7 @@ describe("TelegramBot E2E", () => {
   beforeEach(async () => {
     await clearDatabase(container.db);
     replies = [];
+    apiCalls = [];
     clearConversationState(1);
 
     // Stations: ST1 "Colón", ST2 "Xàtiva", ST3 "Àngel Guimerà"
@@ -299,5 +318,13 @@ describe("TelegramBot E2E", () => {
     expect(freeTextReply).toContain("01:00");
     expect(freeTextReply).toContain("🟡");
     expect(freeTextReply).toBe(commandReply);
+  });
+
+  it("should ignore group chats, store no user and leave the group", async () => {
+    await bot.handleUpdate(makeGroupUpdate("/ayuda"));
+
+    expect(replies).toHaveLength(0);
+    expect(apiCalls).toContain("leaveChat");
+    expect(await container.db.select().from(userIdentities)).toHaveLength(0);
   });
 });
