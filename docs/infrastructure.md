@@ -227,16 +227,27 @@ Project valencia-transit
 - The GitHub App is only used by the old Dockerfile-built app; `bot-dev` now deploys an image.
 - **Build once, deploy that image** (2026-12-07, like a JFrog + Bamboo setup):
   1. **CI** (`ci.yml`, job *Docker image*): after the tests, builds the image, smoke-tests it and
-     pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`. PRs only build it. The package is
-     public (public repo), so pulls need no credentials and storage is free.
-  2. **CD** (`cd.yml`): runs after CI passes on a push to `dev`/`main`, only if the tested commit
-     is still the branch tip (so a late run can't move the tag backwards). Points the environment
-     tag (`dev`, later `prod`) at `sha-<commit>`, joins the tailnet as an ephemeral `tag:ci` node
-     (ACL: server port 8000 only), calls `POST /api/v1/deploy` and waits for `running:healthy`.
-     Coolify pulls the tag (`--pull always`); a deploy takes ~10 s plus the health wait.
+     pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`. PRs only build it, and nothing
+     targeting `main` builds it at all. The package is public (public repo), so pulls need no
+     credentials and storage is free.
+  2. **CD** (`cd.yml`): runs after CI passes on a push to `dev`/`main`. Job *Choose the image*
+     skips unless the tested commit is still the branch tip (so a late run can't move the tag
+     backwards) and picks the image: on `dev`, `sha-<commit>`; on `main`, `sha-<dev commit>` of
+     the merge's second parent, only if the merge's tree equals that dev commit's and it is on
+     `dev` (otherwise it fails rather than build). Job *Deploy via Coolify* runs in the GitHub
+     environment `dev` or `prod` (no required reviewer: merging into `main` is the approval; the
+     environments just list deployments per commit). It points the environment tag (`dev`/`prod`) at that image, joins
+     the tailnet as an ephemeral `tag:ci` node (ACL: server port 8000 only), calls
+     `POST /api/v1/deploy` and waits for `running:healthy`. Coolify pulls the tag
+     (`--pull always`); a deploy takes ~10 s plus the health wait.
+- **Releasing to prod:** PR `dev` → `main` with no other changes (the ruleset only allows merge
+  commits) and merge it; CD deploys to prod by itself. `main` and `dev`
+  share history since 2026-12-12 (main's initial `LICENSE` commit merged into dev); before that
+  GitHub couldn't open a `dev` → `main` PR.
 - **Rollback:** point the tag back at an earlier image and redeploy:
-  `docker buildx imagetools create -t ghcr.io/joelvp/valencia-transit:dev ghcr.io/joelvp/valencia-transit:sha-<older-commit>`
-  (needs `docker login ghcr.io` with a token with `write:packages`), then Coolify → `bot-dev` → Deploy.
+  `docker buildx imagetools create -t ghcr.io/joelvp/valencia-transit:<dev|prod> ghcr.io/joelvp/valencia-transit:sha-<older-commit>`
+  (needs `docker login ghcr.io` with a token with `write:packages`), then Coolify → `bot-dev` /
+  `bot-prod` → Deploy. For prod, `sha-<older-commit>` is a dev commit, never a `main` merge commit.
 - Secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL` (`http://<SERVER_TS_IP>:8000`),
   `COOLIFY_TOKEN` (`read` + `deploy` only), `COOLIFY_DEV_RESOURCE_UUID`, `COOLIFY_PROD_RESOURCE_UUID`.
   GHCR uses the workflow's own `GITHUB_TOKEN` (`packages: write`).
