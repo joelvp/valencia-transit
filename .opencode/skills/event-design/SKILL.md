@@ -1,122 +1,132 @@
 ---
 name: event-design
-description: Design and wire domain events with subscribers following the project event-driven pattern
+description: Design and wire domain, application and analytics events with subscribers following the project event-driven pattern
 ---
 
 # Event Design
 
-Design and wire a domain event with its subscriber. This skill is used by the domain-expert agent when designing event-driven flows.
+There are three kinds of event. Pick the kind first: it decides the folder, the base class and the table.
 
-## Steps
+| Kind | Base class | Lives in | Stored in | Use when |
+|------|-----------|----------|-----------|----------|
+| **Domain event** | `DomainEvent` (`core/domain/shared/`) | next to its aggregate, e.g. `core/domain/user/` | `domain_events` (audit log) | An aggregate's state changed in a way the business cares about (`UserRegistered`, `UserLanguageChanged`) |
+| **Application event** | `ApplicationEvent` (`core/application/event/`) | `core/application/event/` | `domain_events` (audit log) | The system did something operational (`TransitDataImported`, `LiveStationsSynced`) |
+| **Analytics event** | `AnalyticsEvent` (`core/application/analytics/`) | `core/application/analytics/` | `analytics_events` | Someone used the product (`DepartureSearched`, `DepartureSearchFailed`, `PrivacyViewed`) |
 
-### 1. Create event class: `src/core/domain/event/<EventName>.ts`
+If unsure: would a domain expert talk about it without mentioning software? Domain event. Is it about our pipeline or jobs? Application event. Is it about how people use an interface? Analytics.
+
+The `EventBus` and `EventSubscriber` ports live in `core/application/event/` (the domain never imports application code). `publish` accepts `DomainEvent | ApplicationEvent | AnalyticsEvent`.
+
+## Naming
+
+- Class: PascalCase, past tense (`UserRegistered`, `TransitDataImported`, `DepartureSearchFailed`).
+- `eventName`: `<subject>.<past_tense>` in snake case, from the kind's enum (`DomainEventType`, `ApplicationEventType`, `AnalyticsEventType`): `user.registered`, `transit_data.imported`, `departure.search_failed`.
+- Renaming a stored `eventName` needs a data migration that rewrites old rows (see migration `0017`).
+
+## 1. Domain event — recorded by the aggregate
 
 ```typescript
-import { DomainEvent } from "@/core/domain/event/DomainEvent";
+// src/core/domain/<aggregate>/<EventName>.ts
+import { DomainEvent } from "@/core/domain/shared/DomainEvent";
+import { DomainEventType } from "@/core/domain/shared/DomainEventType";
 
 export class <EventName> extends DomainEvent {
-  readonly eventName = "<aggregate>.<past-tense-verb>";
+  readonly eventName = DomainEventType.<ENUM_VALUE>;
 
-  constructor(
-    readonly relevantField1: string,
-    readonly relevantField2: number,
-    // ... only primitive types in events (serializable)
-  ) {
-    super();
+  constructor(readonly <aggregate>Id: string, readonly relevantField: string) {
+    super(<aggregate>Id, "<aggregate>");
   }
 }
 ```
 
-Rules:
-- Event name format: `<aggregate>.<past-tense-verb>` (e.g., `departure.searched`, `dataset.imported`)
-- Extend `DomainEvent` base class (provides `occurredOn`, `eventId`)
-- Use only primitive types in constructor (events must be serializable)
-- Events are immutable — all `readonly` properties
+The aggregate records it; the use case saves, then publishes:
 
-### 2. Create subscriber: `src/core/application/<context>/<SubscriberName>.ts`
-
-The subscriber is a use case that reacts to the event:
 ```typescript
-export class <SubscriberName> {
-  constructor(private readonly repo: SomeRepository) {}
+// Aggregate (see User.ts)
+private events: DomainEvent[] = [];
+doSomething(): void {
+  // ...business rule; record only if state really changed
+  this.events.push(new <EventName>(this.id.value, ...));
+}
+pullEvents(): DomainEvent[] { const e = this.events; this.events = []; return e; }
 
-  async execute(event: <EventName>): Promise<void> {
-    // React to the event (e.g., persist analytics, send notification)
+// Use case
+await this.repository.save(aggregate);
+for (const event of aggregate.pullEvents()) {
+  event.correlateWith(traceId); // the aggregate doesn't know the request
+  void this.eventBus.publish(event);
+}
+```
+
+- Restoring an aggregate from persistence records nothing.
+- Publish only after a successful save; if a concurrent write won (e.g. a lost registration race), publish nothing.
+
+## 2. Application event — published by the use case
+
+```typescript
+// src/core/application/event/<EventName>.ts
+import { ApplicationEvent } from "./ApplicationEvent.ts";
+import { ApplicationEventType } from "./ApplicationEventType.ts";
+
+export class <EventName> extends ApplicationEvent {
+  readonly eventName = ApplicationEventType.<ENUM_VALUE>;
+
+  constructor(readonly someCount: number, subjectId?: string, traceId?: string) {
+    super(subjectId, "<subject>", traceId);
   }
 }
 ```
 
-### 3. Wire in `src/adapters/container.ts`
+Publish after the work is committed (`await this.eventBus.publish(...)` in batch jobs such as `ImportTransitData`). These are the hooks for operational subscribers (notify admin, chain the FGV sync after an import).
+
+## 3. Analytics event — usage, with a `UsageContext`
 
 ```typescript
-// In the event wiring section (step 3):
-eventBus.subscribe("<aggregate>.<past-tense-verb>", new <SubscriberName>(repo));
-```
+// src/core/application/analytics/<EventName>.ts
+import { AnalyticsEvent } from "./AnalyticsEvent.ts";
+import { AnalyticsEventType } from "./AnalyticsEventType.ts";
+import type { UsageContext } from "./UsageContext.ts";
 
-### 4. Emit from aggregate root
+export class <EventName> extends AnalyticsEvent {
+  readonly eventName = AnalyticsEventType.<ENUM_VALUE>;
 
-The aggregate root records the event, and the use case publishes it:
-```typescript
-// In the aggregate root entity:
-class SomeAggregate {
-  private domainEvents: DomainEvent[] = [];
-
-  doSomething(): void {
-    // ... business logic ...
-    this.domainEvents.push(new <EventName>(/* ... */));
-  }
-
-  pullDomainEvents(): DomainEvent[] {
-    const events = [...this.domainEvents];
-    this.domainEvents = [];
-    return events;
+  constructor(readonly stationId: string, context: UsageContext) {
+    super(context);
   }
 }
-
-// In the use case:
-const events = aggregate.pullDomainEvents();
-for (const event of events) {
-  await this.eventBus.publish(event);
-}
 ```
 
-## Event Flow Summary
+- `UsageContext = { channel: "telegram" | "web" | "cli"; userId?; traceId? }`. Every analytics event carries the channel; scripts use `"cli"` so they can be filtered out of stats.
+- Use cases take the context as input (`ListLines.execute(context)`, `SearchNextDepartures.execute(..., { ...context, mode })`); Telegram builds it with `usageContext(ctx)` (`src/adapters/in/telegram/usageContext.ts`).
+- Publish from the use case when one exists; from the handler only when there is no use case (help, privacy, station location).
+- Track failures too, with a typed `reason` (see `DepartureSearchFailed`), not just the happy path.
+- Fire and forget: `void this.eventBus.publish(...)` — analytics must never break a user request.
+- Never put free text typed by users or personal data in the payload: ids, enums and counts only (see `docs/privacy.md`).
 
-```
-Use case calls aggregate method
-  -> Aggregate records DomainEvent
-  -> Use case pulls events from aggregate
-  -> Use case publishes via EventBus port
-  -> EventBus dispatches to registered subscribers
-  -> Subscribers execute their logic
-```
+## Rules for all events
 
-MVP implementation: `InMemoryEventBus` (sync, in-process).
+- Immutable, `readonly`, serializable fields only (primitives, string unions).
+- The mapper persists the whole payload as JSON `body`; ids also go to their own columns (`aggregate_id`/`aggregate_type` for audit events, `user_id`/`trace_id` for analytics).
+- Co-located unit tests: constructor payload + `eventName`; use case tests assert what gets published (and what doesn't).
 
-## Analytics via Domain Events
+## Subscribers and wiring
 
-Every departure search emits `DepartureSearched`. A subscriber persists it to the `domain_events` Event Store table. This enables analytics: most searched routes, peak times, per-station popularity.
+Two subscribers exist, both in the application layer:
 
-Pattern: one event -> one subscriber -> one persistence call. Keep subscribers focused.
+- `PersistAuditEventsSubscriber` (`core/application/event/`) → `AuditEventRepository` → `domain_events` (domain + application events).
+- `PersistAnalyticsEventsSubscriber` (`core/application/analytics/`) → `AnalyticsEventRepository` → `analytics_events`.
 
-## DI Wiring for Events
+Each ignores the kinds that don't concern it. A new reaction (e.g. notify admin on `TransitDataImported`) is a new `EventSubscriber` in the application layer that checks `instanceof` and does one thing.
 
-Events are wired in `src/adapters/container.ts` after use cases are instantiated:
+Wiring in `src/adapters/container.ts` (infrastructure only; use cases are built in entry points):
 
 ```typescript
-export function createContainer(db: DrizzleInstance) {
-  // 1. Driven adapters
-  const stationRepo = new StationRepositoryDrizzle(db);
-  const eventBus = new InMemoryEventBus();
-
-  // 2. Use cases
-  const searchNextDepartures = new SearchNextDepartures(stationRepo, eventBus);
-
-  // 3. Event subscribers (always last)
-  eventBus.subscribe("departure.searched", new RecordDepartureSearch(/* analyticsRepo */));
-
-  return { searchNextDepartures };
-}
+const auditEventRepository = new AuditEventRepositoryDrizzle(db);
+const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
+const eventBus = new InMemoryEventBus([
+  new PersistAuditEventsSubscriber(auditEventRepository),
+  new PersistAnalyticsEventsSubscriber(analyticsEventRepository),
+]);
 ```
 
-The `EventBus` port is defined in `core/domain/` and implemented in `adapters/out/`. Use cases receive it via constructor injection.
+`InMemoryEventBus` has no `.subscribe()`: subscribers are passed in the constructor and run in order; a failing subscriber is logged and never breaks the publisher.

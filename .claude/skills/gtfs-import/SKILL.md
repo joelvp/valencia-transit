@@ -76,7 +76,7 @@ Two distinct concepts derived from GTFS:
    `passing_times → line_stations → trips → route_stations → routes → lines → schedule_exceptions → schedules → stations`
 5. Bulk insert new data in FK-safe order:
    `stations → schedules + exceptions → lines → routes → route_stations → trips → passing_times → line_stations`
-6. Publish `DatasetImported` event with record counts
+6. Publish the `TransitDataImported` application event with record counts (after commit)
 7. Return import summary
 
 ## Why TypeScript for ETL
