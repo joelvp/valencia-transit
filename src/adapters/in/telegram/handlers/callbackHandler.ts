@@ -7,7 +7,6 @@ import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnec
 import { NoServiceError } from "@/core/domain/error/NoServiceError";
 import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
 import { getT } from "@/adapters/in/telegram/i18n";
-import { getLang } from "@/adapters/in/telegram/languageStore";
 import {
   setConversationState,
   clearConversationState,
@@ -30,12 +29,12 @@ export function callbackHandler(
 ) {
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
-    const t = getT(getLang(chatId));
+    const t = getT(ctx.lang);
     const data = ctx.callbackQuery?.data;
     if (!data) return;
 
     const traceId = ctx.requestId;
-    const userId = ctx.userId || undefined;
+    const userId = ctx.userId;
     const start = Date.now();
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
 

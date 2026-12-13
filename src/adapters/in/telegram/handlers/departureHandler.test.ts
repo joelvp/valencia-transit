@@ -33,7 +33,8 @@ function makeCtx(text: string, chatId?: number) {
     message: { text },
     reply: mock(() => Promise.resolve()),
     requestId: "test-request-id",
-    userId: "",
+    userId: TEST_USER_ID,
+    lang: "es",
   };
 }
 
@@ -76,6 +77,8 @@ function makeDepartureResult(
   } as unknown as SearchResult;
 }
 
+const TEST_USER_ID = "550e8400-e29b-41d4-a716-446655440000";
+
 describe("departureHandler", () => {
   beforeAll(async () => {
     await initI18n();
@@ -109,7 +112,7 @@ describe("departureHandler", () => {
       "Xàtiva",
       "Colón",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -213,7 +216,7 @@ describe("departureHandler", () => {
       "Àngel Guimerà",
       "Colón",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
   });
@@ -232,7 +235,7 @@ describe("departureHandler", () => {
       "Àngel Guimerà",
       "Colón",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
   });
@@ -359,7 +362,7 @@ describe("departureHandler", () => {
       "Xàtiva",
       "Colón",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
   });

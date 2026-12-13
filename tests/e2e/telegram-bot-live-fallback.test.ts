@@ -8,6 +8,7 @@ import { FindStation } from "@/core/application/query/FindStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
+import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import {
@@ -97,7 +98,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         container.eventBus,
       ),
       container.eventBus,
-      container.userRepository,
+      new IdentifyUser(container.userRepository),
       new ChangeUserLanguage(container.userRepository, container.eventBus),
       container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },

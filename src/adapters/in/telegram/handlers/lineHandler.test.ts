@@ -17,6 +17,7 @@ function makeListLinesResult(): LineWithTerminals[] {
 function makeCtx() {
   return {
     chat: { id: 1 },
+    lang: "es",
     reply: mock(() => Promise.resolve()),
   };
 }

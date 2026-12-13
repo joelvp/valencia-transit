@@ -2,9 +2,16 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test"
 import { createContainer, type Container } from "@/adapters/container";
 import { clearTables } from "tests/helpers/db";
 import { UserRepositoryDrizzle } from "./UserRepositoryDrizzle";
+import { User } from "@/core/domain/user/User";
 import { UserId } from "@/core/domain/user/UserId";
+import { UserIdentity } from "@/core/domain/user/UserIdentity";
+import { Language } from "@/core/domain/user/Language";
+import { users, userIdentities } from "@/adapters/out/persistence/drizzle/schema";
 
-const userId1 = new UserId("550e8400-e29b-41d4-a716-446655440000");
+const id1 = new UserId("550e8400-e29b-41d4-a716-446655440000");
+const id2 = new UserId("550e8400-e29b-41d4-a716-446655440001");
+const identity = new UserIdentity("telegram", "12345");
+const t0 = new Date("2026-01-01T10:00:00Z");
 
 describe("UserRepositoryDrizzle", () => {
   let container: Container;
@@ -24,46 +31,54 @@ describe("UserRepositoryDrizzle", () => {
     await container.dispose();
   });
 
-  describe("findAllLanguages", () => {
-    it("should return empty map when no users exist", async () => {
-      const result = await repo.findAllLanguages();
-      expect(result.size).toBe(0);
-    });
+  it("should return null when the user does not exist", async () => {
+    expect(await repo.findByIdentity(identity)).toBeNull();
+    expect(await repo.findById(id1)).toBeNull();
   });
 
-  describe("findLanguageByUserId", () => {
-    it("should return null when user does not exist", async () => {
-      const result = await repo.findLanguageByUserId(userId1);
-      expect(result).toBeNull();
-    });
+  it("should round-trip a saved user by identity and by id", async () => {
+    await repo.save(User.register(id1, identity, t0));
+
+    const byIdentity = await repo.findByIdentity(identity);
+    const byId = await repo.findById(id1);
+
+    expect(byIdentity?.id.value).toBe(id1.value);
+    expect(byIdentity?.language.value).toBe("es");
+    expect(byIdentity?.firstSeenAt).toEqual(t0);
+    expect(byIdentity?.hasIdentity(identity)).toBe(true);
+    expect(byId?.id.value).toBe(id1.value);
   });
 
-  describe("updateLanguage", () => {
-    it("should persist the language so it can be read back", async () => {
-      const internalId = await repo.upsertByProvider("telegram", "12345");
-      const id = new UserId(internalId);
+  it("should persist a language change", async () => {
+    const user = User.register(id1, identity, t0);
+    await repo.save(user);
+    user.changeLanguage(new Language("val"));
+    await repo.save(user);
 
-      await repo.updateLanguage(id, "ca");
+    expect((await repo.findById(id1))?.language.value).toBe("val");
+  });
 
-      expect(await repo.findLanguageByUserId(id)).toBe("ca");
-    });
+  it("should persist lastSeenAt updates", async () => {
+    const user = User.register(id1, identity, t0);
+    await repo.save(user);
+    const later = new Date("2026-01-05T10:00:00Z");
+    user.markSeen(later);
+    await repo.save(user);
 
-    it("should overwrite a previously stored language", async () => {
-      const id = new UserId(await repo.upsertByProvider("telegram", "12345"));
-      await repo.updateLanguage(id, "ca");
+    const found = await repo.findById(id1);
+    expect(found?.lastSeenAt).toEqual(later);
+    expect(found?.firstSeenAt).toEqual(t0);
+  });
 
-      await repo.updateLanguage(id, "es");
 
-      expect(await repo.findLanguageByUserId(id)).toBe("es");
-    });
+  it("should resolve concurrent registrations of the same identity to one user", async () => {
+    const [a, b] = await Promise.all([
+      repo.save(User.register(id1, identity, t0)),
+      repo.save(User.register(id2, identity, t0)),
+    ]);
 
-    it("should expose the language by telegram provider id in findAllLanguages", async () => {
-      const id = new UserId(await repo.upsertByProvider("telegram", "12345"));
-      await repo.updateLanguage(id, "ca");
-
-      const result = await repo.findAllLanguages();
-
-      expect(result.get("12345")).toBe("ca");
-    });
+    expect(a.id.value).toBe(b.id.value);
+    expect(await container.db.select().from(users)).toHaveLength(1);
+    expect(await container.db.select().from(userIdentities)).toHaveLength(1);
   });
 });

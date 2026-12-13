@@ -1,15 +1,13 @@
 import type { ListLines } from "@/core/application/query/ListLines";
 import { getT } from "@/adapters/in/telegram/i18n";
-import { getLang } from "@/adapters/in/telegram/languageStore";
 import { lineNumberToEmoji } from "@/adapters/in/telegram/lineEmoji";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 
 export function lineHandler(listLines: ListLines) {
   return async (ctx: ExtendedContext): Promise<void> => {
-    const chatId = ctx.chat?.id ?? 0;
-    const t = getT(getLang(chatId));
+    const t = getT(ctx.lang);
 
-    const results = await listLines.execute(ctx.userId || undefined, ctx.requestId);
+    const results = await listLines.execute(ctx.userId, ctx.requestId);
 
     const buttons = results.map(({ line, terminalFrom, terminalTo }) => {
       const colorEmoji = lineNumberToEmoji(line.id.value);

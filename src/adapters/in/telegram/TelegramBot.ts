@@ -7,7 +7,8 @@ import type { ListLines } from "@/core/application/query/ListLines";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import type { EventBus } from "@/core/domain/event/EventBus";
-import type { UserRepository } from "@/core/domain/user/UserRepository";
+import { Language } from "@/core/domain/user/Language";
+import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { departureHandler } from "@/adapters/in/telegram/handlers/departureHandler";
 import { helpHandler } from "@/adapters/in/telegram/handlers/helpHandler";
 import { callbackHandler } from "@/adapters/in/telegram/handlers/callbackHandler";
@@ -19,7 +20,6 @@ import {
   type ExtendedContext,
 } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { getT, type Lang } from "./i18n";
-import { getLang } from "./languageStore";
 import { LANG_COMMANDS, DEPARTURE_COMMANDS, CANCEL_COMMANDS } from "./commands";
 import {
   clearConversationState as clearConvState,
@@ -44,7 +44,7 @@ export class TelegramBot {
     private readonly listLines: ListLines,
     private readonly getLineStations: GetLineStations,
     private readonly eventBus: EventBus,
-    private readonly userRepository: UserRepository,
+    private readonly identifyUser: IdentifyUser,
     private readonly changeUserLanguage: ChangeUserLanguage,
     contactEmail: string,
     options: TelegramBotOptions = {},
@@ -57,8 +57,8 @@ export class TelegramBot {
           timeFrame: 2000,
           limit: 3,
           onLimitExceeded: async (ctx) => {
-            const chatId = ctx.chat?.id ?? 0;
-            const t = getT(getLang(chatId));
+            // Runs before the user middleware: no DB lookup, so guess from the client locale.
+            const t = getT(Language.fromLocale(ctx.from?.language_code).value);
             await ctx.reply(t("rateLimitExceeded"));
           },
         }),
@@ -66,7 +66,7 @@ export class TelegramBot {
     }
 
     // User middleware: upsert user, attach requestId + userId to context
-    this.bot.use(createUserMiddleware(this.userRepository));
+    this.bot.use(createUserMiddleware(this.identifyUser));
 
     this.bot.use(async (ctx, next) => {
       const start = Date.now();
@@ -105,7 +105,7 @@ export class TelegramBot {
     this.bot.command(allAliases, departureHandler(this.searchNextDepartures, this.findStation));
     this.bot.command(allCancels, async (ctx) => {
       const chatId = ctx.chat?.id ?? 0;
-      const t = getT(getLang(chatId));
+      const t = getT(ctx.lang);
       if (!getConversationState(chatId)) {
         await ctx.reply(t("nothingToCancel"));
         return;
@@ -140,7 +140,7 @@ export class TelegramBot {
       throw new Error("BOT_TOKEN is required to start the Telegram bot");
     }
 
-    await this.bot.api.setMyCommands(this.buildCommands("es"));
+    await this.setDefaultCommands();
     logger.info("Bot started");
     await this.bot.start();
   }
@@ -153,13 +153,13 @@ export class TelegramBot {
     return this.bot.isRunning();
   }
 
-  async restoreCommandScopes(languages: Map<string, string>): Promise<void> {
-    for (const [chatId, lang] of languages) {
-      if (lang === "val" || lang === "en") {
-        await this.setCommandsForChat(parseInt(chatId), lang as Lang);
-      }
-    }
-    logger.info({ count: languages.size }, "Command scopes restored");
+  // Menu by client language until the user picks one (chat-scoped menus take precedence).
+  async setDefaultCommands(): Promise<void> {
+    await Promise.all([
+      this.bot.api.setMyCommands(this.buildCommands("es")),
+      this.bot.api.setMyCommands(this.buildCommands("en"), { language_code: "en" }),
+      this.bot.api.setMyCommands(this.buildCommands("val"), { language_code: "ca" }),
+    ]);
   }
 
   async setCommandsForChat(chatId: number, lang: Lang): Promise<void> {
