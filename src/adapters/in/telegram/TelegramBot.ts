@@ -18,7 +18,6 @@ import {
   createUserMiddleware,
   type ExtendedContext,
 } from "@/adapters/in/telegram/middleware/userMiddleware";
-import { privateChatsOnly } from "@/adapters/in/telegram/middleware/privateChatsOnly";
 import { getT, type Lang } from "./i18n";
 import { getLang } from "./languageStore";
 import { LANG_COMMANDS, DEPARTURE_COMMANDS, CANCEL_COMMANDS } from "./commands";
@@ -51,8 +50,6 @@ export class TelegramBot {
     options: TelegramBotOptions = {},
   ) {
     this.bot = new Bot<ExtendedContext>(token ?? "fake-token", { botInfo: options.botInfo });
-
-    this.bot.use(privateChatsOnly());
 
     if (!options.disableRateLimit) {
       this.bot.use(

@@ -13,8 +13,8 @@ What the bot stores about people, and how to delete it when someone asks. Users 
 | Language changes: language, internal UUID            | `domain_events`     | `aggregate_type = 'user'`                |
 | Text users type, with the internal UUID              | Container logs      | Rotated (3 × 10 MB), gone on redeploy    |
 
-Not stored: names, usernames, phone numbers (dropped in migration `0016`). The bot only works in
-private chats: it ignores groups and channels and leaves them.
+Not stored: names, usernames, phone numbers (dropped in migration `0016`). Groups are disabled in
+BotFather (`/setjoingroups` → Disable) for every bot, so the chat id is always one person's.
 
 ## Deleting a user
 
