@@ -1,6 +1,8 @@
 {
   "usage": "⚠️ Usage: /departure &lt;origin&gt; - &lt;destination&gt;",
-  "helpText": "🤖 <b>Valencia Transit Bot</b>\n\nAvailable commands:\n/departure, /d — Next departures between two stations\n  · Tap without arguments for the interactive flow\n  · Or type directly: &lt;origin&gt; - &lt;destination&gt; or &lt;origin&gt; to &lt;destination&gt;\n  · You can also type without a command: it's the default search\n/lines — View lines and stops\n/language — Change language\n/cancel — Cancel current search\n/help — Show this help",
+  "helpText": "🤖 <b>Valencia Transit Bot</b>\n\nAvailable commands:\n/departure, /d — Next departures between two stations\n  · Tap without arguments for the interactive flow\n  · Or type directly: &lt;origin&gt; - &lt;destination&gt; or &lt;origin&gt; to &lt;destination&gt;\n  · You can also type without a command: it's the default search\n/lines — View lines and stops\n/language — Change language\n/cancel — Cancel current search\n/privacy — What data we store\n/help — Show this help",
+  "privacyText": "🔒 <b>Privacy</b>\n\nTo work and to improve the bot we store:\n· Your Telegram id, to remember your language.\n· The stations and lines you look up, with the date, for usage statistics.\n\nWe do not store your name, your username or your phone number, and we share nothing with third parties. Live times are requested from FGV without sending any of your data.\n\nTo view or delete your data, write to {{email}}",
+  "privacyCode": "Include your user code in the email:\n<code>{{code}}</code>",
   "nextDepartures": "Next departures:",
   "legendLive": "📡 Live times from FGV",
   "legendMixed": "📡 live · 🕒 scheduled",
@@ -34,6 +36,7 @@
   "cmdSalida": "Next departures between two stations",
   "cmdLineas": "View available lines",
   "cmdIdioma": "Change language",
+  "cmdPrivacy": "Privacy and your data",
   "cmdHelp": "Help",
   "cmdCancelar": "Cancel ongoing search",
   "separators": [" - ", " to "]

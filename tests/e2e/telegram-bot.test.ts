@@ -100,6 +100,7 @@ describe("TelegramBot E2E", () => {
       container.eventBus,
       container.userRepository,
       changeUserLanguage,
+      container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 

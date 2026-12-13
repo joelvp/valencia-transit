@@ -36,6 +36,7 @@ function makeBot() {
     mockEventBus as never,
     mockUserRepository as never,
     mockChangeUserLanguage as never,
+    "privacy@example.com",
     { botInfo: FAKE_BOT_INFO, disableRateLimit: true },
   );
 

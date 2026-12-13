@@ -7,6 +7,7 @@ interface LangCommands {
   cancel: string;
   language: string;
   help: string;
+  privacy: string;
 }
 
 export const LANG_COMMANDS: Record<Lang, LangCommands> = {
@@ -17,6 +18,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     cancel: "cancelar",
     language: "idioma",
     help: "ayuda",
+    privacy: "privacidad",
   },
   val: {
     departure: "eixida",
@@ -25,6 +27,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     cancel: "cancelar",
     language: "idioma",
     help: "ajuda",
+    privacy: "privacitat",
   },
   en: {
     departure: "departure",
@@ -33,6 +36,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     cancel: "cancel",
     language: "language",
     help: "help",
+    privacy: "privacy",
   },
 };
 

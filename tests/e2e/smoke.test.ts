@@ -70,6 +70,7 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
       container.eventBus,
       container.userRepository,
       new ChangeUserLanguage(container.userRepository, container.eventBus),
+      container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 

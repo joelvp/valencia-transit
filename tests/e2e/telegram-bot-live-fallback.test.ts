@@ -99,6 +99,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
       container.eventBus,
       container.userRepository,
       new ChangeUserLanguage(container.userRepository, container.eventBus),
+      container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 
