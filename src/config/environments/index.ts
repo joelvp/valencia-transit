@@ -21,9 +21,30 @@ export interface PublicConfig {
     /** Resend an unanswered FGV request after this long (see provider-fgv/NOTES.md). */
     hedgeAfterMs: number;
   };
+  /** Background re-checks of a scheduled-only result until live data shows up (Telegram). */
+  liveRetry: {
+    intervalSeconds: number;
+    maxAttempts: number;
+    /** Retries running at once across all chats; above it a search just doesn't retry. */
+    maxConcurrent: number;
+  };
+}
+
+function assertPositiveIntegers(section: string, values: Record<string, number>): void {
+  for (const [key, value] of Object.entries(values)) {
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new Error(`Invalid public config: ${section}.${key} must be a positive integer`);
+    }
+  }
 }
 
 export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
+  const config = selectConfig(appEnv);
+  assertPositiveIntegers("liveRetry", config.liveRetry);
+  return config;
+}
+
+function selectConfig(appEnv: AppEnv): PublicConfig {
   switch (appEnv) {
     case "local":
       return localConfig;

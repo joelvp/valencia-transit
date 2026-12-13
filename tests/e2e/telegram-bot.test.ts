@@ -9,6 +9,8 @@ import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
+import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { clearDatabase } from "../helpers/db";
 import {
@@ -75,6 +77,7 @@ describe("TelegramBot E2E", () => {
   let container: Container;
   let bot: TelegramBot;
   let replies: string[];
+  let apiCalls: { method: string; payload: unknown }[];
 
   beforeAll(async () => {
     await initI18n();
@@ -122,11 +125,17 @@ describe("TelegramBot E2E", () => {
       new IdentifyUser(container.userRepository, container.eventBus),
       changeUserLanguage,
       container.publicConfig.contactEmail,
+      {
+        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        stationNameOf: async (id) =>
+          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
+      },
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 
     replies = [];
     bot["bot"].api.config.use((_prev, method, payload) => {
+      apiCalls.push({ method, payload });
       if (method === "sendMessage") {
         replies.push((payload as { text: string }).text);
       }
@@ -137,6 +146,7 @@ describe("TelegramBot E2E", () => {
   beforeEach(async () => {
     await clearDatabase(container.db);
     replies = [];
+    apiCalls = [];
     clearConversationState(1);
 
     // Stations: ST1 "Colón", ST2 "Xàtiva", ST3 "Àngel Guimerà"
@@ -281,6 +291,22 @@ describe("TelegramBot E2E", () => {
     expect(reply).toContain("01:00");
     expect(reply).toContain("🟡");
     expect(reply).toContain("→ Colón");
+  });
+
+  it("should attach a refresh button that edits the same message with the update time", async () => {
+    await bot.handleUpdate(makeCommandUpdate("/salida Xàtiva - Colón"));
+    const sent = apiCalls.find((c) => c.method === "sendMessage")!.payload as {
+      reply_markup: { inline_keyboard: { text: string; callback_data: string }[][] };
+    };
+    const button = sent.reply_markup.inline_keyboard[0]![0]!;
+
+    await bot.handleUpdate(makeCallbackUpdate(button.callback_data));
+
+    expect(button.text).toBe("🔄 Actualizar");
+    expect(button.callback_data).toBe("rf|ST2|ST1");
+    const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as { text: string };
+    expect(edit.text).toContain("Xàtiva → Colón");
+    expect(edit.text).toMatch(/🔄 Actualizado \d{2}:\d{2}/);
   });
 
   it("should reply with station not found for /salida Desconocida Colón", async () => {

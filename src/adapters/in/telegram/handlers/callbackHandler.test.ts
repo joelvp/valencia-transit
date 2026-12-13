@@ -1,9 +1,17 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
 import { callbackHandler } from "./callbackHandler";
+import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { SearchResult } from "@/core/application/query/SearchNextDepartures";
 import type { GetLineStationsResult } from "@/core/application/query/GetLineStations";
 
+const noRetry = {
+  scheduler: new LiveRetryScheduler(
+    { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
+    async () => false,
+  ),
+  stationNameOf: async (id: string) => id,
+};
 const mockEventBus = { publish: mock(() => Promise.resolve()) };
 const mockChangeUserLanguage = { execute: mock(() => Promise.resolve()) };
 
@@ -109,6 +117,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -132,6 +141,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -155,6 +165,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -178,6 +189,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -204,6 +216,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -229,6 +242,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -253,6 +267,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -272,6 +287,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -292,6 +308,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -314,6 +331,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -344,6 +362,7 @@ describe("callbackHandler", () => {
       mockEventBus,
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
+      noRetry,
     );
     await handler(ctx as never);
 
@@ -356,5 +375,84 @@ describe("callbackHandler", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     const [opts] = ctx.answerCallbackQuery.mock.calls[0] as unknown as [{ text: string }];
     expect(opts.text).toBeDefined();
+  });
+  describe("refresh button", () => {
+    function makeRefreshCtx(data: string) {
+      return {
+        ...makeCtx(data),
+        callbackQuery: { data, message: { message_id: 9 } },
+      };
+    }
+
+    it("should route rf| callbacks to a refresh that edits the pressed message", async () => {
+      const mockUseCase = {
+        execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+      };
+      const ctx = makeRefreshCtx("rf|xàtiva|colón");
+      const handler = callbackHandler(
+        mockUseCase as never,
+        makeNoopGetLineStations() as never,
+        mockEventBus,
+        mock(() => Promise.resolve()),
+        mockChangeUserLanguage as never,
+        noRetry,
+      );
+
+      await handler(ctx as never);
+
+      expect(mockUseCase.execute).toHaveBeenCalledWith("xàtiva", "colón", expect.any(Date), {
+        channel: "telegram",
+        userId: TEST_USER_ID,
+        traceId: "test-request-id",
+        mode: "refresh",
+      });
+      expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
+    });
+
+    it("should ignore a second press on the same message within 5 seconds", async () => {
+      const mockUseCase = {
+        execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+      };
+      const handler = callbackHandler(
+        mockUseCase as never,
+        makeNoopGetLineStations() as never,
+        mockEventBus,
+        mock(() => Promise.resolve()),
+        mockChangeUserLanguage as never,
+        noRetry,
+      );
+      const first = makeRefreshCtx("rf|xàtiva|colón");
+      const second = makeRefreshCtx("rf|xàtiva|colón");
+
+      await handler(first as never);
+      await handler(second as never);
+
+      expect(mockUseCase.execute).toHaveBeenCalledTimes(1);
+      expect(second.editMessageText).not.toHaveBeenCalled();
+      expect(second.answerCallbackQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it("should add the refresh button to results rendered from callbacks", async () => {
+      const mockUseCase = {
+        execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+      };
+      const ctx = makeCtx("sw|d|Colón|Xàtiva");
+      const handler = callbackHandler(
+        mockUseCase as never,
+        makeNoopGetLineStations() as never,
+        mockEventBus,
+        mock(() => Promise.resolve()),
+        mockChangeUserLanguage as never,
+        noRetry,
+      );
+
+      await handler(ctx as never);
+
+      const [, extra] = ctx.editMessageText.mock.calls[0] as unknown as [
+        string,
+        { reply_markup: { inline_keyboard: { callback_data: string }[][] } },
+      ];
+      expect(extra.reply_markup.inline_keyboard[0]![0]!.callback_data).toBe("rf|xàtiva|colón");
+    });
   });
 });

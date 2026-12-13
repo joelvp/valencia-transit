@@ -8,6 +8,8 @@ import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
+import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { clearDatabase } from "../helpers/db";
 
@@ -72,6 +74,11 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
       new IdentifyUser(container.userRepository, container.eventBus),
       new ChangeUserLanguage(container.userRepository, container.eventBus),
       container.publicConfig.contactEmail,
+      {
+        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        stationNameOf: async (id) =>
+          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
+      },
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 

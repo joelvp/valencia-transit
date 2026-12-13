@@ -25,6 +25,7 @@ import {
   clearConversationState as clearConvState,
   getConversationState,
 } from "./conversationStore";
+import type { RefreshSupport } from "@/adapters/in/telegram/handlers/refreshHandler";
 import { logger } from "@/config/logger";
 
 export interface TelegramBotOptions {
@@ -47,6 +48,7 @@ export class TelegramBot {
     private readonly identifyUser: IdentifyUser,
     private readonly changeUserLanguage: ChangeUserLanguage,
     contactEmail: string,
+    private readonly refresh: RefreshSupport,
     options: TelegramBotOptions = {},
   ) {
     this.bot = new Bot<ExtendedContext>(token ?? "fake-token", { botInfo: options.botInfo });
@@ -101,8 +103,14 @@ export class TelegramBot {
     const allPrivacies = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.privacy))];
     const allHelps = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.help))];
 
-    this.bot.command(allDepartures, departureHandler(this.searchNextDepartures, this.findStation));
-    this.bot.command(allAliases, departureHandler(this.searchNextDepartures, this.findStation));
+    this.bot.command(
+      allDepartures,
+      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+    );
+    this.bot.command(
+      allAliases,
+      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+    );
     this.bot.command(allCancels, async (ctx) => {
       const chatId = ctx.chat?.id ?? 0;
       const t = getT(ctx.lang);
@@ -126,9 +134,13 @@ export class TelegramBot {
         this.eventBus,
         this.setCommandsForChat.bind(this),
         this.changeUserLanguage,
+        this.refresh,
       ),
     );
-    this.bot.on("message:text", departureHandler(this.searchNextDepartures, this.findStation));
+    this.bot.on(
+      "message:text",
+      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+    );
   }
 
   async handleUpdate(update: Update): Promise<void> {
@@ -146,6 +158,7 @@ export class TelegramBot {
   }
 
   async stop(): Promise<void> {
+    this.refresh.scheduler.stop();
     await this.bot.stop();
   }
 
