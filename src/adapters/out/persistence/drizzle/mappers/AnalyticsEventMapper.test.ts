@@ -1,16 +1,18 @@
 import { describe, it, expect } from "bun:test";
 import { AnalyticsEventMapper } from "./AnalyticsEventMapper";
-import { AnalyticsEventType } from "@/core/domain/event/AnalyticsEventType";
-import { StoredAnalyticsEvent } from "@/core/domain/event/StoredAnalyticsEvent";
-import { DepartureSearched } from "@/core/domain/event/DepartureSearched";
-import { LinesBrowsed } from "@/core/domain/event/LinesBrowsed";
+import { AnalyticsEventType } from "@/core/application/analytics/AnalyticsEventType";
+import { StoredAnalyticsEvent } from "@/core/application/analytics/StoredAnalyticsEvent";
+import { DepartureSearched } from "@/core/application/analytics/DepartureSearched";
+import { LinesBrowsed } from "@/core/application/analytics/LinesBrowsed";
+
+const TG = { channel: "telegram" } as const;
 
 const validUserId = "550e8400-e29b-41d4-a716-446655440000";
 
 describe("AnalyticsEventMapper", () => {
   describe("toPersistence", () => {
     it("should convert a DepartureSearched event to an insert shape with correct type and body", () => {
-      const event = new DepartureSearched("station-1", "station-2", 5);
+      const event = new DepartureSearched("station-1", "station-2", 5, "live", "command", TG);
 
       const result = AnalyticsEventMapper.toPersistence(event);
 
@@ -25,7 +27,7 @@ describe("AnalyticsEventMapper", () => {
     });
 
     it("should set userId when provided", () => {
-      const event = new DepartureSearched("station-1", "station-2", 5, validUserId);
+      const event = new DepartureSearched("station-1", "station-2", 5, "live", "command", { ...TG, userId: validUserId });
 
       const result = AnalyticsEventMapper.toPersistence(event);
 
@@ -33,7 +35,7 @@ describe("AnalyticsEventMapper", () => {
     });
 
     it("should convert a LinesBrowsed event with null optional fields", () => {
-      const event = new LinesBrowsed();
+      const event = new LinesBrowsed(TG);
 
       const result = AnalyticsEventMapper.toPersistence(event);
 
@@ -44,7 +46,7 @@ describe("AnalyticsEventMapper", () => {
     });
 
     it("should read traceId from event.traceId when set", () => {
-      const event = new DepartureSearched("station-1", "station-2", 3, undefined, "trace-xyz");
+      const event = new DepartureSearched("station-1", "station-2", 3, "live", "command", { ...TG, traceId: "trace-xyz" });
 
       const result = AnalyticsEventMapper.toPersistence(event);
 
@@ -52,7 +54,7 @@ describe("AnalyticsEventMapper", () => {
     });
 
     it("should set traceId to null when event.traceId is not set", () => {
-      const event = new DepartureSearched("station-1", "station-2", 3);
+      const event = new DepartureSearched("station-1", "station-2", 3, "live", "command", TG);
 
       const result = AnalyticsEventMapper.toPersistence(event);
 

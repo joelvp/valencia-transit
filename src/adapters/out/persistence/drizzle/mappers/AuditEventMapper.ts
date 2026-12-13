@@ -1,8 +1,8 @@
-import type { DomainEvent } from "@/core/domain/event/DomainEvent";
-import type { DomainEventType } from "@/core/domain/event/DomainEventType";
-import { StoredDomainEvent } from "@/core/domain/event/StoredDomainEvent";
+import type { AuditEvent } from "@/core/application/event/AuditEvent";
+import type { AuditEventType } from "@/core/application/event/AuditEventType";
+import { StoredAuditEvent } from "@/core/application/event/StoredAuditEvent";
 
-type DomainEventRow = {
+type AuditEventRow = {
   id: number;
   type: string;
   occurredOn: Date;
@@ -12,7 +12,7 @@ type DomainEventRow = {
   traceId: string | null;
 };
 
-type DomainEventInsert = {
+type AuditEventInsert = {
   type: string;
   occurredOn: Date;
   body: Record<string, unknown>;
@@ -21,11 +21,11 @@ type DomainEventInsert = {
   traceId: string | null;
 };
 
-export const DomainEventMapper = {
-  toDomain(row: DomainEventRow): StoredDomainEvent {
-    return new StoredDomainEvent(
+export const AuditEventMapper = {
+  toDomain(row: AuditEventRow): StoredAuditEvent {
+    return new StoredAuditEvent(
       row.id,
-      row.type as DomainEventType,
+      row.type as AuditEventType,
       row.occurredOn,
       row.body as Record<string, unknown>,
       row.aggregateId,
@@ -34,13 +34,20 @@ export const DomainEventMapper = {
     );
   },
 
-  toPersistence(event: DomainEvent): DomainEventInsert {
+  toPersistence(event: AuditEvent): AuditEventInsert {
+    // Domain events keep traceId in a private field that the spread would leak into the body.
+    const body = { ...event } as Record<string, unknown>;
+    delete body._traceId;
+    const [subjectId, subjectType] =
+      "aggregateId" in event
+        ? [event.aggregateId, event.aggregateType]
+        : [event.subjectId, event.subjectType];
     return {
       type: event.eventName,
       occurredOn: event.occurredOn,
-      body: { ...event } as Record<string, unknown>,
-      aggregateId: event.aggregateId ?? null,
-      aggregateType: event.aggregateType ?? null,
+      body,
+      aggregateId: subjectId ?? null,
+      aggregateType: subjectType ?? null,
       traceId: event.traceId ?? null,
     };
   },

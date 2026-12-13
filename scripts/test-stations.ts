@@ -21,7 +21,7 @@ const useCase = new ListLines(
   container.stationRepository,
   container.eventBus,
 );
-const result = await useCase.execute();
+const result = await useCase.execute({ channel: "cli" });
 
 log.info(`\n🚉 Líneas disponibles:\n`);
 for (const { line, terminalFrom, terminalTo } of result) {

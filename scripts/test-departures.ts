@@ -96,7 +96,7 @@ log.info(
 );
 
 try {
-  const result = await useCase.execute(originArg, destinationArg, now);
+  const result = await useCase.execute(originArg, destinationArg, now, { channel: "cli" });
 
   let message: string;
 

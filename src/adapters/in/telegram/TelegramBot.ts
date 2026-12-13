@@ -6,7 +6,7 @@ import type { FindStation } from "@/core/application/query/FindStation";
 import type { ListLines } from "@/core/application/query/ListLines";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import { Language } from "@/core/domain/user/Language";
 import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { departureHandler } from "@/adapters/in/telegram/handlers/departureHandler";
@@ -115,7 +115,7 @@ export class TelegramBot {
     });
     this.bot.command(allLines, lineHandler(this.listLines));
     this.bot.command(allHelps, helpHandler(this.eventBus));
-    this.bot.command(allPrivacies, privacyHandler(contactEmail));
+    this.bot.command(allPrivacies, privacyHandler(contactEmail, this.eventBus));
     this.bot.command("start", helpHandler(this.eventBus));
     this.bot.command(allLanguages, languageHandler());
     this.bot.on(

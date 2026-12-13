@@ -12,11 +12,11 @@ import { LineRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/reposi
 import { RouteRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/RouteRepositoryDrizzle";
 import { ScheduleRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/ScheduleRepositoryDrizzle";
 import { TripRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TripRepositoryDrizzle";
-import { DomainEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/DomainEventRepositoryDrizzle";
+import { AuditEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AuditEventRepositoryDrizzle";
 import { AnalyticsEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AnalyticsEventRepositoryDrizzle";
 import { UserRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/UserRepositoryDrizzle";
-import { PersistDomainEventsSubscriber } from "@/core/application/event/PersistDomainEventsSubscriber";
-import { PersistAnalyticsEventsSubscriber } from "@/core/application/event/PersistAnalyticsEventsSubscriber";
+import { PersistAuditEventsSubscriber } from "@/core/application/event/PersistAuditEventsSubscriber";
+import { PersistAnalyticsEventsSubscriber } from "@/core/application/analytics/PersistAnalyticsEventsSubscriber";
 import { InMemoryEventBus } from "@/adapters/out/event-bus/InMemoryEventBus";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
@@ -36,7 +36,7 @@ import { FgvStationIdRepositoryDrizzle } from "@/adapters/out/persistence/drizzl
 import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
 import type { LiveStationCatalog } from "@/core/domain/shared/LiveStationCatalog";
 import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 
 export interface Container {
@@ -73,13 +73,13 @@ export function createContainer(): Container {
   const routeRepository = new RouteRepositoryDrizzle(db);
   const scheduleRepository = new ScheduleRepositoryDrizzle(db);
   const tripRepository = new TripRepositoryDrizzle(db);
-  const domainEventRepository = new DomainEventRepositoryDrizzle(db);
+  const auditEventRepository = new AuditEventRepositoryDrizzle(db);
   const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
   const userRepository = new UserRepositoryDrizzle(db);
 
-  const persistDomainEvents = new PersistDomainEventsSubscriber(domainEventRepository);
+  const persistAuditEvents = new PersistAuditEventsSubscriber(auditEventRepository);
   const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepository);
-  const eventBus = new InMemoryEventBus([persistDomainEvents, persistAnalyticsEvents]);
+  const eventBus = new InMemoryEventBus([persistAuditEvents, persistAnalyticsEvents]);
 
   const fgvFetch = secrets.FGV_PROXY_URL ? proxiedFetch(fetch, secrets.FGV_PROXY_URL) : fetch;
   const liveStationCatalog = new FgvLiveStationCatalog(

@@ -20,6 +20,8 @@ import {
   fgvStationIds,
 } from "@/adapters/out/persistence/drizzle/schema";
 
+const TG = { channel: "telegram" } as const;
+
 const FEED_ID = "FV1";
 const LINK_FEED_ID = "metrovalencia"; // feed used by the container's FGV station-id repository
 const FGV_ID = 42;
@@ -188,7 +190,7 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
   }
 
   async function search(fetchFn: FgvFetch) {
-    const result = await buildUseCase(fetchFn).execute("Colón", "Xàtiva", NOW);
+    const result = await buildUseCase(fetchFn).execute("Colón", "Xàtiva", NOW, TG);
     expect(result.type).toBe("departures");
     if (result.type !== "departures") throw new Error("unreachable");
     return result.data.departures;
