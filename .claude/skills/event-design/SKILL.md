@@ -1,6 +1,6 @@
 ---
 name: event-design
-description: Design and wire domain events and analytics events with subscribers following the project event-driven pattern
+description: Design and wire domain, application and analytics events with subscribers following the project event-driven pattern
 user-invocable: false
 ---
 
@@ -11,160 +11,128 @@ bun ./.claude/hooks/echo_skill_start.ts event-design
 
 # Event Design
 
-Design and wire events with subscribers. There are two event types — choose the right one:
+There are three kinds of event. Pick the kind first: it decides the folder, the base class and the table.
 
-| Type | Base class | Use when |
-|------|-----------|----------|
-| **Domain event** | `DomainEvent` | Something changed the state of an aggregate (e.g., language changed, dataset imported) |
-| **Analytics event** | `AnalyticsEvent` | A user action was observed but no state changed (e.g., departure searched, lines browsed) |
+| Kind | Base class | Lives in | Stored in | Use when |
+|------|-----------|----------|-----------|----------|
+| **Domain event** | `DomainEvent` (`core/domain/shared/`) | next to its aggregate, e.g. `core/domain/user/` | not stored by default | An aggregate's state changed in a way the business cares about (`UserRegistered`, `UserLanguageChanged`) |
+| **Application event** | `ApplicationEvent` (`core/application/event/`) | `core/application/event/` | `system_events` | The system did something operational (`TransitDataImported`, `LiveStationsSynced`) |
+| **Analytics event** | `AnalyticsEvent` (`core/application/analytics/`) | `core/application/analytics/` | `analytics_events` | Someone used the product (`DepartureSearched`, `DepartureSearchFailed`, `PrivacyViewed`) |
 
-This skill is used by the domain-expert agent when designing event-driven flows.
+If unsure: would a domain expert talk about it without mentioning software? Domain event. Is it about our pipeline or jobs? Application event. Is it about how people use an interface? Analytics.
 
-## Steps
+The `EventBus` and `EventSubscriber` ports live in `core/application/event/` (the domain never imports application code). `publish` accepts `DomainEvent | ApplicationEvent | AnalyticsEvent`.
 
-### 1. Create event class: `src/core/domain/event/<EventName>.ts`
+## Naming
 
-#### Domain event (state change)
+- Class: PascalCase, past tense (`UserRegistered`, `TransitDataImported`, `DepartureSearchFailed`).
+- `eventName`: `<subject>.<past_tense>` in snake case, from the kind's enum (`DomainEventType`, `ApplicationEventType`, `AnalyticsEventType`): `user.registered`, `transit_data.imported`, `departure.search_failed`.
+- Renaming a stored `eventName` needs a data migration that rewrites old rows (see migration `0017`).
+
+## 1. Domain event — recorded by the aggregate
 
 ```typescript
-import { DomainEventType } from "@/core/domain/event/DomainEventType";
-import { DomainEvent } from "@/core/domain/event/DomainEvent";
+// src/core/domain/<aggregate>/<EventName>.ts
+import { DomainEvent } from "@/core/domain/shared/DomainEvent";
+import { DomainEventType } from "@/core/domain/shared/DomainEventType";
 
 export class <EventName> extends DomainEvent {
-  override readonly eventName = DomainEventType.<ENUM_VALUE>;
+  readonly eventName = DomainEventType.<ENUM_VALUE>;
 
-  constructor(
-    readonly relevantField: string,
-    // aggregateId = the UUID of the affected aggregate root
-    // aggregateType = the aggregate name (e.g., "user", "feed")
-    aggregateId: string,
-    aggregateType: string,
-  ) {
-    super(aggregateId, aggregateType);
+  constructor(readonly <aggregate>Id: string, readonly relevantField: string) {
+    super(<aggregate>Id, "<aggregate>");
   }
 }
 ```
 
-#### Analytics event (user behaviour, no state change)
+The aggregate records it; the use case saves, then publishes:
 
 ```typescript
-import { AnalyticsEventType } from "@/core/domain/event/AnalyticsEventType";
-import { AnalyticsEvent } from "@/core/domain/event/AnalyticsEvent";
+// Aggregate (see User.ts)
+private events: DomainEvent[] = [];
+doSomething(): void {
+  // ...business rule; record only if state really changed
+  this.events.push(new <EventName>(this.id.value, ...));
+}
+pullEvents(): DomainEvent[] { const e = this.events; this.events = []; return e; }
+
+// Use case
+await this.repository.save(aggregate);
+for (const event of aggregate.pullEvents()) {
+  event.correlateWith(traceId); // the aggregate doesn't know the request
+  void this.eventBus.publish(event);
+}
+```
+
+- Restoring an aggregate from persistence records nothing.
+- Publish only after a successful save; if a concurrent write won (e.g. a lost registration race), publish nothing.
+
+## 2. Application event — published by the use case
+
+```typescript
+// src/core/application/event/<EventName>.ts
+import { ApplicationEvent } from "./ApplicationEvent.ts";
+import { ApplicationEventType } from "./ApplicationEventType.ts";
+
+export class <EventName> extends ApplicationEvent {
+  readonly eventName = ApplicationEventType.<ENUM_VALUE>;
+
+  constructor(readonly someCount: number, subjectId?: string, traceId?: string) {
+    super(subjectId, "<subject>", traceId);
+  }
+}
+```
+
+Publish after the work is committed (`await this.eventBus.publish(...)` in batch jobs such as `ImportTransitData`). These are the hooks for operational subscribers (notify admin, chain the FGV sync after an import).
+
+## 3. Analytics event — usage, with a `UsageContext`
+
+```typescript
+// src/core/application/analytics/<EventName>.ts
+import { AnalyticsEvent } from "./AnalyticsEvent.ts";
+import { AnalyticsEventType } from "./AnalyticsEventType.ts";
+import type { UsageContext } from "./UsageContext.ts";
 
 export class <EventName> extends AnalyticsEvent {
-  override readonly eventName = AnalyticsEventType.<ENUM_VALUE>;
+  readonly eventName = AnalyticsEventType.<ENUM_VALUE>;
 
-  constructor(
-    readonly relevantField: string,
-    // ... only primitive types (events must be serializable)
-    userId?: string,   // optional — pass ctx.userId || undefined from handler
-    traceId?: string,  // optional — pass ctx.requestId from handler
-  ) {
-    super(userId, traceId);
+  constructor(readonly stationId: string, context: UsageContext) {
+    super(context);
   }
 }
 ```
 
-Rules:
-- Domain events: `eventName` must be a `DomainEventType` enum value; `aggregateId`/`aggregateType` required
-- Analytics events: `eventName` must be an `AnalyticsEventType` enum value; no `aggregateId`/`aggregateType`; `userId` and `traceId` are optional last params
-- Domain events also accept optional `traceId` as last constructor param: `super(aggregateId, aggregateType, traceId)`
-- All properties `readonly`; only primitives (serializable); never mutate after construction
+- `UsageContext = { channel: "telegram" | "web" | "cli"; userId?; traceId? }`. Every analytics event carries the channel; scripts use `"cli"` so they can be filtered out of stats.
+- Use cases take the context as input (`ListLines.execute(context)`, `SearchNextDepartures.execute(..., { ...context, mode })`); Telegram builds it with `usageContext(ctx)` (`src/adapters/in/telegram/usageContext.ts`).
+- Publish from the use case when one exists; from the handler only when there is no use case (help, privacy, station location).
+- Track failures too, with a typed `reason` (see `DepartureSearchFailed`), not just the happy path.
+- Fire and forget: `void this.eventBus.publish(...)` — analytics must never break a user request.
+- Never put free text typed by users or personal data in the payload: ids, enums and counts only (see `docs/privacy.md`).
 
-### 2. Create subscriber: `src/core/application/<context>/<SubscriberName>.ts`
+## Rules for all events
 
-The subscriber is a use case that reacts to the event:
-```typescript
-import type { EventSubscriber } from "@/core/domain/event/EventSubscriber";
-import type { DomainEvent } from "@/core/domain/event/DomainEvent";
-import type { <EventName> } from "@/core/domain/event/<EventName>";
+- Immutable, `readonly`, serializable fields only (primitives, string unions).
+- The mapper persists the whole payload as JSON `body`; ids also go to their own columns (`subject_id`/`subject_type` for system events, `user_id`/`trace_id` for analytics).
+- Co-located unit tests: constructor payload + `eventName`; use case tests assert what gets published (and what doesn't).
 
-export class <SubscriberName> implements EventSubscriber {
-  constructor(private readonly repo: SomeRepository) {}
+## Subscribers and wiring
 
-  async handle(event: DomainEvent): Promise<void> {
-    const typedEvent = event as <EventName>;
-    // React to the event (e.g., persist analytics, send notification)
-  }
-}
-```
+Two subscribers exist, both in the application layer:
 
-### 3. Wire in `src/adapters/container.ts`
+- `PersistSystemEventsSubscriber` (`core/application/event/`) → `SystemEventRepository` → `system_events` (application events only).
+- `PersistAnalyticsEventsSubscriber` (`core/application/analytics/`) → `AnalyticsEventRepository` → `analytics_events`.
 
-### 4. Emit from aggregate root
+Domain events are published but not stored: persist them only when someone needs the history (a subscriber, or a table owned by the aggregate). Each subscriber ignores the kinds that don't concern it. A new reaction (e.g. notify admin on `TransitDataImported`) is a new `EventSubscriber` in the application layer that checks `instanceof` and does one thing.
 
-The aggregate root records the event, and the use case publishes it:
-```typescript
-// In the aggregate root entity:
-class SomeAggregate {
-  private domainEvents: DomainEvent[] = [];
-
-  doSomething(): void {
-    // ... business logic ...
-    this.domainEvents.push(new <EventName>(/* ... */));
-  }
-
-  pullDomainEvents(): DomainEvent[] {
-    const events = [...this.domainEvents];
-    this.domainEvents = [];
-    return events;
-  }
-}
-
-// In the use case:
-const events = aggregate.pullDomainEvents();
-for (const event of events) {
-  await this.eventBus.publish(event);
-}
-```
-
-## Event Flow Summary
-
-```
-Use case calls aggregate method
-  -> Aggregate records DomainEvent
-  -> Use case pulls events from aggregate
-  -> Use case publishes via EventBus port
-  -> EventBus dispatches to registered subscribers
-  -> Subscribers execute their logic
-```
-
-MVP implementation: `InMemoryEventBus` (sync, in-process).
-
-## Analytics via Analytics Events
-
-Every user action emits an `AnalyticsEvent` subclass (e.g., `DepartureSearched`, `LinesBrowsed`). A dedicated subscriber persists it to the `analytics_events` table. This enables analytics: most searched routes, peak times, per-station popularity.
-
-Analytics events carry `userId?` (the internal UUID from `users` table) and `traceId?` (the request correlation UUID generated per Telegram update). These are passed from the handler context (`ctx.userId`, `ctx.requestId`) through the use case `execute()` signature.
-
-Pattern: one event → one subscriber → one persistence call. Keep subscribers focused.
-
-## DI Wiring for Events
-
-Events are wired inside `createContainer()` in `src/adapters/container.ts`:
+Wiring in `src/adapters/container.ts` (infrastructure only; use cases are built in entry points):
 
 ```typescript
-export function createContainer(): Container {
-  const env = loadSecrets();
-  const sql = createSqlConnection(env.DATABASE_URL);
-  const db = createDatabase(sql);
-
-  // 1. Driven adapters
-  const stationRepo = new StationRepositoryDrizzle(db);
-  const domainEventRepo = new DomainEventRepositoryDrizzle(db);
-
-  // 2. Subscribers (created BEFORE EventBus)
-  const persistDomainEvents = new PersistDomainEventsSubscriber(domainEventRepo);
-  const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepo);
-  const eventBus = new InMemoryEventBus([persistDomainEvents, persistAnalyticsEvents]);
-
-  // 3. Use cases
-  const searchNextDepartures = new SearchNextDepartures(stationRepo, eventBus);
-
-  return { stationRepo, eventBus, db, dispose: () => sql.end() };
-}
+const systemEventRepository = new SystemEventRepositoryDrizzle(db);
+const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
+const eventBus = new InMemoryEventBus([
+  new PersistSystemEventsSubscriber(systemEventRepository),
+  new PersistAnalyticsEventsSubscriber(analyticsEventRepository),
+]);
 ```
 
-> Note: No `.subscribe()` method exists on `EventBus` or `InMemoryEventBus`. Two subscribers are registered at startup: `PersistDomainEventsSubscriber` (persists to `domain_events`) and `PersistAnalyticsEventsSubscriber` (persists to `analytics_events`). Each subscriber checks the event type and ignores events that don't concern it.
-
-The `EventBus` port is defined in `core/domain/` and implemented in `adapters/out/`. Use cases receive it via constructor injection.
+`InMemoryEventBus` has no `.subscribe()`: subscribers are passed in the constructor and run in order; a failing subscriber is logged and never breaks the publisher.

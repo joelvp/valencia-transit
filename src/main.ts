@@ -52,7 +52,7 @@ const getLineStations = new GetLineStations(
   container.stationRepository,
   container.eventBus,
 );
-const identifyUser = new IdentifyUser(container.userRepository);
+const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
 const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
 
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;

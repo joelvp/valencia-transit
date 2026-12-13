@@ -1,7 +1,8 @@
+import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
-import { StationLocationRequested } from "@/core/domain/event/StationLocationRequested";
+import { StationLocationRequested } from "@/core/application/analytics/StationLocationRequested";
 import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
 import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
 import { NoServiceError } from "@/core/domain/error/NoServiceError";
@@ -17,7 +18,7 @@ import { lineNumberToEmoji, lineNumberToHeaderEmoji } from "@/adapters/in/telegr
 import { logger } from "@/config/logger";
 import { handleLanguageCallback } from "./languageHandler";
 import type { Lang } from "@/adapters/in/telegram/i18n";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 
 export function callbackHandler(
@@ -33,7 +34,6 @@ export function callbackHandler(
     const data = ctx.callbackQuery?.data;
     if (!data) return;
 
-    const traceId = ctx.requestId;
     const userId = ctx.userId;
     const start = Date.now();
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
@@ -58,7 +58,7 @@ export function callbackHandler(
         return;
       }
 
-      const result = await getLineStations.execute(lineId, userId, traceId);
+      const result = await getLineStations.execute(lineId, usageContext(ctx));
       if (!result) {
         await ctx.answerCallbackQuery({ text: t("errLineNotFound") });
         return;
@@ -100,7 +100,7 @@ export function callbackHandler(
       }
       await ctx.answerCallbackQuery();
       await ctx.replyWithLocation(lat, lon);
-      void eventBus.publish(new StationLocationRequested(stationId, userId, traceId));
+      void eventBus.publish(new StationLocationRequested(stationId, usageContext(ctx)));
       logger.info(
         { userId, stationId, durationMs: Date.now() - start },
         "Station location requested",
@@ -136,13 +136,10 @@ export function callbackHandler(
         }
         clearConversationState(chatId);
         try {
-          const result = await useCase.execute(
-            originName,
-            destinationName,
-            new Date(),
-            userId,
-            traceId,
-          );
+          const result = await useCase.execute(originName, destinationName, new Date(), {
+            ...usageContext(ctx),
+            mode: "wizard",
+          });
 
           if (result.type === "disambiguation") {
             await ctx.answerCallbackQuery();
@@ -212,8 +209,8 @@ export function callbackHandler(
         originName,
         destinationName,
         new Date(),
-        userId,
-        traceId,
+        // The original mode is not in the callback data (64-byte limit); assume a /salida command.
+        { ...usageContext(ctx), mode: "command" },
       );
 
       if (result.type === "disambiguation") {

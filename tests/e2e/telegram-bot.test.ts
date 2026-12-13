@@ -119,7 +119,7 @@ describe("TelegramBot E2E", () => {
       listLines,
       getLineStations,
       container.eventBus,
-      new IdentifyUser(container.userRepository),
+      new IdentifyUser(container.userRepository, container.eventBus),
       changeUserLanguage,
       container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },

@@ -1,8 +1,8 @@
-import { DomainEvent } from "./DomainEvent";
-import { DomainEventType } from "./DomainEventType";
+import { ApplicationEvent } from "./ApplicationEvent.ts";
+import { ApplicationEventType } from "./ApplicationEventType.ts";
 
-export class DatasetImported extends DomainEvent {
-  readonly eventName = DomainEventType.DATASET_IMPORTED;
+export class TransitDataImported extends ApplicationEvent {
+  readonly eventName = ApplicationEventType.TRANSIT_DATA_IMPORTED;
 
   constructor(
     readonly feedId: string,

@@ -34,7 +34,7 @@
 | Ports (interfaces) | PascalCase, noun               | `StationRepository`, `EventBus`                   |
 | Use cases          | PascalCase, verb phrase        | `SearchNextDepartures`, `ImportTransitData`       |
 | Adapters           | PascalCase, noun + tech suffix | `StationRepositoryDrizzle`, `InMemoryEventBus`    |
-| Domain events      | PascalCase, past tense         | `DepartureSearched`, `DatasetImported`            |
+| Events             | PascalCase, past tense         | `UserRegistered`, `TransitDataImported`, `DepartureSearched` |
 | Domain errors      | PascalCase, noun + "Error"     | `StationNotFoundError`, `InvalidArgumentError`    |
 | Handlers           | camelCase, noun + "Handler"    | `departureHandler`, `helpHandler`                 |
 | Test files         | Same name + `.test.ts`         | `Station.test.ts`, `SearchNextDepartures.test.ts` |

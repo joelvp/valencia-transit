@@ -1,6 +1,6 @@
-import type { AnalyticsEvent } from "@/core/domain/event/AnalyticsEvent";
-import type { AnalyticsEventType } from "@/core/domain/event/AnalyticsEventType";
-import { StoredAnalyticsEvent } from "@/core/domain/event/StoredAnalyticsEvent";
+import type { AnalyticsEvent } from "@/core/application/analytics/AnalyticsEvent";
+import type { AnalyticsEventType } from "@/core/application/analytics/AnalyticsEventType";
+import { StoredAnalyticsEvent } from "@/core/application/analytics/StoredAnalyticsEvent";
 
 type AnalyticsEventRow = {
   id: number;

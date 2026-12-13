@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { AnalyticsEvent } from "@/core/domain/event/AnalyticsEvent";
-import type { AnalyticsEventRepository } from "@/core/domain/event/AnalyticsEventRepository";
-import type { AnalyticsEventType } from "@/core/domain/event/AnalyticsEventType";
-import type { StoredAnalyticsEvent } from "@/core/domain/event/StoredAnalyticsEvent";
+import type { AnalyticsEvent } from "@/core/application/analytics/AnalyticsEvent";
+import type { AnalyticsEventRepository } from "@/core/application/analytics/AnalyticsEventRepository";
+import type { AnalyticsEventType } from "@/core/application/analytics/AnalyticsEventType";
+import type { StoredAnalyticsEvent } from "@/core/application/analytics/StoredAnalyticsEvent";
 import { AnalyticsEventMapper } from "@/adapters/out/persistence/drizzle/mappers/AnalyticsEventMapper";
 import { analyticsEvents } from "@/adapters/out/persistence/drizzle/schema";
 import type * as schema from "@/adapters/out/persistence/drizzle/schema";

@@ -1,5 +1,5 @@
 import { describe, it, expect, mock } from "bun:test";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import { ListLines } from "./ListLines";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
@@ -12,6 +12,8 @@ import { LineId } from "@/core/domain/line/LineId";
 import { LineName } from "@/core/domain/line/LineName";
 import { LineStop } from "@/core/domain/line/LineStop";
 import { TransportType } from "@/core/domain/shared/TransportType";
+
+const TG = { channel: "telegram" } as const;
 
 function makeStation(id: string, name: string): Station {
   return new Station(new StationId(id), new StationName(name), new StationLocation(39.47, -0.37), [
@@ -64,7 +66,7 @@ describe("ListLines", () => {
       mockEventBus,
     );
 
-    const result = await useCase.execute();
+    const result = await useCase.execute(TG);
 
     expect(result).toHaveLength(2);
     expect(result[0]!.line.id.value).toBe("1");
@@ -86,7 +88,7 @@ describe("ListLines", () => {
       mockEventBus,
     );
 
-    const result = await useCase.execute();
+    const result = await useCase.execute(TG);
 
     expect(result).toHaveLength(1);
     expect(result[0]!.line.id.value).toBe("1");
@@ -94,7 +96,7 @@ describe("ListLines", () => {
 
   it("should return empty array when there are no lines", async () => {
     const useCase = new ListLines(makeLineRepo([]), makeStationRepo([]), mockEventBus);
-    const result = await useCase.execute();
+    const result = await useCase.execute(TG);
     expect(result).toHaveLength(0);
   });
 
@@ -106,7 +108,7 @@ describe("ListLines", () => {
       mockEventBus,
     );
 
-    const result = await useCase.execute();
+    const result = await useCase.execute(TG);
 
     expect(result.map((r) => r.line.id.value)).toEqual(["A", "B"]);
   });

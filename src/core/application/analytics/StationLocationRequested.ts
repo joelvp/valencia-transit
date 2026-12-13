@@ -1,3 +1,4 @@
+import type { UsageContext } from "./UsageContext.ts";
 import { AnalyticsEvent } from "./AnalyticsEvent.ts";
 import { AnalyticsEventType } from "./AnalyticsEventType.ts";
 
@@ -6,9 +7,8 @@ export class StationLocationRequested extends AnalyticsEvent {
 
   constructor(
     readonly stationId: string,
-    userId?: string,
-    traceId?: string,
+    context: UsageContext,
   ) {
-    super(userId, traceId);
+    super(context);
   }
 }

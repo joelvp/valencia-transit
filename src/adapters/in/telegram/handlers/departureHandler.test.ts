@@ -108,13 +108,12 @@ describe("departureHandler", () => {
     const handler = departureHandler(mockUseCase as never, mockFindStation as never);
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Xàtiva",
-      "Colón",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "command",
+    });
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
     expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
     expect(response).toContain("(~8 min)");
@@ -202,6 +201,23 @@ describe("departureHandler", () => {
     expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
   });
 
+  it("should search in text mode for a plain-text message without a command", async () => {
+    const mockUseCase = {
+      execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+    };
+    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+
+    const ctx = makeCtx("Xàtiva - Colón", 1601);
+    await departureHandler(mockUseCase as never, mockFindStation as never)(ctx as never);
+
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "text",
+    });
+  });
+
   it("should parse stations separated by ' - '", async () => {
     const mockUseCase = {
       execute: mock(() => Promise.resolve(makeDepartureResult("Àngel Guimerà", "Colón"))),
@@ -212,13 +228,12 @@ describe("departureHandler", () => {
     const handler = departureHandler(mockUseCase as never, mockFindStation as never);
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Àngel Guimerà",
-      "Colón",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "command",
+    });
   });
 
   it("should parse stations separated by ' a '", async () => {
@@ -231,13 +246,12 @@ describe("departureHandler", () => {
     const handler = departureHandler(mockUseCase as never, mockFindStation as never);
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Àngel Guimerà",
-      "Colón",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "command",
+    });
   });
 
   it("should start conversational flow when /salida called with no args", async () => {
@@ -358,13 +372,12 @@ describe("departureHandler", () => {
     const handler = departureHandler(mockUseCase as never, mockFindStation as never);
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Xàtiva",
-      "Colón",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "wizard",
+    });
   });
 
   it("should reply stationNotFoundInFlow and stay in awaiting_destination when station not found", async () => {

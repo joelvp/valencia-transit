@@ -16,6 +16,7 @@ async function main() {
     container.liveStationCatalog,
     container.liveStationLinkRepository,
     container.transactionManager,
+    container.eventBus,
   );
 
   try {

@@ -3,10 +3,10 @@ import type { RouteRepository } from "@/core/domain/route/RouteRepository";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
 import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
 import type { TripRepository } from "@/core/domain/trip/TripRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import type { GtfsData } from "@/core/domain/shared/GtfsData";
-import { DatasetImported } from "@/core/domain/event/DatasetImported";
+import { TransitDataImported } from "@/core/application/event/TransitDataImported";
 import { BuildLines } from "@/core/domain/line/BuildLines";
 import { DeduplicateTrips } from "@/core/domain/trip/DeduplicateTrips";
 import { DeriveStationTransportTypes } from "@/core/domain/station/DeriveStationTransportTypes";
@@ -52,7 +52,7 @@ export class ImportTransitData {
 
     // Published after commit, so subscribers never see a rolled-back import.
     await this.eventBus.publish(
-      new DatasetImported(
+      new TransitDataImported(
         feedId,
         data.stations.length,
         lines.length,

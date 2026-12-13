@@ -1,8 +1,8 @@
 import { describe, it, expect, mock } from "bun:test";
 import { ChangeUserLanguage } from "./ChangeUserLanguage";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
-import { LanguageChanged } from "@/core/domain/event/LanguageChanged";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { UserLanguageChanged } from "@/core/domain/user/UserLanguageChanged";
 import { User } from "@/core/domain/user/User";
 import { UserId } from "@/core/domain/user/UserId";
 import { UserIdentity } from "@/core/domain/user/UserIdentity";
@@ -12,7 +12,9 @@ const validUuid = "550e8400-e29b-41d4-a716-446655440000";
 const userId = new UserId(validUuid);
 
 function makeUser(): User {
-  return User.register(userId, new UserIdentity("telegram", "42"), new Date());
+  const user = User.register(userId, new UserIdentity("telegram", "42"), new Date());
+  user.pullEvents();
+  return user;
 }
 
 function makeDeps(user: User | null = makeUser()): {
@@ -56,7 +58,7 @@ describe("ChangeUserLanguage", () => {
     expect(eventBus.publish).not.toHaveBeenCalled();
   });
 
-  it("should publish a LanguageChanged event with lang, userId and traceId", async () => {
+  it("should publish a UserLanguageChanged event with lang, userId and traceId", async () => {
     const { userRepository, eventBus } = makeDeps();
     const requestId = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
@@ -68,20 +70,32 @@ describe("ChangeUserLanguage", () => {
 
     expect(eventBus.publish).toHaveBeenCalledTimes(1);
     const published = (eventBus.publish as ReturnType<typeof mock>).mock
-      .calls[0]![0] as LanguageChanged;
-    expect(published).toBeInstanceOf(LanguageChanged);
-    expect(published.lang).toBe("val");
+      .calls[0]![0] as UserLanguageChanged;
+    expect(published).toBeInstanceOf(UserLanguageChanged);
+    expect(published.language).toBe("val");
     expect(published.userId).toBe(validUuid);
     expect(published.traceId).toBe(requestId);
+  });
+
+  it("should publish nothing when the language is unchanged", async () => {
+    const { userRepository, eventBus } = makeDeps();
+
+    const result = await new ChangeUserLanguage(userRepository, eventBus).execute(
+      userId,
+      new Language("es"),
+    );
+
+    expect(result).toEqual({ status: "changed" });
+    expect(eventBus.publish).not.toHaveBeenCalled();
   });
 
   it("should leave traceId undefined when no requestId is provided", async () => {
     const { userRepository, eventBus } = makeDeps();
 
-    await new ChangeUserLanguage(userRepository, eventBus).execute(userId, new Language("es"));
+    await new ChangeUserLanguage(userRepository, eventBus).execute(userId, new Language("en"));
 
     const published = (eventBus.publish as ReturnType<typeof mock>).mock
-      .calls[0]![0] as LanguageChanged;
+      .calls[0]![0] as UserLanguageChanged;
     expect(published.traceId).toBeUndefined();
   });
 });

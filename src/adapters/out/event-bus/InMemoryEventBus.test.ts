@@ -1,10 +1,10 @@
 import { describe, it, expect, mock } from "bun:test";
 import { InMemoryEventBus } from "./InMemoryEventBus";
-import { DatasetImported } from "@/core/domain/event/DatasetImported";
-import type { EventSubscriber } from "@/core/domain/event/EventSubscriber";
+import { TransitDataImported } from "@/core/application/event/TransitDataImported";
+import type { EventSubscriber } from "@/core/application/event/EventSubscriber";
 
-function makeEvent(): DatasetImported {
-  return new DatasetImported("metrovalencia", 10, 3, 5, 120);
+function makeEvent(): TransitDataImported {
+  return new TransitDataImported("metrovalencia", 10, 3, 5, 120);
 }
 
 describe("InMemoryEventBus", () => {
@@ -51,7 +51,7 @@ describe("InMemoryEventBus", () => {
     const handleMock = mock(() => Promise.resolve());
     const subscriber: EventSubscriber = { handle: handleMock };
     const bus = new InMemoryEventBus([subscriber]);
-    const event = new DatasetImported("metrovalencia", 10, 3, 5, 120, "trace-123");
+    const event = new TransitDataImported("metrovalencia", 10, 3, 5, 120, "trace-123");
 
     await bus.publish(event);
 

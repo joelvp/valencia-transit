@@ -5,10 +5,10 @@ import type { RouteRepository } from "@/core/domain/route/RouteRepository";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
 import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
 import type { TripRepository } from "@/core/domain/trip/TripRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import type { GtfsData } from "@/core/domain/shared/GtfsData";
-import { DatasetImported } from "@/core/domain/event/DatasetImported";
+import { TransitDataImported } from "@/core/application/event/TransitDataImported";
 import { Station } from "@/core/domain/station/Station";
 import { StationId } from "@/core/domain/station/StationId";
 import { StationName } from "@/core/domain/station/StationName";
@@ -171,7 +171,7 @@ describe("ImportTransitData", () => {
     expect(mocks.tripRepository.saveAll).toHaveBeenCalledTimes(1);
   });
 
-  it("should publish a DatasetImported event after saving", async () => {
+  it("should publish a TransitDataImported event after saving", async () => {
     const mocks = makeMocks();
     const useCase = new ImportTransitData(
       mocks.stationRepository,
@@ -187,10 +187,10 @@ describe("ImportTransitData", () => {
 
     expect(mocks.eventBus.publish).toHaveBeenCalledTimes(1);
     const published = mocks.publishedEvents[0];
-    expect(published).toBeInstanceOf(DatasetImported);
+    expect(published).toBeInstanceOf(TransitDataImported);
   });
 
-  it("should publish DatasetImported event with the correct feedId", async () => {
+  it("should publish TransitDataImported event with the correct feedId", async () => {
     const mocks = makeMocks();
     const useCase = new ImportTransitData(
       mocks.stationRepository,
@@ -204,7 +204,7 @@ describe("ImportTransitData", () => {
 
     await useCase.execute(makeGtfsData(), "feed-2026");
 
-    const event = mocks.publishedEvents[0] as DatasetImported;
+    const event = mocks.publishedEvents[0] as TransitDataImported;
     expect(event.feedId).toBe("feed-2026");
     expect(event.stationsCount).toBe(2);
     expect(event.linesCount).toBe(1);
@@ -256,7 +256,7 @@ describe("ImportTransitData", () => {
     expect(writesOutsideTransaction).toEqual([]);
   });
 
-  it("should not publish DatasetImported when the transaction fails", async () => {
+  it("should not publish TransitDataImported when the transaction fails", async () => {
     const mocks = makeMocks();
     mocks.transactionManager.run = mock(() => Promise.reject(new Error("db down")));
     const useCase = new ImportTransitData(

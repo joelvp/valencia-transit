@@ -1,3 +1,4 @@
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
 import { Language } from "@/core/domain/user/Language";
 import { User } from "@/core/domain/user/User";
@@ -8,11 +9,13 @@ export interface IdentifyUserOptions {
   now?: Date;
   // Only used to pick the language of a newly registered user.
   locale?: string;
+  traceId?: string;
 }
 
 export class IdentifyUser {
   constructor(
     private readonly userRepository: UserRepository,
+    private readonly eventBus: EventBus,
     private readonly generateId: () => string = () => crypto.randomUUID(),
   ) {}
 
@@ -28,6 +31,15 @@ export class IdentifyUser {
       );
     user.markSeen(now);
 
-    return this.userRepository.save(user);
+    const saved = await this.userRepository.save(user);
+
+    // Losing a registration race returns the winner; its events belong to the winning call.
+    if (saved.id.equals(user.id)) {
+      for (const event of user.pullEvents()) {
+        event.correlateWith(options.traceId);
+        void this.eventBus.publish(event);
+      }
+    }
+    return saved;
   }
 }

@@ -1,6 +1,8 @@
+import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { InlineKeyboard } from "grammy";
 import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import type { FindStation } from "@/core/application/query/FindStation";
 import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
 import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
@@ -84,15 +86,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
 
         // unique
         clearConversationState(chatId);
-        await executeSearch(
-          ctx,
-          useCase,
-          t,
-          state.originName,
-          result.stationName,
-          ctx.requestId,
-          ctx.userId,
-        );
+        await executeSearch(ctx, useCase, t, state.originName, result.stationName, "wizard");
         return;
       }
 
@@ -104,15 +98,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
         return;
       }
 
-      await executeSearch(
-        ctx,
-        useCase,
-        t,
-        parsed.originName,
-        parsed.destinationName,
-        ctx.requestId,
-        ctx.userId,
-      );
+      await executeSearch(ctx, useCase, t, parsed.originName, parsed.destinationName, "text");
       return;
     }
 
@@ -124,15 +110,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
       return;
     }
 
-    await executeSearch(
-      ctx,
-      useCase,
-      t,
-      parsed.originName,
-      parsed.destinationName,
-      ctx.requestId,
-      ctx.userId,
-    );
+    await executeSearch(ctx, useCase, t, parsed.originName, parsed.destinationName, "command");
   };
 }
 
@@ -142,14 +120,17 @@ async function executeSearch(
   t: ReturnType<typeof getT>,
   originName: string,
   destinationName: string,
-  traceId?: string,
-  userId?: string,
+  mode: SearchMode,
 ): Promise<void> {
+  const { userId } = ctx;
   logger.info({ userId, origin: originName, dest: destinationName }, "Departure search");
   const start = Date.now();
 
   try {
-    const result = await useCase.execute(originName, destinationName, new Date(), userId, traceId);
+    const result = await useCase.execute(originName, destinationName, new Date(), {
+      ...usageContext(ctx),
+      mode,
+    });
 
     if (result.type === "disambiguation") {
       logger.info({ userId, durationMs: Date.now() - start }, "Departure search — disambiguation");

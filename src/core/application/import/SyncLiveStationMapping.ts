@@ -4,6 +4,8 @@ import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStation
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import { MatchLiveStations } from "@/core/domain/shared/MatchLiveStations";
 import { LiveStationMappingReport } from "@/core/domain/shared/LiveStationMappingReport";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { LiveStationsSynced } from "@/core/application/event/LiveStationsSynced";
 import { NoLiveStationsMatchedError } from "@/core/domain/error/NoLiveStationsMatchedError";
 
 export class SyncLiveStationMapping {
@@ -12,6 +14,7 @@ export class SyncLiveStationMapping {
     private readonly liveStationCatalog: LiveStationCatalog,
     private readonly liveStationLinkRepository: LiveStationLinkRepository,
     private readonly transactionManager: TransactionManager,
+    private readonly eventBus: EventBus,
   ) {}
 
   async execute(): Promise<LiveStationMappingReport> {
@@ -26,9 +29,18 @@ export class SyncLiveStationMapping {
 
     await this.transactionManager.run(() => this.liveStationLinkRepository.replaceAll(links));
 
-    return new LiveStationMappingReport(
+    const report = new LiveStationMappingReport(
       links.map((l) => l.stationId),
       unmatchedLiveStations,
     ).withCoverageOf(stations);
+
+    await this.eventBus.publish(
+      new LiveStationsSynced(
+        report.mappedCount,
+        report.unmatchedLiveStations.length,
+        report.unmatchedStations.length,
+      ),
+    );
+    return report;
   }
 }

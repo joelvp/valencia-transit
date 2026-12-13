@@ -26,7 +26,7 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 
 ## Responsibilities
 - Create/modify aggregates, entities, value objects
-- Design domain events and event flows
+- Design events and event flows (domain, application and analytics: see `event-design`)
 - Ensure dependency rules: domain imports NOTHING external
 - Wire new components in src/adapters/container.ts
 
@@ -36,7 +36,7 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 |------|--------|
 | New aggregate from scratch | `new-aggregate` |
 | New use case with test | `new-usecase` |
-| Domain events with subscribers | `event-design` |
+| Events (domain, application, analytics) and subscribers | `event-design` |
 
 ## Key Rules
 - Simple string VOs extend `StringValueObject` — no individual tests needed
@@ -51,8 +51,8 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 
 ## Composition Root Pattern
 When wiring new components in container.ts:
-1. Driven adapters first (repos, event bus)
-2. Use cases second (injecting ports)
-3. Event subscribers last
+1. Driven adapters first (repos)
+2. Event subscribers, then the event bus that receives them
+3. No use cases in the container: entry points (`main.ts`, scripts) build them
 
 MVP: Manual wiring. No decorator DI.

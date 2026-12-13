@@ -97,6 +97,29 @@ describe("callbackHandler", () => {
     await initI18n();
   });
 
+  it("should search in wizard mode when the destination is picked in the wizard", async () => {
+    const mockUseCase = {
+      execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+    };
+
+    const ctx = makeCtx("sw|d|Colón|Xàtiva");
+    const handler = callbackHandler(
+      mockUseCase as never,
+      makeNoopGetLineStations() as never,
+      mockEventBus,
+      mock(() => Promise.resolve()),
+      mockChangeUserLanguage as never,
+    );
+    await handler(ctx as never);
+
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "wizard",
+    });
+  });
+
   it("should call execute with originName=parts[2] and destinationName=parts[3] for field 'o'", async () => {
     const mockUseCase = {
       execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
@@ -112,13 +135,12 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Xàtiva",
-      "Colón",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "command",
+    });
   });
 
   it("should call execute with originName=parts[3] and destinationName=parts[2] for field 'd'", async () => {
@@ -136,13 +158,12 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith(
-      "Colón",
-      "Xàtiva",
-      expect.any(Date),
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockUseCase.execute).toHaveBeenCalledWith("Colón", "Xàtiva", expect.any(Date), {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+      mode: "command",
+    });
   });
 
   it("should edit message with formatted departures on happy path", async () => {
@@ -296,7 +317,11 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", TEST_USER_ID, "test-request-id");
+    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+    });
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
     const [text, opts] = ctx.reply.mock.calls[0] as unknown as [string, { parse_mode: string }];
@@ -322,11 +347,11 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockGetLineStations.execute).toHaveBeenCalledWith(
-      "unknown",
-      TEST_USER_ID,
-      "test-request-id",
-    );
+    expect(mockGetLineStations.execute).toHaveBeenCalledWith("unknown", {
+      channel: "telegram",
+      userId: TEST_USER_ID,
+      traceId: "test-request-id",
+    });
     expect(ctx.reply).not.toHaveBeenCalled();
     expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     const [opts] = ctx.answerCallbackQuery.mock.calls[0] as unknown as [{ text: string }];

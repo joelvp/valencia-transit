@@ -16,6 +16,8 @@ import {
   passingTimes,
 } from "@/adapters/out/persistence/drizzle/schema";
 
+const TG = { channel: "telegram" } as const;
+
 const FEED_ID = "FV1";
 
 describe("SearchNextDepartures Component Test", () => {
@@ -149,7 +151,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    const result = await useCase.execute("Colón", "Xàtiva", now);
+    const result = await useCase.execute("Colón", "Xàtiva", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -170,7 +172,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -191,7 +193,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    await expect(useCase.execute("Colón", "Xàtiva", now)).rejects.toBeInstanceOf(
+    await expect(useCase.execute("Colón", "Xàtiva", now, TG)).rejects.toBeInstanceOf(
       NoActiveServiceError,
     );
   });
@@ -208,7 +210,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    await expect(useCase.execute("Unknown", "Colón", now)).rejects.toBeInstanceOf(
+    await expect(useCase.execute("Unknown", "Colón", now, TG)).rejects.toBeInstanceOf(
       StationNotFoundError,
     );
   });
@@ -273,7 +275,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    const result = await useCase.execute("Colón", "Xàtiva", now);
+    const result = await useCase.execute("Colón", "Xàtiva", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -373,7 +375,7 @@ describe("SearchNextDepartures Component Test", () => {
       container.serviceCalendar,
     );
 
-    const result = await useCase.execute("Colón", "Xàtiva", now);
+    const result = await useCase.execute("Colón", "Xàtiva", now, TG);
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
 

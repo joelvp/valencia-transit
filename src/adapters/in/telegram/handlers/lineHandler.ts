@@ -1,3 +1,4 @@
+import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ListLines } from "@/core/application/query/ListLines";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { lineNumberToEmoji } from "@/adapters/in/telegram/lineEmoji";
@@ -7,7 +8,7 @@ export function lineHandler(listLines: ListLines) {
   return async (ctx: ExtendedContext): Promise<void> => {
     const t = getT(ctx.lang);
 
-    const results = await listLines.execute(ctx.userId, ctx.requestId);
+    const results = await listLines.execute(usageContext(ctx));
 
     const buttons = results.map(({ line, terminalFrom, terminalTo }) => {
       const colorEmoji = lineNumberToEmoji(line.id.value);

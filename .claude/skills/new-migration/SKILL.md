@@ -38,7 +38,7 @@ Check the generated files in `drizzle/` directory.
 
 - Tell the user before merging, and say which tables lose or change data.
 - Ask them to take a manual backup of that environment's Postgres first: Coolify → the database → **Backups** → **Backup Now**, and check it reached R2 (restore steps in `docs/infrastructure.md` → Backups).
-- GTFS tables can be re-imported; `users`, `user_identities`, `analytics_events` and `domain_events` cannot.
+- GTFS tables can be re-imported; `users`, `user_identities`, `analytics_events` and `system_events` cannot.
 
 ### 4. Apply migration
 

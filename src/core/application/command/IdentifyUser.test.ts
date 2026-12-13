@@ -1,5 +1,7 @@
 import { describe, it, expect, mock } from "bun:test";
 import { IdentifyUser } from "./IdentifyUser";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { UserRegistered } from "@/core/domain/user/UserRegistered";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
 import { User } from "@/core/domain/user/User";
 import { Language } from "@/core/domain/user/Language";
@@ -11,6 +13,10 @@ const uuid2 = "6ba7b810-9dad-41d4-80b4-00c04fd430c8";
 const identity = new UserIdentity("telegram", "42");
 const t0 = new Date("2026-01-01T10:00:00Z");
 const t1 = new Date("2026-01-02T10:00:00Z");
+
+function makeBus(): EventBus {
+  return { publish: mock(() => Promise.resolve()) };
+}
 
 function makeRepo(existing: User | null): UserRepository {
   return {
@@ -25,7 +31,9 @@ describe("IdentifyUser", () => {
     const existing = User.register(new UserId(uuid1), identity, t0);
     const repo = makeRepo(existing);
 
-    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
+    const user = await new IdentifyUser(repo, makeBus(), () => uuid2).execute(identity, {
+      now: t1,
+    });
 
     expect(user).toBe(existing);
     expect(existing.lastSeenAt).toEqual(t1);
@@ -35,7 +43,7 @@ describe("IdentifyUser", () => {
   it("should register and save a new user when the identity is unknown", async () => {
     const repo = makeRepo(null);
 
-    await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
+    await new IdentifyUser(repo, makeBus(), () => uuid2).execute(identity, { now: t1 });
 
     const saved = (repo.save as ReturnType<typeof mock>).mock.calls[0]![0] as User;
     expect(saved.id.value).toBe(uuid2);
@@ -46,7 +54,7 @@ describe("IdentifyUser", () => {
   it("should register a new user with the language of the locale", async () => {
     const repo = makeRepo(null);
 
-    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, {
+    const user = await new IdentifyUser(repo, makeBus(), () => uuid2).execute(identity, {
       now: t1,
       locale: "ca-ES",
     });
@@ -55,7 +63,7 @@ describe("IdentifyUser", () => {
   });
 
   it("should default the language when the locale is missing", async () => {
-    const user = await new IdentifyUser(makeRepo(null), () => uuid2).execute(identity);
+    const user = await new IdentifyUser(makeRepo(null), makeBus(), () => uuid2).execute(identity);
 
     expect(user.language.value).toBe("es");
   });
@@ -63,10 +71,13 @@ describe("IdentifyUser", () => {
   it("should keep the stored language of an existing user whatever the locale", async () => {
     const existing = User.register(new UserId(uuid1), identity, t0, new Language("val"));
 
-    const user = await new IdentifyUser(makeRepo(existing), () => uuid2).execute(identity, {
-      now: t1,
-      locale: "en",
-    });
+    const user = await new IdentifyUser(makeRepo(existing), makeBus(), () => uuid2).execute(
+      identity,
+      {
+        now: t1,
+        locale: "en",
+      },
+    );
 
     expect(user.language.value).toBe("val");
   });
@@ -76,7 +87,9 @@ describe("IdentifyUser", () => {
     const repo = makeRepo(null);
     repo.save = mock(() => Promise.resolve(winner));
 
-    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
+    const user = await new IdentifyUser(repo, makeBus(), () => uuid2).execute(identity, {
+      now: t1,
+    });
 
     expect(user).toBe(winner);
   });
@@ -84,8 +97,41 @@ describe("IdentifyUser", () => {
   it("should generate a valid UUID by default", async () => {
     const repo = makeRepo(null);
 
-    const user = await new IdentifyUser(repo).execute(identity, { now: t1 });
+    const user = await new IdentifyUser(repo, makeBus()).execute(identity, { now: t1 });
 
     expect(() => new UserId(user.id.value)).not.toThrow();
+  });
+  it("should publish UserRegistered for a new user", async () => {
+    const bus = makeBus();
+
+    await new IdentifyUser(makeRepo(null), bus, () => uuid2).execute(identity, {
+      now: t1,
+      traceId: "trace-1",
+    });
+
+    expect(bus.publish).toHaveBeenCalledTimes(1);
+    const event = (bus.publish as ReturnType<typeof mock>).mock.calls[0]![0] as UserRegistered;
+    expect(event).toBeInstanceOf(UserRegistered);
+    expect([event.userId, event.traceId]).toEqual([uuid2, "trace-1"]);
+  });
+
+  it("should publish nothing for an existing user", async () => {
+    const bus = makeBus();
+    const existing = User.register(new UserId(uuid1), identity, t0);
+    existing.pullEvents();
+
+    await new IdentifyUser(makeRepo(existing), bus, () => uuid2).execute(identity, { now: t1 });
+
+    expect(bus.publish).not.toHaveBeenCalled();
+  });
+
+  it("should publish nothing when another request won the registration race", async () => {
+    const bus = makeBus();
+    const repo = makeRepo(null);
+    repo.save = mock(() => Promise.resolve(User.register(new UserId(uuid1), identity, t0)));
+
+    await new IdentifyUser(repo, bus, () => uuid2).execute(identity, { now: t1 });
+
+    expect(bus.publish).not.toHaveBeenCalled();
   });
 });
