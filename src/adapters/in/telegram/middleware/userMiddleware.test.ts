@@ -54,7 +54,7 @@ describe("createUserMiddleware", () => {
     await middleware(ctx as never, next);
 
     expect(repo.upsertByProvider).toHaveBeenCalledTimes(1);
-    expect(repo.upsertByProvider).toHaveBeenCalledWith("telegram", "456", expect.any(Object));
+    expect(repo.upsertByProvider).toHaveBeenCalledWith("telegram", "456");
   });
 
   it("should attach userId from upsertByProvider result to context", async () => {
@@ -68,58 +68,21 @@ describe("createUserMiddleware", () => {
     expect(ctx.userId).toBe(validUserId);
   });
 
-  it("should include firstName in metadata when from.first_name is set", async () => {
+  it("should call upsertByProvider with only provider and chatId, no personal data", async () => {
     const repo = makeUserRepository();
     const middleware = createUserMiddleware(repo);
     const ctx = makeCtx({
       chatId: 100,
-      from: { id: 100, is_bot: false, first_name: "María" },
+      from: { id: 100, is_bot: false, first_name: "María", last_name: "García", username: "maria" },
     });
     const next = mock(() => Promise.resolve());
 
     await middleware(ctx as never, next);
 
-    const metadata = (repo.upsertByProvider as ReturnType<typeof mock>).mock.calls[0]![2] as Record<
-      string,
-      unknown
-    >;
-    expect(metadata["firstName"]).toBe("María");
-  });
-
-  it("should include username in metadata when from.username is set", async () => {
-    const repo = makeUserRepository();
-    const middleware = createUserMiddleware(repo);
-    const ctx = makeCtx({
-      chatId: 101,
-      from: { id: 101, is_bot: false, username: "maria_test" },
-    });
-    const next = mock(() => Promise.resolve());
-
-    await middleware(ctx as never, next);
-
-    const metadata = (repo.upsertByProvider as ReturnType<typeof mock>).mock.calls[0]![2] as Record<
-      string,
-      unknown
-    >;
-    expect(metadata["username"]).toBe("maria_test");
-  });
-
-  it("should include lastName in metadata when from.last_name is set", async () => {
-    const repo = makeUserRepository();
-    const middleware = createUserMiddleware(repo);
-    const ctx = makeCtx({
-      chatId: 102,
-      from: { id: 102, is_bot: false, last_name: "García" },
-    });
-    const next = mock(() => Promise.resolve());
-
-    await middleware(ctx as never, next);
-
-    const metadata = (repo.upsertByProvider as ReturnType<typeof mock>).mock.calls[0]![2] as Record<
-      string,
-      unknown
-    >;
-    expect(metadata["lastName"]).toBe("García");
+    expect((repo.upsertByProvider as ReturnType<typeof mock>).mock.calls[0]).toEqual([
+      "telegram",
+      "100",
+    ]);
   });
 
   it("should call next() after setting context fields", async () => {

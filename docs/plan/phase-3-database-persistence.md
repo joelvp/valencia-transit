@@ -18,7 +18,7 @@ Define the Drizzle schema, generate migrations, and implement repository adapter
   - `passing_times` (trip_id+station_id+sequence+feed_id PK, arrival_time, departure_time)
   - `dataset_versions` (id serial PK, feed_id, detected_at, validity_start, validity_end, status, error_message)
   - `users` (id UUID PK, language, first_seen_at, last_seen_at) — provider-agnostic identity
-  - `user_identities` (provider+provider_id PK, user_id FK→users, metadata jsonb) — maps Telegram/web IDs to internal UUID
+  - `user_identities` (provider+provider_id PK, user_id FK→users) — maps Telegram/web IDs to internal UUID
   - `domain_events` (id serial PK, type, occurred_on, body JSONB, aggregate_id, aggregate_type, trace_id) — append-only event store
   - `analytics_events` (id serial PK, type, occurred_on, body JSONB, user_id nullable, trace_id) — behavioral tracking
 - [x] `adapters/out/persistence/drizzle/db.ts` — create Drizzle instance with schema
