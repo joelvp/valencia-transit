@@ -89,7 +89,6 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
           ctx,
           useCase,
           t,
-          chatId,
           state.originName,
           result.stationName,
           ctx.requestId,
@@ -110,7 +109,6 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
         ctx,
         useCase,
         t,
-        chatId,
         parsed.originName,
         parsed.destinationName,
         ctx.requestId,
@@ -131,7 +129,6 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
       ctx,
       useCase,
       t,
-      chatId,
       parsed.originName,
       parsed.destinationName,
       ctx.requestId,
@@ -144,20 +141,19 @@ async function executeSearch(
   ctx: ExtendedContext,
   useCase: SearchNextDepartures,
   t: ReturnType<typeof getT>,
-  chatId: number,
   originName: string,
   destinationName: string,
   traceId?: string,
   userId?: string,
 ): Promise<void> {
-  logger.info({ chatId, origin: originName, dest: destinationName }, "Departure search");
+  logger.info({ userId, origin: originName, dest: destinationName }, "Departure search");
   const start = Date.now();
 
   try {
     const result = await useCase.execute(originName, destinationName, new Date(), userId, traceId);
 
     if (result.type === "disambiguation") {
-      logger.info({ chatId, durationMs: Date.now() - start }, "Departure search — disambiguation");
+      logger.info({ userId, durationMs: Date.now() - start }, "Departure search — disambiguation");
       await ctx.reply(formatDisambiguation(t, result.field), {
         parse_mode: "HTML",
         reply_markup: buildDisambiguationKeyboard(
@@ -170,7 +166,7 @@ async function executeSearch(
     }
 
     if (result.type === "no_more_today") {
-      logger.info({ chatId, durationMs: Date.now() - start }, "Departure search — no more today");
+      logger.info({ userId, durationMs: Date.now() - start }, "Departure search — no more today");
       await ctx.reply(
         formatNoMoreToday(
           t,
@@ -185,7 +181,7 @@ async function executeSearch(
     }
 
     logger.info(
-      { chatId, durationMs: Date.now() - start, results: result.data.departures.length },
+      { userId, durationMs: Date.now() - start, results: result.data.departures.length },
       "Departure search — success",
     );
     await ctx.reply(
@@ -203,22 +199,22 @@ async function executeSearch(
     if (err instanceof StationNotFoundError) {
       const match = /^Station not found: "(.+)"$/.exec(err.message);
       const stationName = match ? match[1]! : "unknown";
-      logger.warn({ chatId, stationName }, "Departure search — station not found");
+      logger.warn({ userId, stationName }, "Departure search — station not found");
       await ctx.reply(t("errNotFound", { name: stationName }));
     } else if (err instanceof StationsNotConnectedError) {
       logger.warn(
-        { chatId, origin: originName, dest: destinationName },
+        { userId, origin: originName, dest: destinationName },
         "Departure search — no connection",
       );
       await ctx.reply(t("errNoConn", { origin: originName, destination: destinationName }));
     } else if (err instanceof NoServiceError) {
-      logger.warn({ chatId }, "Departure search — no service");
+      logger.warn({ userId }, "Departure search — no service");
       await ctx.reply(t("errNoService"));
     } else if (err instanceof NoActiveServiceError) {
-      logger.warn({ chatId }, "Departure search — no active service");
+      logger.warn({ userId }, "Departure search — no active service");
       await ctx.reply(t("errNoService"));
     } else {
-      logger.error({ chatId, err }, "Departure search — unexpected error");
+      logger.error({ userId, err }, "Departure search — unexpected error");
       await ctx.reply(t("errUnknown"));
     }
   }

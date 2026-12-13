@@ -239,7 +239,6 @@ export const userIdentities = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(), // 'telegram', 'web'
     providerId: text("provider_id").notNull(), // chatId as string for telegram
-    metadata: jsonb("metadata"), // provider-specific: first_name, username, last_name
   },
   (t) => ({
     providerUnique: primaryKey({ columns: [t.provider, t.providerId] }),

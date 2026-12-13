@@ -38,11 +38,7 @@ export class UserRepositoryDrizzle implements UserRepository {
    * Finds or creates a user by provider + providerId.
    * Returns the internal UUID of the user.
    */
-  async upsertByProvider(
-    provider: string,
-    providerId: string,
-    metadata?: Record<string, unknown>,
-  ): Promise<string> {
+  async upsertByProvider(provider: string, providerId: string): Promise<string> {
     // Check if identity already exists
     const existing = await this.db
       .select({ userId: userIdentities.userId })
@@ -50,23 +46,11 @@ export class UserRepositoryDrizzle implements UserRepository {
       .where(and(eq(userIdentities.provider, provider), eq(userIdentities.providerId, providerId)));
 
     if (existing[0]) {
-      // Update last_seen_at and metadata
+      // Update last_seen_at
       await this.db
         .update(users)
         .set({ lastSeenAt: new Date() })
         .where(eq(users.id, existing[0].userId));
-
-      if (metadata !== undefined) {
-        await this.db
-          .update(userIdentities)
-          .set({ metadata })
-          .where(
-            and(
-              eq(userIdentities.provider, provider),
-              eq(userIdentities.providerId, providerId),
-            ),
-          );
-      }
 
       return existing[0].userId;
     }
@@ -85,7 +69,6 @@ export class UserRepositoryDrizzle implements UserRepository {
       userId,
       provider,
       providerId,
-      metadata: metadata ?? null,
     });
 
     return userId;

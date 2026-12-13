@@ -37,7 +37,7 @@ export function callbackHandler(
     const traceId = ctx.requestId;
     const userId = ctx.userId || undefined;
     const start = Date.now();
-    logger.info({ chatId, callback: data.split("|")[0] }, "Callback received");
+    logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
 
     // Handle language callback
     if (data.startsWith("lang|")) {
@@ -83,7 +83,7 @@ export function callbackHandler(
         reply_markup: { inline_keyboard: locationButtons },
       });
       logger.info(
-        { chatId, lineId: result.line.id.value, durationMs: Date.now() - start },
+        { userId, lineId: result.line.id.value, durationMs: Date.now() - start },
         "Line stations viewed",
       );
       return;
@@ -103,7 +103,7 @@ export function callbackHandler(
       await ctx.replyWithLocation(lat, lon);
       void eventBus.publish(new StationLocationRequested(stationId, userId, traceId));
       logger.info(
-        { chatId, stationId, durationMs: Date.now() - start },
+        { userId, stationId, durationMs: Date.now() - start },
         "Station location requested",
       );
       return;
@@ -186,11 +186,11 @@ export function callbackHandler(
             { parse_mode: "HTML" },
           );
           logger.info(
-            { chatId, durationMs: Date.now() - start, results: result.data.departures.length },
+            { userId, durationMs: Date.now() - start, results: result.data.departures.length },
             "Wizard callback departure search — success",
           );
         } catch (err) {
-          logger.error({ chatId, err }, "Wizard callback departure search — error");
+          logger.error({ userId, err }, "Wizard callback departure search — error");
           await answerWithError(ctx, err, t, originName, destinationName);
         }
         return;
@@ -258,11 +258,11 @@ export function callbackHandler(
         { parse_mode: "HTML" },
       );
       logger.info(
-        { chatId, durationMs: Date.now() - start, results: result.data.departures.length },
+        { userId, durationMs: Date.now() - start, results: result.data.departures.length },
         "Callback departure search — success",
       );
     } catch (err) {
-      logger.error({ chatId, err }, "Callback departure search — error");
+      logger.error({ userId, err }, "Callback departure search — error");
       await answerWithError(ctx, err, t, originName, destinationName);
     }
   };
