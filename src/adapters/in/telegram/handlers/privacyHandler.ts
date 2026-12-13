@@ -8,7 +8,7 @@ export function privacyHandler(contactEmail: string) {
     const t = getT(getLang(chatId));
     const notice = t("privacyText", { email: contactEmail });
     // The internal UUID lets a deletion request by email be matched to this user.
-    const text = ctx.userId ? `${notice}\n\n${t("privacyCode", { code: ctx.userId })}` : notice;
+    const text = `${notice}\n\n${t("privacyCode", { code: ctx.userId })}`;
     await ctx.reply(text, { parse_mode: "HTML" });
   };
 }

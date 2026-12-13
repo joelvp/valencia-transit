@@ -8,6 +8,7 @@ import { FindStation } from "@/core/application/query/FindStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
+import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { clearDatabase } from "../helpers/db";
 import {
@@ -98,7 +99,7 @@ describe("TelegramBot E2E", () => {
       listLines,
       getLineStations,
       container.eventBus,
-      container.userRepository,
+      new IdentifyUser(container.userRepository),
       changeUserLanguage,
       container.publicConfig.contactEmail,
       { botInfo: fakeBotInfo, disableRateLimit: true },

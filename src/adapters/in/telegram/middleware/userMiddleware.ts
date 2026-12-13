@@ -1,5 +1,6 @@
 import type { Context, MiddlewareFn } from "grammy";
-import type { UserRepository } from "@/core/domain/user/UserRepository";
+import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
+import { UserIdentity } from "@/core/domain/user/UserIdentity";
 
 export interface UserContext {
   requestId: string;
@@ -8,23 +9,14 @@ export interface UserContext {
 
 export type ExtendedContext = Context & UserContext;
 
-export function createUserMiddleware(
-  userRepository: UserRepository,
-): MiddlewareFn<ExtendedContext> {
+export function createUserMiddleware(identifyUser: IdentifyUser): MiddlewareFn<ExtendedContext> {
   return async (ctx, next) => {
-    const requestId = crypto.randomUUID();
     const chatId = ctx.chat?.id;
-    const from = ctx.from;
+    if (chatId === undefined || ctx.from === undefined) return;
 
-    if (chatId !== undefined && from !== undefined) {
-      const userId = await userRepository.upsertByProvider("telegram", chatId.toString());
-
-      ctx.requestId = requestId;
-      ctx.userId = userId;
-    } else {
-      ctx.requestId = requestId;
-      ctx.userId = "";
-    }
+    ctx.requestId = crypto.randomUUID();
+    const id = await identifyUser.execute(new UserIdentity("telegram", chatId.toString()));
+    ctx.userId = id.value;
 
     await next();
   };

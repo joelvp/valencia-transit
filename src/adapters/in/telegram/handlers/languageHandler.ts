@@ -5,6 +5,8 @@ import { getT } from "@/adapters/in/telegram/i18n";
 import { setLang, getLang } from "@/adapters/in/telegram/languageStore";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { UserId } from "@/core/domain/user/UserId";
+import { Language } from "@/core/domain/user/Language";
+import { logger } from "@/config/logger";
 
 export function languageHandler() {
   return async (ctx: Context): Promise<void> => {
@@ -36,13 +38,12 @@ export async function handleLanguageCallback(
   await ctx.answerCallbackQuery();
   await Promise.all([ctx.editMessageText(t("langChanged")), setCommandsForChat(chatId, lang)]);
 
-  const extCtx = ctx as ExtendedContext;
-  if (extCtx.userId) {
-    try {
-      const userId = new UserId(extCtx.userId);
-      void changeUserLanguage.execute(userId, lang, extCtx.requestId);
-    } catch {
-      // Invalid userId — skip persistence, language already set in memory
-    }
+  const result = await changeUserLanguage.execute(
+    new UserId((ctx as ExtendedContext).userId),
+    new Language(lang),
+    (ctx as ExtendedContext).requestId,
+  );
+  if (result.status === "user-not-found") {
+    logger.warn({ userId: (ctx as ExtendedContext).userId }, "Language change — user not found");
   }
 }

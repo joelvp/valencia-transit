@@ -20,10 +20,8 @@ function makeBot() {
   const mockListLines = { execute: mock(() => Promise.resolve([])) };
   const mockGetLineStations = { execute: mock(() => Promise.resolve(null)) };
   const mockEventBus = { publish: mock(() => Promise.resolve()) };
-  const mockUserRepository = {
-    findById: mock(() => Promise.resolve(null)),
-    save: mock(() => Promise.resolve()),
-    findAllLanguages: mock(() => Promise.resolve(new Map())),
+  const mockIdentifyUser = {
+    execute: mock(() => Promise.resolve({ value: "550e8400-e29b-41d4-a716-446655440000" })),
   };
   const mockChangeUserLanguage = { execute: mock(() => Promise.resolve()) };
 
@@ -34,7 +32,7 @@ function makeBot() {
     mockListLines as never,
     mockGetLineStations as never,
     mockEventBus as never,
-    mockUserRepository as never,
+    mockIdentifyUser as never,
     mockChangeUserLanguage as never,
     "privacy@example.com",
     { botInfo: FAKE_BOT_INFO, disableRateLimit: true },
@@ -163,7 +161,7 @@ describe("TelegramBot", () => {
 });
 
 // The startup loop in main.ts calls setLang(parseInt(chatId), lang) for each
-// entry returned by userRepository.findAllLanguages(). These tests verify that
+// entry returned by userRepository.findLanguagesByProvider(). These tests verify that
 // pattern correctly populates the language store so subsequent handler calls
 // use the right language per chat.
 describe("startup language recovery (main.ts loop pattern)", () => {
@@ -184,7 +182,7 @@ describe("startup language recovery (main.ts loop pattern)", () => {
     expect(getLang(1003)).toBe("es");
   });
 
-  it("should default to es for chat IDs not present in findAllLanguages result", () => {
+  it("should default to es for chat IDs not present in findLanguagesByProvider result", () => {
     const languages = new Map([["2001", "en"]]);
 
     for (const [chatId, lang] of languages) {
@@ -195,8 +193,8 @@ describe("startup language recovery (main.ts loop pattern)", () => {
     expect(getLang(9999)).toBe("es");
   });
 
-  it("should correctly apply all entries when findAllLanguages returns a mixed map", () => {
-    const findAllLanguages = mock(() =>
+  it("should correctly apply all entries when findLanguagesByProvider returns a mixed map", () => {
+    const findLanguagesByProvider = mock(() =>
       Promise.resolve(
         new Map([
           ["3001", "val"],
@@ -214,8 +212,8 @@ describe("startup language recovery (main.ts loop pattern)", () => {
       }
     };
 
-    return applyLanguages(findAllLanguages).then(() => {
-      expect(findAllLanguages).toHaveBeenCalledTimes(1);
+    return applyLanguages(findLanguagesByProvider).then(() => {
+      expect(findLanguagesByProvider).toHaveBeenCalledTimes(1);
       expect(getLang(3001)).toBe("val");
       expect(getLang(3002)).toBe("es");
       expect(getLang(3003)).toBe("en");

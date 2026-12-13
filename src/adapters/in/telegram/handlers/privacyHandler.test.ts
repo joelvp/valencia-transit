@@ -43,13 +43,4 @@ describe("privacyHandler", () => {
     const [text] = ctx.reply.mock.calls[0] as unknown as [string];
     expect(text).toContain(`<code>${USER_ID}</code>`);
   });
-
-  it("should omit the code line when the user is unknown", async () => {
-    const ctx = makeCtx(7001, "");
-    await privacyHandler(EMAIL)(ctx as never);
-
-    const [text] = ctx.reply.mock.calls[0] as unknown as [string];
-    expect(text).toContain(EMAIL);
-    expect(text).not.toContain("<code>");
-  });
 });

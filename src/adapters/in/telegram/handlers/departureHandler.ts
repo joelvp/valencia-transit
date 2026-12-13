@@ -92,7 +92,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
           state.originName,
           result.stationName,
           ctx.requestId,
-          ctx.userId || undefined,
+          ctx.userId,
         );
         return;
       }
@@ -112,7 +112,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
         parsed.originName,
         parsed.destinationName,
         ctx.requestId,
-        ctx.userId || undefined,
+        ctx.userId,
       );
       return;
     }
@@ -132,7 +132,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
       parsed.originName,
       parsed.destinationName,
       ctx.requestId,
-      ctx.userId || undefined,
+      ctx.userId,
     );
   };
 }

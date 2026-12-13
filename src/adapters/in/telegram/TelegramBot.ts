@@ -7,7 +7,7 @@ import type { ListLines } from "@/core/application/query/ListLines";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import type { EventBus } from "@/core/domain/event/EventBus";
-import type { UserRepository } from "@/core/domain/user/UserRepository";
+import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { departureHandler } from "@/adapters/in/telegram/handlers/departureHandler";
 import { helpHandler } from "@/adapters/in/telegram/handlers/helpHandler";
 import { callbackHandler } from "@/adapters/in/telegram/handlers/callbackHandler";
@@ -44,7 +44,7 @@ export class TelegramBot {
     private readonly listLines: ListLines,
     private readonly getLineStations: GetLineStations,
     private readonly eventBus: EventBus,
-    private readonly userRepository: UserRepository,
+    private readonly identifyUser: IdentifyUser,
     private readonly changeUserLanguage: ChangeUserLanguage,
     contactEmail: string,
     options: TelegramBotOptions = {},
@@ -66,7 +66,7 @@ export class TelegramBot {
     }
 
     // User middleware: upsert user, attach requestId + userId to context
-    this.bot.use(createUserMiddleware(this.userRepository));
+    this.bot.use(createUserMiddleware(this.identifyUser));
 
     this.bot.use(async (ctx, next) => {
       const start = Date.now();

@@ -30,7 +30,7 @@ function makeCtx(data: string | undefined) {
     editMessageText: mock(() => Promise.resolve()),
     reply: mock(() => Promise.resolve()),
     requestId: "test-request-id",
-    userId: "",
+    userId: TEST_USER_ID,
   };
 }
 
@@ -89,6 +89,8 @@ function makeDisambiguationResult(): SearchResult {
   } as unknown as SearchResult;
 }
 
+const TEST_USER_ID = "550e8400-e29b-41d4-a716-446655440000";
+
 describe("callbackHandler", () => {
   beforeAll(async () => {
     await initI18n();
@@ -113,7 +115,7 @@ describe("callbackHandler", () => {
       "Xàtiva",
       "Colón",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
   });
@@ -137,7 +139,7 @@ describe("callbackHandler", () => {
       "Colón",
       "Xàtiva",
       expect.any(Date),
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
   });
@@ -293,7 +295,7 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", undefined, "test-request-id");
+    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", TEST_USER_ID, "test-request-id");
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
     const [text, opts] = ctx.reply.mock.calls[0] as unknown as [string, { parse_mode: string }];
@@ -321,7 +323,7 @@ describe("callbackHandler", () => {
 
     expect(mockGetLineStations.execute).toHaveBeenCalledWith(
       "unknown",
-      undefined,
+      TEST_USER_ID,
       "test-request-id",
     );
     expect(ctx.reply).not.toHaveBeenCalled();

@@ -10,6 +10,6 @@ export function helpHandler(eventBus: EventBus) {
     const t = getT(getLang(chatId));
     await ctx.reply(t("helpText"), { parse_mode: "HTML" });
 
-    void eventBus.publish(new HelpRequested(ctx.userId || undefined, ctx.requestId));
+    void eventBus.publish(new HelpRequested(ctx.userId, ctx.requestId));
   };
 }

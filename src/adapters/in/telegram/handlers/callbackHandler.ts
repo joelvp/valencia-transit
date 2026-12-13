@@ -35,7 +35,7 @@ export function callbackHandler(
     if (!data) return;
 
     const traceId = ctx.requestId;
-    const userId = ctx.userId || undefined;
+    const userId = ctx.userId;
     const start = Date.now();
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
 
