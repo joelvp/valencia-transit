@@ -1,8 +1,9 @@
+import type { UsageContext } from "@/core/application/analytics/UsageContext";
 import type { Line } from "@/core/domain/line/Line";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
-import { LineStationsViewed } from "@/core/domain/event/LineStationsViewed";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { LineStationsViewed } from "@/core/application/analytics/LineStationsViewed";
 
 export interface LineStation {
   id: string;
@@ -24,11 +25,7 @@ export class GetLineStations {
     private readonly eventBus: EventBus,
   ) {}
 
-  async execute(
-    lineId: string,
-    userId?: string,
-    traceId?: string,
-  ): Promise<GetLineStationsResult | null> {
+  async execute(lineId: string, context: UsageContext): Promise<GetLineStationsResult | null> {
     const [lines, stations] = await Promise.all([
       this.lineRepository.findAll(),
       this.stationRepository.findAll(),
@@ -59,7 +56,7 @@ export class GetLineStations {
       })
       .sort((a, b) => a.sequence - b.sequence);
 
-    void this.eventBus.publish(new LineStationsViewed(line.id.value, userId, traceId));
+    void this.eventBus.publish(new LineStationsViewed(line.id.value, context));
 
     return { line, stations: lineStations };
   }

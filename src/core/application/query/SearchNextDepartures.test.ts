@@ -6,7 +6,10 @@ import type { LineRepository } from "@/core/domain/line/LineRepository";
 import type { RouteRepository } from "@/core/domain/route/RouteRepository";
 import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
 import type { TripRepository } from "@/core/domain/trip/TripRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { DepartureSearched } from "@/core/application/analytics/DepartureSearched";
+import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
+import { StationDisambiguationShown } from "@/core/application/analytics/StationDisambiguationShown";
 import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
 import { LiveArrival } from "@/core/domain/shared/LiveArrival";
 import { Station } from "@/core/domain/station/Station";
@@ -35,6 +38,8 @@ import { TransportType } from "@/core/domain/shared/TransportType";
 import { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
 import type { ServiceDate } from "@/core/domain/shared/ServiceDate";
 import { serviceInstant } from "tests/helpers/serviceTime";
+
+const TG = { channel: "telegram" } as const;
 
 const originId = new StationId("S1");
 const destId = new StationId("S2");
@@ -162,7 +167,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -189,7 +194,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    await useCase.execute("Xàtiva", "Colón", now);
+    await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(eventBus.publish).toHaveBeenCalledTimes(1);
   });
@@ -210,7 +215,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -233,7 +238,9 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    expect(useCase.execute("Unknown", "Colón", now)).rejects.toBeInstanceOf(StationNotFoundError);
+    expect(useCase.execute("Unknown", "Colón", now, TG)).rejects.toBeInstanceOf(
+      StationNotFoundError,
+    );
   });
 
   it("should return disambiguation when origin has multiple matches", async () => {
@@ -258,7 +265,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("disambiguation");
     if (result.type !== "disambiguation") return;
@@ -289,7 +296,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("disambiguation");
     if (result.type !== "disambiguation") return;
@@ -315,7 +322,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    expect(useCase.execute("Xàtiva", "Colón", now)).rejects.toBeInstanceOf(
+    expect(useCase.execute("Xàtiva", "Colón", now, TG)).rejects.toBeInstanceOf(
       StationsNotConnectedError,
     );
   });
@@ -336,7 +343,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    expect(useCase.execute("Xàtiva", "Colón", now)).rejects.toBeInstanceOf(NoServiceError);
+    expect(useCase.execute("Xàtiva", "Colón", now, TG)).rejects.toBeInstanceOf(NoServiceError);
   });
 
   it("should throw NoActiveServiceError when no schedules active", async () => {
@@ -355,7 +362,9 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    expect(useCase.execute("Xàtiva", "Colón", now)).rejects.toBeInstanceOf(NoActiveServiceError);
+    expect(useCase.execute("Xàtiva", "Colón", now, TG)).rejects.toBeInstanceOf(
+      NoActiveServiceError,
+    );
   });
 
   it("should limit results to maxDepartures", async () => {
@@ -402,7 +411,7 @@ describe("SearchNextDepartures", () => {
       undefined,
       3,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -442,7 +451,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", lateNow);
+    const result = await useCase.execute("Xàtiva", "Colón", lateNow, TG);
 
     expect(result.type).toBe("no_more_today");
     if (result.type !== "no_more_today") return;
@@ -475,7 +484,7 @@ describe("SearchNextDepartures", () => {
       calendar,
     );
     // trip has correct passing_times: origin seq=1, dest seq=2
-    const result = await useCase.execute("Xàtiva", "Colón", now);
+    const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -521,7 +530,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", lateNow);
+    const result = await useCase.execute("Xàtiva", "Colón", lateNow, TG);
 
     expect(result.type).toBe("no_more_today");
     if (result.type !== "no_more_today") return;
@@ -583,7 +592,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -617,7 +626,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", afternoon);
+    const result = await useCase.execute("Xàtiva", "Colón", afternoon, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -648,7 +657,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", lateNow);
+    const result = await useCase.execute("Xàtiva", "Colón", lateNow, TG);
 
     expect(result.type).toBe("no_more_today");
     if (result.type !== "no_more_today") return;
@@ -710,7 +719,7 @@ describe("SearchNextDepartures", () => {
       undefined,
       5,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -775,7 +784,7 @@ describe("SearchNextDepartures", () => {
       undefined,
       5,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -841,7 +850,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -885,7 +894,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -935,7 +944,7 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning);
+    const result = await useCase.execute("Xàtiva", "Colón", earlyMorning, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
@@ -973,13 +982,195 @@ describe("SearchNextDepartures", () => {
       eventBus,
       calendar,
     );
-    const result = await useCase.execute("Xàtiva", "Colón", morningStarted);
+    const result = await useCase.execute("Xàtiva", "Colón", morningStarted, TG);
 
     expect(result.type).toBe("departures");
     if (result.type !== "departures") return;
     expect(result.data.departures).toHaveLength(1);
     // currentTime = 06:30, departure at 07:15 → 45 min
     expect(result.data.departures[0]!.minutesRemaining).toBe(45);
+  });
+
+  describe("analytics events", () => {
+    type Repos = ReturnType<typeof makeRepos>;
+    const byName = (name: string) =>
+      Promise.resolve(name === "Xàtiva" ? origin : name === "Colón" ? destination : null);
+
+    function build(repos: Repos, live?: LiveDepartureProvider): SearchNextDepartures {
+      return new SearchNextDepartures(
+        repos.stationRepo,
+        repos.lineRepo,
+        repos.scheduleRepo,
+        repos.tripRepo,
+        repos.routeRepo,
+        repos.eventBus,
+        calendar,
+        live,
+      );
+    }
+
+    function published<T>(repos: Repos): T {
+      return (repos.eventBus.publish as ReturnType<typeof mock>).mock.calls[0]![0] as T;
+    }
+
+    it("should publish DepartureSearched with scheduled source and default command mode", async () => {
+      const repos = makeRepos({ findByName: byName });
+
+      await build(repos).execute("Xàtiva", "Colón", now, { ...TG, userId: "u1", traceId: "t1" });
+
+      const event = published<DepartureSearched>(repos);
+      expect(event).toBeInstanceOf(DepartureSearched);
+      expect([event.source, event.mode, event.resultsCount]).toEqual(["scheduled", "command", 1]);
+      expect([event.userId, event.traceId]).toEqual(["u1", "t1"]);
+    });
+
+    it("should publish the mode given by the caller", async () => {
+      const repos = makeRepos({ findByName: byName });
+
+      await build(repos).execute("Xàtiva", "Colón", now, { ...TG, mode: "wizard" });
+
+      expect(published<DepartureSearched>(repos).mode).toBe("wizard");
+    });
+
+    it("should publish source live when every departure is live", async () => {
+      const repos = makeRepos({ findByName: byName });
+      const arrivals = [1, 2, 3, 4, 5].map((m) => new LiveArrival(lineId, "Direction A", m));
+      const live: LiveDepartureProvider = {
+        findLiveArrivals: mock(() => Promise.resolve(arrivals)),
+      };
+
+      await build(repos, live).execute("Xàtiva", "Colón", now, TG);
+
+      expect(published<DepartureSearched>(repos).source).toBe("live");
+    });
+
+    it("should publish source mixed when live and scheduled departures are combined", async () => {
+      const repos = makeRepos({ findByName: byName });
+      const live: LiveDepartureProvider = {
+        findLiveArrivals: mock(() => Promise.resolve([new LiveArrival(lineId, "Direction A", 1)])),
+      };
+
+      await build(repos, live).execute("Xàtiva", "Colón", now, TG);
+
+      expect(published<DepartureSearched>(repos).source).toBe("mixed");
+    });
+
+    it("should publish station_not_found without any station id for an unknown origin", async () => {
+      const repos = makeRepos({ findByName: () => Promise.resolve(null) });
+
+      await expect(
+        build(repos).execute("Unknown", "Colón", now, { ...TG, mode: "text" }),
+      ).rejects.toThrow(StationNotFoundError);
+
+      const event = published<DepartureSearchFailed>(repos);
+      expect(event).toBeInstanceOf(DepartureSearchFailed);
+      expect([event.reason, event.mode]).toEqual(["station_not_found", "text"]);
+      expect([event.originStationId, event.destinationStationId]).toEqual([undefined, undefined]);
+      expect(JSON.stringify(event)).not.toContain("Unknown");
+    });
+
+    it("should publish station_not_found with the resolved origin for an unknown destination", async () => {
+      const repos = makeRepos({
+        findByName: (name) => Promise.resolve(name === "Xàtiva" ? origin : null),
+      });
+
+      await expect(build(repos).execute("Xàtiva", "Nowhere", now, TG)).rejects.toThrow(
+        StationNotFoundError,
+      );
+
+      const event = published<DepartureSearchFailed>(repos);
+      expect([event.reason, event.originStationId, event.destinationStationId]).toEqual([
+        "station_not_found",
+        "S1",
+        undefined,
+      ]);
+    });
+
+    it("should publish not_connected with both station ids", async () => {
+      const repos = makeRepos({
+        findByName: byName,
+        findDeparturesFromStation: () => Promise.resolve([]),
+        findByStationIds: () => Promise.resolve([]),
+      });
+
+      await expect(build(repos).execute("Xàtiva", "Colón", now, TG)).rejects.toThrow(
+        StationsNotConnectedError,
+      );
+
+      const event = published<DepartureSearchFailed>(repos);
+      expect([event.reason, event.originStationId, event.destinationStationId]).toEqual([
+        "not_connected",
+        "S1",
+        "S2",
+      ]);
+    });
+
+    it("should publish no_service", async () => {
+      const repos = makeRepos({
+        findByName: byName,
+        findDeparturesFromStation: () => Promise.resolve([]),
+      });
+
+      await expect(build(repos).execute("Xàtiva", "Colón", now, TG)).rejects.toThrow(
+        NoServiceError,
+      );
+
+      expect(published<DepartureSearchFailed>(repos).reason).toBe("no_service");
+    });
+
+    it("should publish no_active_service", async () => {
+      const repos = makeRepos({ findByName: byName, findActiveOn: () => Promise.resolve([]) });
+
+      await expect(build(repos).execute("Xàtiva", "Colón", now, TG)).rejects.toThrow(
+        NoActiveServiceError,
+      );
+
+      expect(published<DepartureSearchFailed>(repos).reason).toBe("no_active_service");
+    });
+
+    it("should publish no_more_today when nothing is left today", async () => {
+      const lateNow = serviceInstant("2026-03-18", "23:00:00");
+      const repos = makeRepos({
+        findByName: byName,
+        findDeparturesFromStation: () => Promise.resolve([]),
+        findActiveOn: (d) => Promise.resolve(dayOf(d) === 18 ? [makeSchedule()] : []),
+      });
+
+      const result = await build(repos).execute("Xàtiva", "Colón", lateNow, TG);
+
+      expect(result.type).toBe("no_more_today");
+      expect(repos.eventBus.publish).toHaveBeenCalledTimes(1);
+      expect(published<DepartureSearchFailed>(repos).reason).toBe("no_more_today");
+    });
+
+    it("should publish StationDisambiguationShown for an ambiguous origin", async () => {
+      const repos = makeRepos({
+        findByName: () => Promise.resolve(null),
+        searchByName: () => Promise.resolve([origin, destination]),
+      });
+
+      await build(repos).execute("Xà", "Colón", now, { ...TG, mode: "wizard" });
+
+      const event = published<StationDisambiguationShown>(repos);
+      expect(event).toBeInstanceOf(StationDisambiguationShown);
+      expect([event.field, event.candidatesCount, event.mode]).toEqual(["origin", 2, "wizard"]);
+    });
+
+    it("should publish StationDisambiguationShown for an ambiguous destination", async () => {
+      const repos = makeRepos({
+        findByName: (name) => Promise.resolve(name === "Xàtiva" ? origin : null),
+        searchByName: () => Promise.resolve([destination, origin]),
+      });
+
+      await build(repos).execute("Xàtiva", "Co", now, TG);
+
+      const event = published<StationDisambiguationShown>(repos);
+      expect([event.field, event.candidatesCount, event.mode]).toEqual([
+        "destination",
+        2,
+        "command",
+      ]);
+    });
   });
 
   describe("with liveDepartureProvider", () => {
@@ -1010,7 +1201,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1059,7 +1250,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1092,7 +1283,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1121,7 +1312,7 @@ describe("SearchNextDepartures", () => {
           calendar,
           liveProvider,
         );
-        const result = await useCase.execute("Xàtiva", "Colón", now);
+        const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
         expect(warnSpy).toHaveBeenCalledTimes(1);
         expect(warnSpy.mock.calls[0]![0]).toEqual({
@@ -1155,7 +1346,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1182,7 +1373,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1224,7 +1415,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1267,7 +1458,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1312,7 +1503,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1357,7 +1548,7 @@ describe("SearchNextDepartures", () => {
         calendar,
         liveProvider,
       );
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1386,7 +1577,7 @@ describe("SearchNextDepartures", () => {
         calendar,
       );
 
-      const result = await useCase.execute("Xàtiva", "Colón", now);
+      const result = await useCase.execute("Xàtiva", "Colón", now, TG);
 
       expect(result.type).toBe("departures");
       if (result.type !== "departures") return;
@@ -1424,7 +1615,7 @@ describe("SearchNextDepartures", () => {
         calendar,
       );
 
-      const result = await useCase.execute("Xàtiva", "Colón", lateNow);
+      const result = await useCase.execute("Xàtiva", "Colón", lateNow, TG);
 
       expect(result.type).toBe("no_more_today");
       if (result.type !== "no_more_today") return;

@@ -1,8 +1,9 @@
+import type { UsageContext } from "@/core/application/analytics/UsageContext";
 import type { Line } from "@/core/domain/line/Line";
 import type { LineRepository } from "@/core/domain/line/LineRepository";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
-import { LinesBrowsed } from "@/core/domain/event/LinesBrowsed";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { LinesBrowsed } from "@/core/application/analytics/LinesBrowsed";
 
 export interface LineWithTerminals {
   line: Line;
@@ -17,7 +18,7 @@ export class ListLines {
     private readonly eventBus: EventBus,
   ) {}
 
-  async execute(userId?: string, traceId?: string): Promise<LineWithTerminals[]> {
+  async execute(context: UsageContext): Promise<LineWithTerminals[]> {
     const [lines, stations] = await Promise.all([
       this.lineRepository.findAll(),
       this.stationRepository.findAll(),
@@ -49,7 +50,7 @@ export class ListLines {
       return a.line.id.value.localeCompare(b.line.id.value);
     });
 
-    void this.eventBus.publish(new LinesBrowsed(userId, traceId));
+    void this.eventBus.publish(new LinesBrowsed(context));
 
     return sorted;
   }

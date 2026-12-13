@@ -3,6 +3,8 @@ import { User } from "./User.ts";
 import { UserId } from "./UserId.ts";
 import { UserIdentity } from "./UserIdentity.ts";
 import { Language } from "./Language.ts";
+import { UserRegistered } from "./UserRegistered.ts";
+import { UserLanguageChanged } from "./UserLanguageChanged.ts";
 
 const uuid1 = "550e8400-e29b-41d4-a716-446655440000";
 const uuid2 = "6ba7b810-9dad-41d4-80b4-00c04fd430c8";
@@ -58,5 +60,64 @@ describe("User", () => {
 
   it("should not be equal to a user with a different id", () => {
     expect(makeUser(uuid1).equals(makeUser(uuid2))).toBe(false);
+  });
+  describe("events", () => {
+    it("should record UserRegistered on register", () => {
+      const events = User.register(
+        new UserId(uuid1),
+        identity,
+        t0,
+        new Language("val"),
+      ).pullEvents();
+
+      expect(events).toHaveLength(1);
+      const event = events[0] as UserRegistered;
+      expect(event).toBeInstanceOf(UserRegistered);
+      expect([event.userId, event.language, event.aggregateType]).toEqual([uuid1, "val", "user"]);
+    });
+
+    it("should record UserLanguageChanged when the language changes", () => {
+      const user = makeUser();
+      user.pullEvents();
+
+      user.changeLanguage(new Language("en"));
+
+      const events = user.pullEvents();
+      expect(events).toHaveLength(1);
+      const event = events[0] as UserLanguageChanged;
+      expect(event).toBeInstanceOf(UserLanguageChanged);
+      expect([event.language, event.userId, event.aggregateId]).toEqual(["en", uuid1, uuid1]);
+    });
+
+    it("should record nothing when the language is unchanged", () => {
+      const user = makeUser();
+      user.pullEvents();
+
+      user.changeLanguage(new Language("es"));
+
+      expect(user.pullEvents()).toEqual([]);
+    });
+
+    it("should clear the events once pulled", () => {
+      const user = makeUser();
+
+      expect(user.pullEvents()).toHaveLength(1);
+      expect(user.pullEvents()).toEqual([]);
+    });
+
+    it("should record nothing when restored from persistence", () => {
+      const user = new User(new UserId(uuid1), new Language("es"), t0, t0, [identity]);
+
+      expect(user.pullEvents()).toEqual([]);
+    });
+
+    it("should carry the trace id it is correlated with", () => {
+      const event = makeUser().pullEvents()[0]!;
+      expect(event.traceId).toBeUndefined();
+
+      event.correlateWith("trace-1");
+
+      expect(event.traceId).toBe("trace-1");
+    });
   });
 });

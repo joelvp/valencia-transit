@@ -1,3 +1,4 @@
+import type { UsageContext } from "@/core/application/analytics/UsageContext";
 import type { Station } from "@/core/domain/station/Station";
 import type { Line } from "@/core/domain/line/Line";
 import type { StationId } from "@/core/domain/station/StationId";
@@ -7,14 +8,19 @@ import type { RouteRepository } from "@/core/domain/route/RouteRepository";
 import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
 import type { Trip } from "@/core/domain/trip/Trip";
 import type { TripRepository } from "@/core/domain/trip/TripRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
 import type { LiveArrival } from "@/core/domain/shared/LiveArrival";
 import { Departure } from "@/core/domain/shared/Departure";
 import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
 import type { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
 import type { ServiceDate } from "@/core/domain/shared/ServiceDate";
-import { DepartureSearched } from "@/core/domain/event/DepartureSearched";
+import { DepartureSearched } from "@/core/application/analytics/DepartureSearched";
+import type { DeparturesSource } from "@/core/application/analytics/DepartureSearched";
+import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
+import type { DepartureSearchFailureReason } from "@/core/application/analytics/DepartureSearchFailed";
+import { StationDisambiguationShown } from "@/core/application/analytics/StationDisambiguationShown";
+import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
 import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
 import { NoServiceError } from "@/core/domain/error/NoServiceError";
@@ -46,6 +52,10 @@ export type SearchResult =
       routeLineName: string | null;
     };
 
+export interface SearchOptions extends UsageContext {
+  mode?: SearchMode;
+}
+
 export class SearchNextDepartures {
   // Window used to match a live departure against its likely static counterpart: wide looking
   // backward (a live estimate is almost always the same physical train running late), narrow
@@ -69,11 +79,29 @@ export class SearchNextDepartures {
     originName: string,
     destinationName: string,
     now: Date,
-    userId?: string,
-    traceId?: string,
+    options: SearchOptions,
   ): Promise<SearchResult> {
+    const { mode = "command", ...context } = options;
+    const fail = (
+      reason: DepartureSearchFailureReason,
+      originId?: StationId,
+      destinationId?: StationId,
+    ): void =>
+      void this.eventBus.publish(
+        new DepartureSearchFailed(reason, mode, context, originId?.value, destinationId?.value),
+      );
+    const disambiguate = (field: "origin" | "destination", candidates: Station[]): void =>
+      void this.eventBus.publish(
+        new StationDisambiguationShown(field, candidates.length, mode, context),
+      );
+
     const originResult = await this.resolveStation(originName);
+    if (originResult === null) {
+      fail("station_not_found");
+      throw new StationNotFoundError(originName);
+    }
     if (Array.isArray(originResult)) {
+      disambiguate("origin", originResult);
       return {
         type: "disambiguation",
         field: "origin",
@@ -83,7 +111,12 @@ export class SearchNextDepartures {
     }
 
     const destResult = await this.resolveStation(destinationName);
+    if (destResult === null) {
+      fail("station_not_found", Array.isArray(originResult) ? undefined : originResult.id);
+      throw new StationNotFoundError(destinationName);
+    }
     if (Array.isArray(destResult)) {
+      disambiguate("destination", destResult);
       return {
         type: "disambiguation",
         field: "destination",
@@ -103,6 +136,7 @@ export class SearchNextDepartures {
       this.scheduleRepository.findActiveOn(today.previous()),
     ]);
     if (activeSchedules.length === 0) {
+      fail("no_active_service", origin.id, destination.id);
       throw new NoActiveServiceError(today);
     }
 
@@ -155,14 +189,18 @@ export class SearchNextDepartures {
       const routeLineName = matchingLines[0]?.id.value ?? null;
       if (!firstTomorrow) {
         if (matchingLines.length === 0) {
+          fail("not_connected", origin.id, destination.id);
           throw new StationsNotConnectedError(originName, destinationName);
         }
         const tomorrowSchedules = await this.scheduleRepository.findActiveOn(today.next());
         if (tomorrowSchedules.length > 0) {
+          fail("no_service", origin.id, destination.id);
           throw new NoServiceError(originName, destinationName);
         }
+        fail("no_more_today", origin.id, destination.id);
         return { type: "no_more_today", origin, destination, firstTomorrow: null, routeLineName };
       }
+      fail("no_more_today", origin.id, destination.id);
       return { type: "no_more_today", origin, destination, firstTomorrow, routeLineName };
     }
 
@@ -205,8 +243,9 @@ export class SearchNextDepartures {
         origin.id.value,
         destination.id.value,
         topDepartures.length,
-        userId,
-        traceId,
+        SearchNextDepartures.sourceOf(topDepartures),
+        mode,
+        context,
       ),
     );
 
@@ -437,7 +476,13 @@ export class SearchNextDepartures {
     );
   }
 
-  private async resolveStation(name: string): Promise<Station | Station[]> {
+  private static sourceOf(departures: Departure[]): DeparturesSource {
+    const live = departures.filter((d) => d.source === "live").length;
+    if (live === 0) return "scheduled";
+    return live === departures.length ? "live" : "mixed";
+  }
+
+  private async resolveStation(name: string): Promise<Station | Station[] | null> {
     const exact = await this.stationRepository.findByName(name);
     if (exact) return exact;
 
@@ -445,6 +490,6 @@ export class SearchNextDepartures {
     if (results.length === 1) return results[0]!;
     if (results.length > 1) return results.slice(0, 5);
 
-    throw new StationNotFoundError(name);
+    return null;
   }
 }

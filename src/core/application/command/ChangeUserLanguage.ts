@@ -1,6 +1,5 @@
 import type { UserRepository } from "@/core/domain/user/UserRepository";
-import type { EventBus } from "@/core/domain/event/EventBus";
-import { LanguageChanged } from "@/core/domain/event/LanguageChanged";
+import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserId } from "@/core/domain/user/UserId";
 import type { Language } from "@/core/domain/user/Language";
 
@@ -23,7 +22,10 @@ export class ChangeUserLanguage {
     user.changeLanguage(language);
     await this.userRepository.save(user);
 
-    void this.eventBus.publish(new LanguageChanged(language.value, userId.value, traceId));
+    for (const event of user.pullEvents()) {
+      event.correlateWith(traceId);
+      void this.eventBus.publish(event);
+    }
     return { status: "changed" };
   }
 }

@@ -1,8 +1,13 @@
 import type { UserId } from "./UserId.ts";
 import type { UserIdentity } from "./UserIdentity.ts";
 import { Language } from "./Language.ts";
+import type { DomainEvent } from "@/core/domain/shared/DomainEvent.ts";
+import { UserRegistered } from "./UserRegistered.ts";
+import { UserLanguageChanged } from "./UserLanguageChanged.ts";
 
 export class User {
+  private events: DomainEvent[] = [];
+
   constructor(
     readonly id: UserId,
     private _language: Language,
@@ -17,7 +22,9 @@ export class User {
     now: Date,
     language: Language = Language.default(),
   ): User {
-    return new User(id, language, now, now, [identity]);
+    const user = new User(id, language, now, now, [identity]);
+    user.events.push(new UserRegistered(id.value, language.value));
+    return user;
   }
 
   get language(): Language {
@@ -33,7 +40,15 @@ export class User {
   }
 
   changeLanguage(language: Language): void {
+    if (this._language.equals(language)) return;
     this._language = language;
+    this.events.push(new UserLanguageChanged(language.value, this.id.value));
+  }
+
+  pullEvents(): DomainEvent[] {
+    const pulled = this.events;
+    this.events = [];
+    return pulled;
   }
 
   hasIdentity(identity: UserIdentity): boolean {

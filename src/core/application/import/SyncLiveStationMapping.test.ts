@@ -3,6 +3,8 @@ import { SyncLiveStationMapping } from "./SyncLiveStationMapping";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
 import type { LiveStationCatalog } from "@/core/domain/shared/LiveStationCatalog";
 import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { LiveStationsSynced } from "@/core/application/event/LiveStationsSynced";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import { LiveStation } from "@/core/domain/shared/LiveStation";
 import { LiveStationLink } from "@/core/domain/shared/LiveStationLink";
@@ -42,6 +44,10 @@ function makeLinkRepo(): LiveStationLinkRepository {
   };
 }
 
+function makeBus(): EventBus {
+  return { publish: mock(() => Promise.resolve()) };
+}
+
 function makeTx(inside: { value: boolean }): TransactionManager {
   const run = {
     run: mock(async (work: () => Promise<unknown>) => {
@@ -65,6 +71,7 @@ describe("SyncLiveStationMapping", () => {
       insideAtWrite = inside.value;
       return Promise.resolve();
     });
+    const bus = makeBus();
     const catalog = makeCatalog([
       new LiveStation("10", "Xativa", xativa),
       new LiveStation("99", "Nowhere", xativa),
@@ -75,6 +82,7 @@ describe("SyncLiveStationMapping", () => {
       catalog,
       linkRepo,
       makeTx(inside),
+      bus,
     ).execute();
 
     expect(linkRepo.replaceAll).toHaveBeenCalledWith([
@@ -87,19 +95,29 @@ describe("SyncLiveStationMapping", () => {
     ]);
     expect(report.unmatchedStations).toEqual(stations.slice(1));
     expect(report.hasIssues).toBe(true);
+    expect(bus.publish).toHaveBeenCalledTimes(1);
+    const event = (bus.publish as ReturnType<typeof mock>).mock.calls[0]![0] as LiveStationsSynced;
+    expect(event).toBeInstanceOf(LiveStationsSynced);
+    expect([
+      event.mappedCount,
+      event.unmatchedLiveStationsCount,
+      event.unmatchedStationsCount,
+    ]).toEqual([1, 1, 1]);
   });
 
   it("should throw and write nothing when no live station matches", async () => {
     const linkRepo = makeLinkRepo();
     const tx = makeTx({ value: false });
+    const bus = makeBus();
     const catalog = makeCatalog([new LiveStation("99", "Nowhere", xativa)]);
 
-    const promise = new SyncLiveStationMapping(makeRepo(), catalog, linkRepo, tx).execute();
+    const promise = new SyncLiveStationMapping(makeRepo(), catalog, linkRepo, tx, bus).execute();
 
     expect(promise).rejects.toThrow(NoLiveStationsMatchedError);
     await promise.catch(() => {});
     expect(linkRepo.replaceAll).not.toHaveBeenCalled();
     expect(tx.run).not.toHaveBeenCalled();
+    expect(bus.publish).not.toHaveBeenCalled();
   });
 
   it("should propagate catalog errors and write nothing", async () => {
@@ -107,7 +125,13 @@ describe("SyncLiveStationMapping", () => {
     const tx = makeTx({ value: false });
     const catalog: LiveStationCatalog = { fetchAll: mock(() => Promise.reject(new Error("boom"))) };
 
-    const promise = new SyncLiveStationMapping(makeRepo(), catalog, linkRepo, tx).execute();
+    const promise = new SyncLiveStationMapping(
+      makeRepo(),
+      catalog,
+      linkRepo,
+      tx,
+      makeBus(),
+    ).execute();
 
     expect(promise).rejects.toThrow("boom");
     await promise.catch(() => {});

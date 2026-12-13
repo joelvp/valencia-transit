@@ -1,8 +1,10 @@
 import { describe, it, expect, mock } from "bun:test";
 import { PersistAnalyticsEventsSubscriber } from "./PersistAnalyticsEventsSubscriber";
-import { DepartureSearched } from "@/core/domain/event/DepartureSearched";
-import { DatasetImported } from "@/core/domain/event/DatasetImported";
-import type { AnalyticsEventRepository } from "@/core/domain/event/AnalyticsEventRepository";
+import { DepartureSearched } from "./DepartureSearched";
+import { TransitDataImported } from "@/core/application/event/TransitDataImported";
+import type { AnalyticsEventRepository } from "./AnalyticsEventRepository";
+
+const TG = { channel: "telegram" } as const;
 
 function makeMockRepository(): AnalyticsEventRepository {
   return {
@@ -17,7 +19,7 @@ describe("PersistAnalyticsEventsSubscriber", () => {
   it("should call repository.save exactly once with the received AnalyticsEvent", async () => {
     const repository = makeMockRepository();
     const subscriber = new PersistAnalyticsEventsSubscriber(repository);
-    const event = new DepartureSearched("station-1", "station-2", 3);
+    const event = new DepartureSearched("station-1", "station-2", 3, "live", "command", TG);
 
     await subscriber.handle(event);
 
@@ -28,17 +30,20 @@ describe("PersistAnalyticsEventsSubscriber", () => {
   it("should forward traceId from event.traceId to repository.save", async () => {
     const repository = makeMockRepository();
     const subscriber = new PersistAnalyticsEventsSubscriber(repository);
-    const event = new DepartureSearched("station-1", "station-2", 3, undefined, "trace-xyz");
+    const event = new DepartureSearched("station-1", "station-2", 3, "live", "command", {
+      ...TG,
+      traceId: "trace-xyz",
+    });
 
     await subscriber.handle(event);
 
     expect(repository.save).toHaveBeenCalledWith(event);
   });
 
-  it("should not call repository.save for DomainEvent", async () => {
+  it("should not call repository.save for a non-analytics event", async () => {
     const repository = makeMockRepository();
     const subscriber = new PersistAnalyticsEventsSubscriber(repository);
-    const event = new DatasetImported("metrovalencia", 10, 3, 5, 120);
+    const event = new TransitDataImported("metrovalencia", 10, 3, 5, 120);
 
     await subscriber.handle(event);
 
