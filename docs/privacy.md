@@ -20,18 +20,18 @@ BotFather (`/setjoingroups` → Disable) for every bot, so the chat id is always
 
 There is no self-service delete; requests are handled by hand.
 
-1. **Find the chat id.** In a private chat it equals the person's Telegram user id. They can get it
-   from a bot like `@userinfobot`, or tell you when they last searched and which stations, so you
-   can find their UUID in `analytics_events`.
+1. **Get the user code.** `/privacidad` shows each person their internal UUID and asks them to
+   include it in the email. If it's missing, reply asking them to send `/privacidad` to the bot
+   and copy the code. Only that person sees it in their own chat, so it also shows the request is
+   theirs. Don't try to identify people from their searches.
 2. **Run, in that environment's database** (DataGrip over the SSH tunnel, see
    [infrastructure.md](./infrastructure.md)):
 
 ```sql
 BEGIN;
 
--- Internal UUID for the chat id
-SELECT user_id FROM user_identities
-WHERE provider = 'telegram' AND provider_id = '<CHAT_ID>';
+-- Check the code exists before deleting anything
+SELECT id, first_seen_at, last_seen_at FROM users WHERE id = '<UUID>';
 
 -- Keep the stats, drop the link to the person
 UPDATE analytics_events SET user_id = NULL WHERE user_id = '<UUID>';
@@ -48,3 +48,6 @@ COMMIT;
    server, 30 days in R2 (see [infrastructure.md](./infrastructure.md#backups)).
 
 If the person writes to the bot again, they come back as a new user with a new UUID.
+
+The UUID is a label, not a credential: never accept it as proof of identity in an API or web
+endpoint (only after a real login).

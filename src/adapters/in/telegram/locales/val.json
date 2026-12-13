@@ -2,6 +2,7 @@
   "usage": "⚠️ Ús: /eixida &lt;origen&gt; - &lt;destí&gt;",
   "helpText": "🤖 <b>València Transit Bot</b>\n\nOrdres disponibles:\n/eixida, /e — Pròximes eixides entre dos estacions\n  · Prem sense arguments per al flux interactiu\n  · O escriu directament: &lt;origen&gt; - &lt;destí&gt; o &lt;origen&gt; a &lt;destí&gt;\n  · També pots escriure sense ordre: és la cerca per defecte\n/linies — Veure línies i parades\n/idioma — Canviar d'idioma\n/cancelar — Cancel·lar la cerca en curs\n/privacitat — Quines dades guardem\n/ajuda — Mostrar aquesta ajuda",
   "privacyText": "🔒 <b>Privacitat</b>\n\nPer a funcionar i millorar el bot, guardem:\n· El teu ID de Telegram, per a recordar el teu idioma.\n· Les estacions i línies que consultes, amb la data, per a estadístiques d'ús.\n\nNo guardem el teu nom, el teu usuari ni el teu número de telèfon, i no compartim res amb tercers. Els horaris en directe es demanen a FGV sense enviar cap dada teua.\n\nPer a consultar o esborrar les teues dades, escriu a {{email}}.",
+  "privacyCode": "Inclou en el correu el teu codi d'usuari:\n<code>{{code}}</code>",
   "nextDepartures": "Pròximes eixides:",
   "legendLive": "📡 Temps en directe de FGV",
   "legendMixed": "📡 en directe · 🕒 horari previst",
