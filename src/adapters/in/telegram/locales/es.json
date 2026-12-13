@@ -1,6 +1,7 @@
 {
   "usage": "⚠️ Uso: /salida &lt;origen&gt; - &lt;destino&gt;",
-  "helpText": "🤖 <b>Valencia Transit Bot</b>\n\nComandos disponibles:\n/salida, /s — Próximas salidas entre dos estaciones\n  · Pulsa sin argumentos para el flujo interactivo\n  · O escribe directamente: &lt;origen&gt; - &lt;destino&gt; o &lt;origen&gt; a &lt;destino&gt;\n  · También puedes escribir sin comando: es la búsqueda por defecto\n/lineas — Ver líneas y paradas\n/idioma — Cambiar idioma\n/cancelar — Cancelar búsqueda en curso\n/ayuda — Mostrar esta ayuda",
+  "helpText": "🤖 <b>Valencia Transit Bot</b>\n\nComandos disponibles:\n/salida, /s — Próximas salidas entre dos estaciones\n  · Pulsa sin argumentos para el flujo interactivo\n  · O escribe directamente: &lt;origen&gt; - &lt;destino&gt; o &lt;origen&gt; a &lt;destino&gt;\n  · También puedes escribir sin comando: es la búsqueda por defecto\n/lineas — Ver líneas y paradas\n/idioma — Cambiar idioma\n/cancelar — Cancelar búsqueda en curso\n/privacidad — Qué datos guardamos\n/ayuda — Mostrar esta ayuda",
+  "privacyText": "🔒 <b>Privacidad</b>\n\nPara funcionar y mejorar el bot guardamos:\n· Tu id de Telegram, para recordar tu idioma.\n· Las estaciones y líneas que consultas, con la fecha, para estadísticas de uso.\n\nNo guardamos tu nombre, tu usuario ni tu número de teléfono, y no compartimos nada con terceros. Los horarios en directo se piden a FGV sin enviar ningún dato tuyo.\n\nPara consultar o borrar tus datos, escribe a {{email}}",
   "nextDepartures": "Próximas salidas:",
   "legendLive": "📡 Tiempos en directo de FGV",
   "legendMixed": "📡 en directo · 🕒 horario previsto",
@@ -34,6 +35,7 @@
   "cmdSalida": "Próximas salidas entre dos estaciones",
   "cmdLineas": "Ver líneas disponibles",
   "cmdIdioma": "Cambiar idioma",
+  "cmdPrivacy": "Privacidad y tus datos",
   "cmdHelp": "Ayuda",
   "cmdCancelar": "Cancelar búsqueda en curso",
   "separators": [" - ", " a "]

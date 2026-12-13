@@ -12,6 +12,7 @@ import { departureHandler } from "@/adapters/in/telegram/handlers/departureHandl
 import { helpHandler } from "@/adapters/in/telegram/handlers/helpHandler";
 import { callbackHandler } from "@/adapters/in/telegram/handlers/callbackHandler";
 import { languageHandler } from "@/adapters/in/telegram/handlers/languageHandler";
+import { privacyHandler } from "@/adapters/in/telegram/handlers/privacyHandler";
 import { lineHandler } from "@/adapters/in/telegram/handlers/lineHandler";
 import {
   createUserMiddleware,
@@ -45,6 +46,7 @@ export class TelegramBot {
     private readonly eventBus: EventBus,
     private readonly userRepository: UserRepository,
     private readonly changeUserLanguage: ChangeUserLanguage,
+    contactEmail: string,
     options: TelegramBotOptions = {},
   ) {
     this.bot = new Bot<ExtendedContext>(token ?? "fake-token", { botInfo: options.botInfo });
@@ -96,6 +98,7 @@ export class TelegramBot {
     const allLines = Object.values(LANG_COMMANDS).map((c) => c.lines);
     const allCancels = Object.values(LANG_COMMANDS).map((c) => c.cancel);
     const allLanguages = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.language))];
+    const allPrivacies = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.privacy))];
     const allHelps = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.help))];
 
     this.bot.command(allDepartures, departureHandler(this.searchNextDepartures, this.findStation));
@@ -112,6 +115,7 @@ export class TelegramBot {
     });
     this.bot.command(allLines, lineHandler(this.listLines));
     this.bot.command(allHelps, helpHandler(this.eventBus));
+    this.bot.command(allPrivacies, privacyHandler(contactEmail));
     this.bot.command("start", helpHandler(this.eventBus));
     this.bot.command(allLanguages, languageHandler());
     this.bot.on(
@@ -171,6 +175,7 @@ export class TelegramBot {
       { command: cmd.departure, description: t("cmdSalida") },
       { command: cmd.lines, description: t("cmdLineas") },
       { command: cmd.language, description: t("cmdIdioma") },
+      { command: cmd.privacy, description: t("cmdPrivacy") },
       { command: cmd.help, description: t("cmdHelp") },
       { command: cmd.cancel, description: t("cmdCancelar") },
     ];

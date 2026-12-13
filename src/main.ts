@@ -69,6 +69,7 @@ const bot = new TelegramBot(
   container.eventBus,
   container.userRepository,
   changeUserLanguage,
+  container.publicConfig.contactEmail,
 );
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;

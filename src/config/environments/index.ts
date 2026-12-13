@@ -11,6 +11,8 @@ export interface PublicConfig {
    * (`agency_timezone`); MetroValencia publishes "Europe/Madrid".
    */
   timezone: string;
+  /** Public contact shown to users for privacy requests. */
+  contactEmail: string;
   liveDepartures: {
     /** Kill switch for the undocumented FGV real-time endpoint; false = scheduled only. */
     enabled: boolean;
