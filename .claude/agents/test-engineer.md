@@ -63,7 +63,7 @@ You are the testing specialist for Valencia Transit. You write and maintain test
 | `LineRepository` | `line_stations`, `lines`, `stations` |
 | `ScheduleRepository` | `schedule_exceptions`, `schedules` |
 | `TripRepository` | `passing_times`, `trips`, `schedule_exceptions`, `schedules`, `line_stations`, `route_stations`, `routes`, `lines`, `stations` |
-| `AuditEventRepository` | `domain_events` |
+| `SystemEventRepository` | `system_events` |
 | `UserRepository` | `users` (`user_identities` cascades) |
 | `AnalyticsEventRepository` | `analytics_events` |
 

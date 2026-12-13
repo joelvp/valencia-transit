@@ -1,10 +1,9 @@
-import type { AuditEventType } from "./AuditEventType.ts";
+import type { ApplicationEventType } from "./ApplicationEventType.ts";
 
-// subjectId/subjectType map to the aggregate_id/aggregate_type columns.
-export class StoredAuditEvent {
+export class StoredSystemEvent {
   constructor(
     readonly id: number,
-    readonly type: AuditEventType,
+    readonly type: ApplicationEventType,
     readonly occurredOn: Date,
     readonly body: Record<string, unknown>,
     readonly subjectId: string | null,

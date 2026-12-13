@@ -1,25 +1,22 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
 import { createContainer, type Container } from "@/adapters/container";
 import { clearDatabase, clearTables } from "tests/helpers/db";
-import { AuditEventRepositoryDrizzle } from "./AuditEventRepositoryDrizzle";
+import { SystemEventRepositoryDrizzle } from "./SystemEventRepositoryDrizzle";
 import { TransitDataImported } from "@/core/application/event/TransitDataImported";
 import { LiveStationsSynced } from "@/core/application/event/LiveStationsSynced";
 import { ApplicationEventType } from "@/core/application/event/ApplicationEventType";
-import { DomainEventType } from "@/core/domain/shared/DomainEventType";
-import { UserRegistered } from "@/core/domain/user/UserRegistered";
-import { UserLanguageChanged } from "@/core/domain/user/UserLanguageChanged";
 
-describe("AuditEventRepositoryDrizzle", () => {
+describe("SystemEventRepositoryDrizzle", () => {
   let container: Container;
-  let repo: AuditEventRepositoryDrizzle;
+  let repo: SystemEventRepositoryDrizzle;
 
   beforeAll(() => {
     container = createContainer();
   });
 
   beforeEach(async () => {
-    await clearTables(container.db, "domain_events");
-    repo = new AuditEventRepositoryDrizzle(container.db);
+    await clearTables(container.db, "system_events");
+    repo = new SystemEventRepositoryDrizzle(container.db);
   });
 
   afterAll(async () => {
@@ -54,34 +51,28 @@ describe("AuditEventRepositoryDrizzle", () => {
     expect(stored!.body).toMatchObject({ mappedCount: 10 });
   });
 
-  it("should persist and read back domain events", async () => {
-    const changed = new UserLanguageChanged("en", "user-1");
-    changed.correlateWith("trace-2");
-    await repo.save(new UserRegistered("user-1", "es"));
-    await repo.save(changed);
+  it("should return only events of the requested type", async () => {
+    await repo.save(new LiveStationsSynced(10, 1, 2));
+    await repo.save(new TransitDataImported("metrovalencia", 1, 1, 1, 1));
 
-    const registered = await repo.findByType(DomainEventType.USER_REGISTERED);
-    const languageChanged = await repo.findByType(DomainEventType.USER_LANGUAGE_CHANGED);
+    const result = await repo.findByType(ApplicationEventType.TRANSIT_DATA_IMPORTED);
 
-    expect(registered).toHaveLength(1);
-    expect(registered[0]!.body).toMatchObject({ userId: "user-1", language: "es" });
-    expect(languageChanged[0]!.subjectType).toBe("user");
-    expect(languageChanged[0]!.traceId).toBe("trace-2");
+    expect(result).toHaveLength(1);
   });
 
   it("should return empty array when no events match the requested type", async () => {
-    expect(await repo.findByType(DomainEventType.USER_LANGUAGE_CHANGED)).toEqual([]);
+    expect(await repo.findByType(ApplicationEventType.LIVE_STATIONS_SYNCED)).toEqual([]);
   });
 
   it("should return only events of the requested subject via findBySubjectId", async () => {
-    await repo.save(new UserRegistered("user-1", "es"));
-    await repo.save(new UserRegistered("user-2", "en"));
     await repo.save(new TransitDataImported("metrovalencia", 1, 1, 1, 1));
+    await repo.save(new TransitDataImported("other", 1, 1, 1, 1));
+    await repo.save(new LiveStationsSynced(1, 1, 1));
 
-    const results = await repo.findBySubjectId("user-1");
+    const results = await repo.findBySubjectId("metrovalencia");
 
     expect(results).toHaveLength(1);
-    expect(results[0]!.subjectId).toBe("user-1");
+    expect(results[0]!.subjectId).toBe("metrovalencia");
   });
 
   it("should return empty array when no events match the requested subject", async () => {

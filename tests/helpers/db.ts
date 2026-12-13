@@ -13,7 +13,7 @@ type TableName =
   | "passing_times"
   | "fgv_station_ids"
   | "dataset_versions"
-  | "domain_events"
+  | "system_events"
   | "analytics_events"
   | "users";
 
@@ -28,7 +28,7 @@ const ALL_TABLES: TableName[] = [
   "routes",
   "fgv_station_ids",
   "stations",
-  "domain_events",
+  "system_events",
   "analytics_events",
   "dataset_versions",
   "users",

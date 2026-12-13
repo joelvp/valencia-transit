@@ -1,5 +1,5 @@
 {
-  "id": "26096ecd-afc1-423f-802c-39005280fb03",
+  "id": "8d04c748-3db5-44b5-b1b5-35d420e80cc7",
   "prevId": "47d7997d-e648-4e82-8f44-98a96e42b7ee",
   "version": "7",
   "dialect": "postgresql",
@@ -109,61 +109,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.domain_events": {
-      "name": "domain_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_on": {
-          "name": "occurred_on",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "aggregate_id": {
-          "name": "aggregate_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "aggregate_type": {
-          "name": "aggregate_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trace_id": {
-          "name": "trace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.fgv_station_ids": {
       "name": "fgv_station_ids",
       "schema": "",
@@ -244,32 +189,32 @@
         "line_stations_line_id_feed_id_lines_id_feed_id_fk": {
           "name": "line_stations_line_id_feed_id_lines_id_feed_id_fk",
           "tableFrom": "line_stations",
+          "tableTo": "lines",
           "columnsFrom": [
             "line_id",
             "feed_id"
           ],
-          "tableTo": "lines",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "line_stations_station_id_feed_id_stations_id_feed_id_fk": {
           "name": "line_stations_station_id_feed_id_stations_id_feed_id_fk",
           "tableFrom": "line_stations",
+          "tableTo": "stations",
           "columnsFrom": [
             "station_id",
             "feed_id"
           ],
-          "tableTo": "stations",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -397,9 +342,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "idx_passing_times_trip_id": {
           "name": "idx_passing_times_trip_id",
@@ -412,41 +357,41 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "passing_times_trip_id_feed_id_trips_id_feed_id_fk": {
           "name": "passing_times_trip_id_feed_id_trips_id_feed_id_fk",
           "tableFrom": "passing_times",
+          "tableTo": "trips",
           "columnsFrom": [
             "trip_id",
             "feed_id"
           ],
-          "tableTo": "trips",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "passing_times_station_id_feed_id_stations_id_feed_id_fk": {
           "name": "passing_times_station_id_feed_id_stations_id_feed_id_fk",
           "tableFrom": "passing_times",
+          "tableTo": "stations",
           "columnsFrom": [
             "station_id",
             "feed_id"
           ],
-          "tableTo": "stations",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -493,32 +438,32 @@
         "route_stations_route_id_feed_id_routes_id_feed_id_fk": {
           "name": "route_stations_route_id_feed_id_routes_id_feed_id_fk",
           "tableFrom": "route_stations",
+          "tableTo": "routes",
           "columnsFrom": [
             "route_id",
             "feed_id"
           ],
-          "tableTo": "routes",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "route_stations_station_id_feed_id_stations_id_feed_id_fk": {
           "name": "route_stations_station_id_feed_id_stations_id_feed_id_fk",
           "tableFrom": "route_stations",
+          "tableTo": "stations",
           "columnsFrom": [
             "station_id",
             "feed_id"
           ],
-          "tableTo": "stations",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -570,17 +515,17 @@
         "routes_line_id_feed_id_lines_id_feed_id_fk": {
           "name": "routes_line_id_feed_id_lines_id_feed_id_fk",
           "tableFrom": "routes",
+          "tableTo": "lines",
           "columnsFrom": [
             "line_id",
             "feed_id"
           ],
-          "tableTo": "lines",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -631,17 +576,17 @@
         "schedule_exceptions_schedule_id_feed_id_schedules_id_feed_id_fk": {
           "name": "schedule_exceptions_schedule_id_feed_id_schedules_id_feed_id_fk",
           "tableFrom": "schedule_exceptions",
+          "tableTo": "schedules",
           "columnsFrom": [
             "schedule_id",
             "feed_id"
           ],
-          "tableTo": "schedules",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -803,6 +748,61 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.system_events": {
+      "name": "system_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_on": {
+          "name": "occurred_on",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.trips": {
       "name": "trips",
       "schema": "",
@@ -850,41 +850,41 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "trips_route_id_feed_id_routes_id_feed_id_fk": {
           "name": "trips_route_id_feed_id_routes_id_feed_id_fk",
           "tableFrom": "trips",
+          "tableTo": "routes",
           "columnsFrom": [
             "route_id",
             "feed_id"
           ],
-          "tableTo": "routes",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "trips_schedule_id_feed_id_schedules_id_feed_id_fk": {
           "name": "trips_schedule_id_feed_id_schedules_id_feed_id_fk",
           "tableFrom": "trips",
+          "tableTo": "schedules",
           "columnsFrom": [
             "schedule_id",
             "feed_id"
           ],
-          "tableTo": "schedules",
           "columnsTo": [
             "id",
             "feed_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -936,15 +936,15 @@
         "user_identities_user_id_users_id_fk": {
           "name": "user_identities_user_id_users_id_fk",
           "tableFrom": "user_identities",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1005,10 +1005,10 @@
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

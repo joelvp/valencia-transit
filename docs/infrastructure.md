@@ -358,7 +358,7 @@ uploads it to **Cloudflare R2**, keeping **30 days**.
 - **Why a full dump:** it's ~2.2 MB compressed (dev, 2026-12-06; `passing_times` is 51 of 63 MB
   raw). A dump of only our own tables is 13 KB, but Coolify can't exclude tables, so it would need
   a custom script, and a restore would depend on getting the same GTFS version back from the NAP.
-- **What can't be rebuilt:** `users`, `user_identities`, `analytics_events`, `domain_events`.
+- **What can't be rebuilt:** `users`, `user_identities`, `analytics_events`, `system_events`.
   GTFS tables come back with `import:gtfs`, and `fgv_station_ids` with `sync:fgv`.
 ### Setup (`dev`, 2026-12-06)
 

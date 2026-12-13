@@ -245,14 +245,14 @@ export const userIdentities = pgTable(
   }),
 );
 
-// Event Store: append-only log of all domain events
-export const domainEvents = pgTable("domain_events", {
+// Append-only log of application (system) events
+export const systemEvents = pgTable("system_events", {
   id: serial("id").primaryKey(),
   type: text("type").notNull(),
   occurredOn: timestamp("occurred_on").notNull(),
   body: jsonb("body").notNull(),
-  aggregateId: text("aggregate_id"),
-  aggregateType: text("aggregate_type"),
+  subjectId: text("subject_id"),
+  subjectType: text("subject_type"),
   traceId: text("trace_id"),
 });
 

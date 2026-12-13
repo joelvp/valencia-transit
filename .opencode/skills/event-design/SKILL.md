@@ -9,8 +9,8 @@ There are three kinds of event. Pick the kind first: it decides the folder, the 
 
 | Kind | Base class | Lives in | Stored in | Use when |
 |------|-----------|----------|-----------|----------|
-| **Domain event** | `DomainEvent` (`core/domain/shared/`) | next to its aggregate, e.g. `core/domain/user/` | `domain_events` (audit log) | An aggregate's state changed in a way the business cares about (`UserRegistered`, `UserLanguageChanged`) |
-| **Application event** | `ApplicationEvent` (`core/application/event/`) | `core/application/event/` | `domain_events` (audit log) | The system did something operational (`TransitDataImported`, `LiveStationsSynced`) |
+| **Domain event** | `DomainEvent` (`core/domain/shared/`) | next to its aggregate, e.g. `core/domain/user/` | not stored by default | An aggregate's state changed in a way the business cares about (`UserRegistered`, `UserLanguageChanged`) |
+| **Application event** | `ApplicationEvent` (`core/application/event/`) | `core/application/event/` | `system_events` | The system did something operational (`TransitDataImported`, `LiveStationsSynced`) |
 | **Analytics event** | `AnalyticsEvent` (`core/application/analytics/`) | `core/application/analytics/` | `analytics_events` | Someone used the product (`DepartureSearched`, `DepartureSearchFailed`, `PrivacyViewed`) |
 
 If unsure: would a domain expert talk about it without mentioning software? Domain event. Is it about our pipeline or jobs? Application event. Is it about how people use an interface? Analytics.
@@ -106,25 +106,25 @@ export class <EventName> extends AnalyticsEvent {
 ## Rules for all events
 
 - Immutable, `readonly`, serializable fields only (primitives, string unions).
-- The mapper persists the whole payload as JSON `body`; ids also go to their own columns (`aggregate_id`/`aggregate_type` for audit events, `user_id`/`trace_id` for analytics).
+- The mapper persists the whole payload as JSON `body`; ids also go to their own columns (`subject_id`/`subject_type` for system events, `user_id`/`trace_id` for analytics).
 - Co-located unit tests: constructor payload + `eventName`; use case tests assert what gets published (and what doesn't).
 
 ## Subscribers and wiring
 
 Two subscribers exist, both in the application layer:
 
-- `PersistAuditEventsSubscriber` (`core/application/event/`) → `AuditEventRepository` → `domain_events` (domain + application events).
+- `PersistSystemEventsSubscriber` (`core/application/event/`) → `SystemEventRepository` → `system_events` (application events only).
 - `PersistAnalyticsEventsSubscriber` (`core/application/analytics/`) → `AnalyticsEventRepository` → `analytics_events`.
 
-Each ignores the kinds that don't concern it. A new reaction (e.g. notify admin on `TransitDataImported`) is a new `EventSubscriber` in the application layer that checks `instanceof` and does one thing.
+Domain events are published but not stored: persist them only when someone needs the history (a subscriber, or a table owned by the aggregate). Each subscriber ignores the kinds that don't concern it. A new reaction (e.g. notify admin on `TransitDataImported`) is a new `EventSubscriber` in the application layer that checks `instanceof` and does one thing.
 
 Wiring in `src/adapters/container.ts` (infrastructure only; use cases are built in entry points):
 
 ```typescript
-const auditEventRepository = new AuditEventRepositoryDrizzle(db);
+const systemEventRepository = new SystemEventRepositoryDrizzle(db);
 const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
 const eventBus = new InMemoryEventBus([
-  new PersistAuditEventsSubscriber(auditEventRepository),
+  new PersistSystemEventsSubscriber(systemEventRepository),
   new PersistAnalyticsEventsSubscriber(analyticsEventRepository),
 ]);
 ```

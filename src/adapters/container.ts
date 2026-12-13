@@ -12,10 +12,10 @@ import { LineRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/reposi
 import { RouteRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/RouteRepositoryDrizzle";
 import { ScheduleRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/ScheduleRepositoryDrizzle";
 import { TripRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TripRepositoryDrizzle";
-import { AuditEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AuditEventRepositoryDrizzle";
+import { SystemEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/SystemEventRepositoryDrizzle";
 import { AnalyticsEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AnalyticsEventRepositoryDrizzle";
 import { UserRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/UserRepositoryDrizzle";
-import { PersistAuditEventsSubscriber } from "@/core/application/event/PersistAuditEventsSubscriber";
+import { PersistSystemEventsSubscriber } from "@/core/application/event/PersistSystemEventsSubscriber";
 import { PersistAnalyticsEventsSubscriber } from "@/core/application/analytics/PersistAnalyticsEventsSubscriber";
 import { InMemoryEventBus } from "@/adapters/out/event-bus/InMemoryEventBus";
 import type { StationRepository } from "@/core/domain/station/StationRepository";
@@ -73,13 +73,13 @@ export function createContainer(): Container {
   const routeRepository = new RouteRepositoryDrizzle(db);
   const scheduleRepository = new ScheduleRepositoryDrizzle(db);
   const tripRepository = new TripRepositoryDrizzle(db);
-  const auditEventRepository = new AuditEventRepositoryDrizzle(db);
+  const systemEventRepository = new SystemEventRepositoryDrizzle(db);
   const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
   const userRepository = new UserRepositoryDrizzle(db);
 
-  const persistAuditEvents = new PersistAuditEventsSubscriber(auditEventRepository);
+  const persistSystemEvents = new PersistSystemEventsSubscriber(systemEventRepository);
   const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepository);
-  const eventBus = new InMemoryEventBus([persistAuditEvents, persistAnalyticsEvents]);
+  const eventBus = new InMemoryEventBus([persistSystemEvents, persistAnalyticsEvents]);
 
   const fgvFetch = secrets.FGV_PROXY_URL ? proxiedFetch(fetch, secrets.FGV_PROXY_URL) : fetch;
   const liveStationCatalog = new FgvLiveStationCatalog(
