@@ -70,21 +70,6 @@ describe("UserRepositoryDrizzle", () => {
     expect(found?.firstSeenAt).toEqual(t0);
   });
 
-  it("should find languages by provider keyed by providerId", async () => {
-    const a = User.register(id1, identity, t0);
-    a.changeLanguage(new Language("en"));
-    await repo.save(a);
-    await repo.save(User.register(id2, new UserIdentity("web", "w1"), t0));
-
-    const result = await repo.findLanguagesByProvider("telegram");
-
-    expect(result.size).toBe(1);
-    expect(result.get("12345")?.value).toBe("en");
-  });
-
-  it("should return empty map when the provider has no users", async () => {
-    expect((await repo.findLanguagesByProvider("telegram")).size).toBe(0);
-  });
 
   it("should resolve concurrent registrations of the same identity to one user", async () => {
     const [a, b] = await Promise.all([

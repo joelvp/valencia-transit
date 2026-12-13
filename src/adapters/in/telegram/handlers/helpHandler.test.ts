@@ -7,6 +7,7 @@ const mockEventBus = { publish: mock(() => Promise.resolve()) };
 function makeCtx() {
   return {
     message: { text: "/help" },
+    lang: "es",
     reply: mock(() => Promise.resolve()),
   };
 }

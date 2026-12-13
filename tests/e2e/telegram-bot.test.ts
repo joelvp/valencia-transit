@@ -24,16 +24,36 @@ import {
 
 const FEED_ID = "FV1";
 
-function makeCommandUpdate(text: string, chatId = 1): Update {
+function makeCommandUpdate(text: string, chatId = 1, languageCode?: string): Update {
   return {
     update_id: 1,
     message: {
       message_id: 1,
       date: Math.floor(Date.now() / 1000),
       chat: { id: chatId, type: "private", first_name: "Test" },
-      from: { id: chatId, is_bot: false, first_name: "Test" },
+      from: { id: chatId, is_bot: false, first_name: "Test", language_code: languageCode },
       text,
       entities: [{ type: "bot_command", offset: 0, length: text.split(" ")[0]!.length }],
+    },
+  };
+}
+
+function makeCallbackUpdate(data: string, chatId = 1): Update {
+  const from = { id: chatId, is_bot: false, first_name: "Test" };
+  return {
+    update_id: 3,
+    callback_query: {
+      id: "cb1",
+      from,
+      chat_instance: "ci",
+      data,
+      message: {
+        message_id: 5,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: chatId, type: "private", first_name: "Test" },
+        from: { id: 123456789, is_bot: true, first_name: "TestBot" },
+        text: "pick",
+      },
     },
   };
 }
@@ -300,5 +320,28 @@ describe("TelegramBot E2E", () => {
     expect(freeTextReply).toContain("01:00");
     expect(freeTextReply).toContain("🟡");
     expect(freeTextReply).toBe(commandReply);
+  });
+
+  it("should answer /help in English to a new user whose client language is en", async () => {
+    await bot.handleUpdate(makeCommandUpdate("/help", 1, "en"));
+
+    expect(replies[0]!).toContain("Available commands");
+  });
+
+  it("should answer /help in Spanish to a new user with an unsupported client language", async () => {
+    await bot.handleUpdate(makeCommandUpdate("/help", 1, "fr"));
+
+    expect(replies[0]!).toContain("/salida");
+    expect(replies[0]!).not.toContain("Available commands");
+  });
+
+  it("should keep the language chosen via the picker for the next replies", async () => {
+    await bot.handleUpdate(makeCommandUpdate("/help", 1, "es"));
+    await bot.handleUpdate(makeCallbackUpdate("lang|en"));
+    replies = [];
+
+    await bot.handleUpdate(makeCommandUpdate("/help", 1, "es"));
+
+    expect(replies[0]!).toContain("Available commands");
   });
 });

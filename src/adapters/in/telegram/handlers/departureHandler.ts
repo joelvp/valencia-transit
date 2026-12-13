@@ -7,7 +7,6 @@ import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnec
 import { NoServiceError } from "@/core/domain/error/NoServiceError";
 import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
 import { getT } from "@/adapters/in/telegram/i18n";
-import { getLang } from "@/adapters/in/telegram/languageStore";
 import {
   getConversationState,
   setConversationState,
@@ -20,7 +19,7 @@ import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguat
 export function departureHandler(useCase: SearchNextDepartures, findStation: FindStation) {
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
-    const t = getT(getLang(chatId));
+    const t = getT(ctx.lang);
     const text = ctx.message?.text ?? "";
     const isCommand = text.startsWith("/");
     const args = text.trim().replace(/^\/\S+\s*/, "");

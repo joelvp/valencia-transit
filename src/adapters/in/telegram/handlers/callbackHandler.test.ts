@@ -31,6 +31,7 @@ function makeCtx(data: string | undefined) {
     reply: mock(() => Promise.resolve()),
     requestId: "test-request-id",
     userId: TEST_USER_ID,
+    lang: "es",
   };
 }
 

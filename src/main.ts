@@ -11,8 +11,6 @@ import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { initI18n } from "@/adapters/in/telegram/i18n";
-import { setLang } from "@/adapters/in/telegram/languageStore";
-import type { Lang } from "@/adapters/in/telegram/i18n";
 
 const container = createContainer();
 
@@ -21,15 +19,6 @@ await migrate(container.db, { migrationsFolder: "./drizzle" });
 logger.info("Migrations applied");
 
 await initI18n();
-const languages = new Map<string, string>(
-  [...(await container.userRepository.findLanguagesByProvider("telegram"))].map(([id, l]) => [
-    id,
-    l.value,
-  ]),
-);
-for (const [chatId, lang] of languages) {
-  setLang(parseInt(chatId), lang as Lang);
-}
 
 const liveDepartureProvider = container.publicConfig.liveDepartures.enabled
   ? container.liveDepartureProvider
@@ -102,5 +91,4 @@ registerGracefulShutdown([
 ]);
 
 logger.info("Bot starting");
-await bot.restoreCommandScopes(languages);
 await bot.start();

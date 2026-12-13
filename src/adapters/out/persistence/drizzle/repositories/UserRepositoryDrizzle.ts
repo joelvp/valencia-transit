@@ -4,7 +4,6 @@ import type { UserRepository } from "@/core/domain/user/UserRepository";
 import type { User } from "@/core/domain/user/User";
 import type { UserId } from "@/core/domain/user/UserId";
 import type { UserIdentity } from "@/core/domain/user/UserIdentity";
-import { Language } from "@/core/domain/user/Language";
 import { users, userIdentities } from "@/adapters/out/persistence/drizzle/schema";
 import type * as schema from "@/adapters/out/persistence/drizzle/schema";
 import { UserMapper } from "@/adapters/out/persistence/drizzle/mappers/UserMapper";
@@ -64,16 +63,6 @@ export class UserRepositoryDrizzle implements UserRepository {
     return user;
   }
 
-  async findLanguagesByProvider(provider: string): Promise<Map<string, Language>> {
-    const rows = await this.db
-      .select({ providerId: userIdentities.providerId, language: users.language })
-      .from(userIdentities)
-      .innerJoin(users, eq(userIdentities.userId, users.id))
-      .where(eq(userIdentities.provider, provider));
-    return new Map(
-      rows.map((r) => [r.providerId, r.language ? new Language(r.language) : Language.default()]),
-    );
-  }
 
   private async findWhere(condition: ReturnType<typeof eq>): Promise<User | null> {
     const rows = await this.db

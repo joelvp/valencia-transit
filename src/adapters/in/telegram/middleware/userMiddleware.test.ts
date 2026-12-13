@@ -1,13 +1,19 @@
 import { describe, it, expect, mock } from "bun:test";
 import { createUserMiddleware } from "./userMiddleware";
 import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
+import { User } from "@/core/domain/user/User";
 import { UserId } from "@/core/domain/user/UserId";
+import { Language } from "@/core/domain/user/Language";
 import { UserIdentity } from "@/core/domain/user/UserIdentity";
 
 const validUserId = "550e8400-e29b-41d4-a716-446655440000";
 
-function makeIdentifyUser(returnedUserId = validUserId) {
-  const execute = mock(() => Promise.resolve(new UserId(returnedUserId)));
+function makeIdentifyUser(returnedUserId = validUserId, language = "es") {
+  const user = {
+    id: new UserId(returnedUserId),
+    language: new Language(language),
+  } as unknown as User;
+  const execute = mock(() => Promise.resolve(user));
   return { identifyUser: { execute } as unknown as IdentifyUser, execute };
 }
 
@@ -17,6 +23,7 @@ function makeCtx(overrides: {
     id: number;
     is_bot: boolean;
     first_name?: string;
+    language_code?: string;
     last_name?: string;
     username?: string;
   };
@@ -26,6 +33,7 @@ function makeCtx(overrides: {
     from: overrides.from,
     requestId: "",
     userId: "",
+    lang: "" as string,
   };
 }
 
@@ -52,7 +60,9 @@ describe("createUserMiddleware", () => {
     await middleware(ctx as never, next);
 
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(execute).toHaveBeenCalledWith(new UserIdentity("telegram", "456"));
+    expect(execute).toHaveBeenCalledWith(new UserIdentity("telegram", "456"), {
+      locale: undefined,
+    });
   });
 
   it("should attach userId from the identified user to context", async () => {
@@ -64,6 +74,35 @@ describe("createUserMiddleware", () => {
     await middleware(ctx as never, next);
 
     expect(ctx.userId).toBe(validUserId);
+  });
+
+  it("should pass the client locale so new users register in it", async () => {
+    const { identifyUser, execute } = makeIdentifyUser();
+    const middleware = createUserMiddleware(identifyUser);
+    const ctx = makeCtx({
+      chatId: 11,
+      from: { id: 11, is_bot: false, language_code: "ca" },
+    });
+
+    await middleware(
+      ctx as never,
+      mock(() => Promise.resolve()),
+    );
+
+    expect(execute).toHaveBeenCalledWith(new UserIdentity("telegram", "11"), { locale: "ca" });
+  });
+
+  it("should set ctx.lang from the stored user language", async () => {
+    const { identifyUser } = makeIdentifyUser(validUserId, "val");
+    const middleware = createUserMiddleware(identifyUser);
+    const ctx = makeCtx({ chatId: 12, from: { id: 12, is_bot: false } });
+
+    await middleware(
+      ctx as never,
+      mock(() => Promise.resolve()),
+    );
+
+    expect(ctx.lang).toBe("val");
   });
 
   it("should call next() after setting context fields", async () => {

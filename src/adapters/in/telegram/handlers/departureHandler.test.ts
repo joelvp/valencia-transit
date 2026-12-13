@@ -34,6 +34,7 @@ function makeCtx(text: string, chatId?: number) {
     reply: mock(() => Promise.resolve()),
     requestId: "test-request-id",
     userId: TEST_USER_ID,
+    lang: "es",
   };
 }
 
