@@ -22,6 +22,11 @@ describe("User", () => {
     expect(user.hasIdentity(identity)).toBe(true);
   });
 
+  it("should register with the given language", () => {
+    const user = User.register(new UserId(uuid1), identity, t0, new Language("en"));
+    expect(user.language.value).toBe("en");
+  });
+
   it("should not have an identity it was not registered with", () => {
     expect(makeUser().hasIdentity(new UserIdentity("telegram", "43"))).toBe(false);
   });

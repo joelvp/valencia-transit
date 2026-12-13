@@ -19,6 +19,14 @@ export class Language {
     return new Language("es");
   }
 
+  // Telegram has no Valencian code: Catalan clients map to Valencian.
+  static fromLocale(tag: string | undefined): Language {
+    const primary = (tag ?? "").split(/[-_]/)[0]!.trim().toLowerCase();
+    if (primary === "en") return new Language("en");
+    if (primary === "ca") return new Language("val");
+    return Language.default();
+  }
+
   equals(other: Language): boolean {
     return this.value === other.value;
   }

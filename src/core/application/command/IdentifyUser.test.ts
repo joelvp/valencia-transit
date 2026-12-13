@@ -2,6 +2,7 @@ import { describe, it, expect, mock } from "bun:test";
 import { IdentifyUser } from "./IdentifyUser";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
 import { User } from "@/core/domain/user/User";
+import { Language } from "@/core/domain/user/Language";
 import { UserId } from "@/core/domain/user/UserId";
 import { UserIdentity } from "@/core/domain/user/UserIdentity";
 
@@ -16,7 +17,6 @@ function makeRepo(existing: User | null): UserRepository {
     findByIdentity: mock(() => Promise.resolve(existing)),
     findById: mock(() => Promise.resolve(null)),
     save: mock((user: User) => Promise.resolve(user)),
-    findLanguagesByProvider: mock(() => Promise.resolve(new Map())),
   };
 }
 
@@ -25,9 +25,9 @@ describe("IdentifyUser", () => {
     const existing = User.register(new UserId(uuid1), identity, t0);
     const repo = makeRepo(existing);
 
-    const id = await new IdentifyUser(repo, () => uuid2).execute(identity, t1);
+    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
 
-    expect(id.value).toBe(uuid1);
+    expect(user).toBe(existing);
     expect(existing.lastSeenAt).toEqual(t1);
     expect(repo.save).toHaveBeenCalledWith(existing);
   });
@@ -35,7 +35,7 @@ describe("IdentifyUser", () => {
   it("should register and save a new user when the identity is unknown", async () => {
     const repo = makeRepo(null);
 
-    await new IdentifyUser(repo, () => uuid2).execute(identity, t1);
+    await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
 
     const saved = (repo.save as ReturnType<typeof mock>).mock.calls[0]![0] as User;
     expect(saved.id.value).toBe(uuid2);
@@ -43,21 +43,49 @@ describe("IdentifyUser", () => {
     expect(saved.firstSeenAt).toEqual(t1);
   });
 
-  it("should return the id of the user the repository saved", async () => {
+  it("should register a new user with the language of the locale", async () => {
+    const repo = makeRepo(null);
+
+    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, {
+      now: t1,
+      locale: "ca-ES",
+    });
+
+    expect(user.language.value).toBe("val");
+  });
+
+  it("should default the language when the locale is missing", async () => {
+    const user = await new IdentifyUser(makeRepo(null), () => uuid2).execute(identity);
+
+    expect(user.language.value).toBe("es");
+  });
+
+  it("should keep the stored language of an existing user whatever the locale", async () => {
+    const existing = User.register(new UserId(uuid1), identity, t0, new Language("val"));
+
+    const user = await new IdentifyUser(makeRepo(existing), () => uuid2).execute(identity, {
+      now: t1,
+      locale: "en",
+    });
+
+    expect(user.language.value).toBe("val");
+  });
+
+  it("should return the user the repository saved", async () => {
     const winner = User.register(new UserId(uuid1), identity, t0);
     const repo = makeRepo(null);
     repo.save = mock(() => Promise.resolve(winner));
 
-    const id = await new IdentifyUser(repo, () => uuid2).execute(identity, t1);
+    const user = await new IdentifyUser(repo, () => uuid2).execute(identity, { now: t1 });
 
-    expect(id.value).toBe(uuid1);
+    expect(user).toBe(winner);
   });
 
   it("should generate a valid UUID by default", async () => {
     const repo = makeRepo(null);
 
-    const id = await new IdentifyUser(repo).execute(identity, t1);
+    const user = await new IdentifyUser(repo).execute(identity, { now: t1 });
 
-    expect(() => new UserId(id.value)).not.toThrow();
+    expect(() => new UserId(user.id.value)).not.toThrow();
   });
 });

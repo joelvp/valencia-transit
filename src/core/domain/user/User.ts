@@ -11,8 +11,13 @@ export class User {
     readonly identities: readonly UserIdentity[],
   ) {}
 
-  static register(id: UserId, identity: UserIdentity, now: Date): User {
-    return new User(id, Language.default(), now, now, [identity]);
+  static register(
+    id: UserId,
+    identity: UserIdentity,
+    now: Date,
+    language: Language = Language.default(),
+  ): User {
+    return new User(id, language, now, now, [identity]);
   }
 
   get language(): Language {

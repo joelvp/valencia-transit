@@ -23,7 +23,6 @@ function makeDeps(user: User | null = makeUser()): {
     findByIdentity: mock(() => Promise.resolve(null)),
     findById: mock(() => Promise.resolve(user)),
     save: mock((u: User) => Promise.resolve(u)),
-    findLanguagesByProvider: mock(() => Promise.resolve(new Map())),
   };
   const eventBus: EventBus = { publish: mock(() => Promise.resolve()) };
   return { userRepository, eventBus };
