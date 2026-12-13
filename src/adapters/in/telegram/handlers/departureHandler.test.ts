@@ -12,7 +12,13 @@ import {
   setConversationState,
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
+import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { initI18n } from "@/adapters/in/telegram/i18n";
+
+const noRetry = new LiveRetryScheduler(
+  { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
+  async () => false,
+);
 
 const notFoundResult: FindStationResult = { type: "not_found" };
 
@@ -105,7 +111,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
@@ -136,7 +142,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -157,7 +163,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -177,7 +183,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -194,7 +200,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -208,7 +214,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("Xàtiva - Colón", 1601);
-    await departureHandler(mockUseCase as never, mockFindStation as never)(ctx as never);
+    await departureHandler(mockUseCase as never, mockFindStation as never, noRetry)(ctx as never);
 
     expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
       channel: "telegram",
@@ -225,7 +231,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Àngel Guimerà - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
@@ -243,7 +249,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Àngel Guimerà a Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
@@ -259,7 +265,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -273,7 +279,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
@@ -288,7 +294,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("Desconocida", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -309,7 +315,7 @@ describe("departureHandler", () => {
     };
 
     const ctx = makeCtx("X", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -330,7 +336,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Xàtiva"))) };
 
     const ctx = makeCtx("Xàtiva", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -351,7 +357,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Xàtiva"))) };
 
     const ctx = makeCtx("Xàtiva", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -369,7 +375,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
 
     const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
@@ -388,7 +394,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("Desconocida", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -407,7 +413,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
 
     const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     // State should be cleared — a second single-word free-text message shows help, not a search
@@ -426,7 +432,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
 
     const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     // State cleared — second single-word free-text shows help, not another search
@@ -442,7 +448,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Unknwon - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledWith("❌ Estación no encontrada: Unknwon");
@@ -455,7 +461,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledWith("❌ No hay conexión entre Xàtiva y Colón");
@@ -468,7 +474,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
@@ -481,7 +487,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
@@ -501,7 +507,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida X - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const callArgs = ctx.reply.mock.calls[0] as unknown[];
@@ -533,7 +539,7 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const callArgs = ctx.reply.mock.calls[0] as unknown[];
@@ -558,12 +564,62 @@ describe("departureHandler", () => {
     const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(mockUseCase as never, mockFindStation as never);
+    const handler = departureHandler(mockUseCase as never, mockFindStation as never, noRetry);
     await handler(ctx as never);
 
     const callArgs = ctx.reply.mock.calls[0] as unknown[];
     const response = callArgs[0] as string;
     expect(response).toContain("No hay más salidas hoy");
     expect(response).not.toContain("Primera salida mañana");
+  });
+  describe("refresh button and live retry", () => {
+    function makeSpyScheduler(canStart: boolean) {
+      return {
+        cancel: mock(() => undefined),
+        canStart: mock(() => Promise.resolve(canStart)),
+        start: mock(() => undefined),
+      };
+    }
+
+    async function search(scheduler: ReturnType<typeof makeSpyScheduler>, source?: string) {
+      const departure = { ...makeDeparture(14, 23, "3", 4), source };
+      const mockUseCase = {
+        execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón", [departure]))),
+      };
+      const ctx = makeCtx("/salida Xàtiva - Colón");
+      ctx.reply = mock(() => Promise.resolve({ message_id: 55 })) as never;
+      const handler = departureHandler(mockUseCase as never, {} as never, scheduler as never);
+      await handler(ctx as never);
+      return ctx.reply.mock.calls[0] as unknown as [
+        string,
+        { reply_markup: { inline_keyboard: { text: string; callback_data: string }[][] } },
+      ];
+    }
+
+    it("should attach the refresh button with both station ids to the result", async () => {
+      const [, extra] = await search(makeSpyScheduler(false), "live");
+
+      expect(extra.reply_markup.inline_keyboard[0]![0]).toEqual({
+        text: "🔄 Actualizar",
+        callback_data: "rf|xàtiva|colón",
+      });
+    });
+
+    it("should cancel the chat's previous retry on every new search", async () => {
+      const scheduler = makeSpyScheduler(false);
+
+      await search(scheduler, "live");
+
+      expect(scheduler.cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("should show the waiting line and start a retry for a scheduled-only result", async () => {
+      const scheduler = makeSpyScheduler(true);
+
+      const [text] = await search(scheduler, "scheduled");
+
+      expect(text).toContain("⏳ Buscando datos en directo…");
+      expect(scheduler.start).toHaveBeenCalledTimes(1);
+    });
   });
 });

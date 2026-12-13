@@ -14,11 +14,18 @@ import {
   setConversationState,
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
-import { formatDepartures, formatNoMoreToday } from "./formatters";
+import { formatNoMoreToday } from "./formatters";
+import { deliverDepartures, replySender, type DeliveryDeps } from "./departureMessage";
+import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { logger } from "@/config/logger";
 import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
 
-export function departureHandler(useCase: SearchNextDepartures, findStation: FindStation) {
+export function departureHandler(
+  useCase: SearchNextDepartures,
+  findStation: FindStation,
+  scheduler: LiveRetryScheduler,
+) {
+  const deps = { useCase, scheduler };
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
     const t = getT(ctx.lang);
@@ -86,7 +93,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
 
         // unique
         clearConversationState(chatId);
-        await executeSearch(ctx, useCase, t, state.originName, result.stationName, "wizard");
+        await executeSearch(ctx, deps, t, state.originName, result.stationName, "wizard");
         return;
       }
 
@@ -98,7 +105,7 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
         return;
       }
 
-      await executeSearch(ctx, useCase, t, parsed.originName, parsed.destinationName, "text");
+      await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "text");
       return;
     }
 
@@ -110,13 +117,13 @@ export function departureHandler(useCase: SearchNextDepartures, findStation: Fin
       return;
     }
 
-    await executeSearch(ctx, useCase, t, parsed.originName, parsed.destinationName, "command");
+    await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "command");
   };
 }
 
 async function executeSearch(
   ctx: ExtendedContext,
-  useCase: SearchNextDepartures,
+  deps: DeliveryDeps,
   t: ReturnType<typeof getT>,
   originName: string,
   destinationName: string,
@@ -125,9 +132,10 @@ async function executeSearch(
   const { userId } = ctx;
   logger.info({ userId, origin: originName, dest: destinationName }, "Departure search");
   const start = Date.now();
+  deps.scheduler.cancel(ctx.chat?.id ?? 0);
 
   try {
-    const result = await useCase.execute(originName, destinationName, new Date(), {
+    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
       ...usageContext(ctx),
       mode,
     });
@@ -164,17 +172,7 @@ async function executeSearch(
       { userId, durationMs: Date.now() - start, results: result.data.departures.length },
       "Departure search — success",
     );
-    await ctx.reply(
-      formatDepartures(
-        t,
-        result.data.origin.name.value,
-        result.data.destination.name.value,
-        result.data.departures,
-        result.data.firstTomorrow,
-        result.data.routeLineName,
-      ),
-      { parse_mode: "HTML" },
-    );
+    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx));
   } catch (err) {
     if (err instanceof StationNotFoundError) {
       const match = /^Station not found: "(.+)"$/.exec(err.message);

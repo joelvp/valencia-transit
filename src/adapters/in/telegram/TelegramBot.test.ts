@@ -1,5 +1,6 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
 import type { UserFromGetMe } from "grammy/types";
+import { LiveRetryScheduler } from "./LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
 
@@ -39,6 +40,13 @@ function makeBot(disableRateLimit = true) {
     mockIdentifyUser as never,
     mockChangeUserLanguage as never,
     "privacy@example.com",
+    {
+      scheduler: new LiveRetryScheduler(
+        { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
+        async () => false,
+      ),
+      stationNameOf: async () => null,
+    },
     { botInfo: FAKE_BOT_INFO, disableRateLimit },
   );
 

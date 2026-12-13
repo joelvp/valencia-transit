@@ -10,6 +10,8 @@ import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { StationId } from "@/core/domain/station/StationId";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 
 const container = createContainer();
@@ -55,6 +57,15 @@ const getLineStations = new GetLineStations(
 const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
 const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
 
+const liveRetryScheduler = new LiveRetryScheduler(
+  container.publicConfig.liveRetry,
+  async (stationId) =>
+    liveDepartureProvider !== undefined &&
+    (await container.liveStationLinkRepository.findLiveId(new StationId(stationId))) !== null,
+);
+const stationNameOf = async (stationId: string) =>
+  (await container.stationRepository.findById(new StationId(stationId)))?.name.value ?? null;
+
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;
 const bot = new TelegramBot(
   botToken,
@@ -66,6 +77,7 @@ const bot = new TelegramBot(
   identifyUser,
   changeUserLanguage,
   container.publicConfig.contactEmail,
+  { scheduler: liveRetryScheduler, stationNameOf },
 );
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;

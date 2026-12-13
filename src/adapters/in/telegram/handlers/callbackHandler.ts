@@ -12,7 +12,13 @@ import {
   setConversationState,
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
-import { formatDepartures, formatNoMoreToday } from "./formatters";
+import { formatNoMoreToday } from "./formatters";
+import { deliverDepartures, editSender } from "./departureMessage";
+import {
+  createRefreshDebounce,
+  handleRefreshCallback,
+  type RefreshSupport,
+} from "./refreshHandler";
 import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
 import { lineNumberToEmoji, lineNumberToHeaderEmoji } from "@/adapters/in/telegram/lineEmoji";
 import { logger } from "@/config/logger";
@@ -27,7 +33,10 @@ export function callbackHandler(
   eventBus: EventBus,
   setCommandsForChat: (chatId: number, lang: Lang) => Promise<void>,
   changeUserLanguage: ChangeUserLanguage,
+  refresh: RefreshSupport,
 ) {
+  const deps = { useCase, scheduler: refresh.scheduler };
+  const isDebounced = createRefreshDebounce();
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
     const t = getT(ctx.lang);
@@ -37,6 +46,11 @@ export function callbackHandler(
     const userId = ctx.userId;
     const start = Date.now();
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
+
+    if (data.startsWith("rf|")) {
+      await handleRefreshCallback(ctx, data, useCase, refresh, isDebounced);
+      return;
+    }
 
     // Handle language callback
     if (data.startsWith("lang|")) {
@@ -135,6 +149,7 @@ export function callbackHandler(
           return;
         }
         clearConversationState(chatId);
+        refresh.scheduler.cancel(chatId);
         try {
           const result = await useCase.execute(originName, destinationName, new Date(), {
             ...usageContext(ctx),
@@ -170,17 +185,7 @@ export function callbackHandler(
           }
 
           await ctx.answerCallbackQuery();
-          await ctx.editMessageText(
-            formatDepartures(
-              t,
-              result.data.origin.name.value,
-              result.data.destination.name.value,
-              result.data.departures,
-              result.data.firstTomorrow,
-              result.data.routeLineName,
-            ),
-            { parse_mode: "HTML" },
-          );
+          await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
           logger.info(
             { userId, durationMs: Date.now() - start, results: result.data.departures.length },
             "Wizard callback departure search — success",
@@ -203,6 +208,7 @@ export function callbackHandler(
     }
 
     const { originName, destinationName } = parsed;
+    refresh.scheduler.cancel(chatId);
 
     try {
       const result = await useCase.execute(
@@ -242,17 +248,7 @@ export function callbackHandler(
       }
 
       await ctx.answerCallbackQuery();
-      await ctx.editMessageText(
-        formatDepartures(
-          t,
-          result.data.origin.name.value,
-          result.data.destination.name.value,
-          result.data.departures,
-          result.data.firstTomorrow,
-          result.data.routeLineName,
-        ),
-        { parse_mode: "HTML" },
-      );
+      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
       logger.info(
         { userId, durationMs: Date.now() - start, results: result.data.departures.length },
         "Callback departure search — success",
