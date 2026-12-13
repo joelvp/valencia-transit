@@ -28,7 +28,7 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Deploys must stop the old container before starting the new one — two containers polling the same token make Telegram reject one of them. Check Coolify's behaviour and configure it; a few seconds of downtime per deploy is acceptable. Done 2026-12-06 on `bot-dev`: **Consistent container name** on (Coolify skips its rolling update then); verified old container destroyed before the new one starts, no 409. Graceful SIGTERM shutdown since `e8d5dde`: the old container exits 0 in ~1 s (was 30 s + SIGKILL)
 - [x] Optional `FGV_PROXY_URL` secret: only FGV calls go through it (see provider-fgv NOTES)
 - [x] WARP on the host (official `cloudflare-warp` package, proxy mode on `127.0.0.1:40000`); systemd unit `warp-proxy-bridge` (socat) exposes it only on the `coolify` network gateway. Apps use `FGV_PROXY_URL=http://10.0.1.1:40000` — verified from a container: FGV 200 via proxy, direct times out, port closed from the internet
-- [ ] Confirm live departures work from the deployed bot through the proxy — `dev` script check 2026-12-01: 3/5 live, 2/5 fell back to scheduled (1.5 s budget vs ~0.6–1 s per FGV request through WARP); watch it from the bot before tuning `timeoutMs`
+- [x] Confirm live departures work from the deployed bot through the proxy — `dev` verified from the bot 2026-12-13 (script check 2026-12-01: 3/5 live, 2/5 fell back to scheduled)
 - [x] `dev` data: GTFS `20261201_090122` imported by hand (`docker cp` + `import:gtfs` in the container; 144 stations, 16,902 trips) and `sync:fgv` mapped 144/144
 - [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `NAP_USERNAME`, `NAP_PASSWORD`, `ADMIN_CHAT_ID`, `APP_ENV` (+ `FGV_PROXY_URL` if needed)
 - [x] Dockerfile runs migrations once (in `main.ts`); the duplicate `db:migrate` in `CMD` was removed
@@ -43,18 +43,18 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] Coolify token `github-cd` with `read` + `deploy` only
 - [x] GitHub repo secrets: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_DEV_RESOURCE_UUID` (`COOLIFY_PROD_RESOURCE_UUID` once prod exists)
 - [x] Verify: a push to `dev` deploys after CI and the CD run ends green with `running:healthy` — 2026-12-07, `0432f1f`: CI → CD over Tailscale → healthy in ~1 min, ephemeral node gone afterwards
-- [x] Build once (2026-12-07): CI builds and pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`, CD promotes it to `dev` and Coolify deploys the image (new `bot-dev` app of type Docker image; old Dockerfile app `bot-dev-old` stopped, to delete)
+- [x] Build once (2026-12-07): CI builds and pushes `ghcr.io/joelvp/valencia-transit:sha-<commit>`, CD promotes it to `dev` and Coolify deploys the image (new `bot-dev` app of type Docker image; old Dockerfile app `bot-dev-old` deleted 2026-12-13)
 - [x] `prod`: promote the image of the `dev` commit merged into `main` instead of building the merge commit again — 2026-12-12: CI skips the image for `main`; CD promotes `sha-<second parent>` if the merge's tree equals it and it is on `dev`, else fails. `main`'s unrelated initial commit (`LICENSE`) merged into `dev` so `dev` → `main` PRs work
 - [x] ~~`prod`: run the CD job in a GitHub `environment: prod` with a required reviewer~~ — decided 2026-12-12: no reviewer, merging the `dev` → `main` PR is the approval. CD split into *Choose the image* (gate) and *Deploy via Coolify* (environment `dev` / `prod`, unprotected, for the deployment history)
 
 ## 10D — Cut over and clean up
 
-- [ ] Confirm the bot responds live from the new VPS (real Telegram message round-trip)
+- [x] Confirm the bot responds live from the new VPS (real Telegram message round-trip) — `dev`, 2026-12-13
 - [ ] First prod release: PR `dev` → `main`, CD promotes `sha-<dev commit>` to `prod` and `bot-prod` ends `running:healthy`
 - [ ] Import real GTFS data on each instance (`bun run import:gtfs` with the zip copied into the container, or from your machine through an SSH tunnel to that Postgres)
 - [ ] Run `bun run sync:fgv` on the new instance after the import — without the station links the bot never shows live times
-- [ ] Decommission the Northflank services (`prod-metrovalencia-bot`, `dev-metrovalencia-bot`)
-- [ ] Remove `NORTHFLANK_API_KEY` secret from the GitHub repo settings
+- [x] Decommission the Northflank services (`prod-metrovalencia-bot`, `dev-metrovalencia-bot`)
+- [x] Remove `NORTHFLANK_API_KEY` secret from the GitHub repo settings — gone (checked 2026-12-13)
 - [x] Update `CLAUDE.md` / `.env.example` comments that still reference Northflank — none left (checked 2026-12-06)
 
 **Exit criteria**: Bot is live and responding from the Hetzner VPS via Coolify. Pushing to `dev`/`main` redeploys automatically. Northflank is fully decommissioned.
