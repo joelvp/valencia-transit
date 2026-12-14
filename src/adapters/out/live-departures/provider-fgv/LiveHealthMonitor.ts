@@ -12,12 +12,19 @@ interface Lookup {
 interface RouteState {
   lookups: Lookup[];
   downSince: number | null;
+  lastOutcome: "success" | "failure" | null;
   lastSuccessAt: number | null;
   lastFailure: { at: number; reason: FgvFailureReason } | null;
 }
 
+export type RouteHealthState = "no_data" | "ok" | "failing" | "down";
+
 export interface RouteSnapshot {
-  up: boolean;
+  /** failing = last lookup failed but the route isn't declared down yet. */
+  state: RouteHealthState;
+  failuresInWindow: number;
+  /** Failures needed in the window (with no success) to declare the route down. */
+  threshold: number;
   lastSuccessAt: Date | null;
   lastFailureAt: Date | null;
   lastFailureReason: FgvFailureReason | null;
@@ -47,6 +54,7 @@ export class LiveHealthMonitor {
     state.lookups.push({ at, failure: outcome.ok ? null : outcome.reason });
     this.dropExpired(state, at);
 
+    state.lastOutcome = outcome.ok ? "success" : "failure";
     if (outcome.ok) {
       state.lastSuccessAt = at;
       this.markUp(route, state, at);
@@ -59,7 +67,9 @@ export class LiveHealthMonitor {
   snapshot(route: LiveRoute): RouteSnapshot {
     const state = this.states.get(route);
     return {
-      up: state?.downSince == null,
+      state: this.healthOf(state),
+      failuresInWindow: this.failuresInWindow(state),
+      threshold: this.thresholds.minLookups,
       lastSuccessAt: state?.lastSuccessAt != null ? new Date(state.lastSuccessAt) : null,
       lastFailureAt: state?.lastFailure ? new Date(state.lastFailure.at) : null,
       lastFailureReason: state?.lastFailure?.reason ?? null,
@@ -68,6 +78,18 @@ export class LiveHealthMonitor {
 
   isDown(route: LiveRoute): boolean {
     return this.states.get(route)?.downSince != null;
+  }
+
+  private healthOf(state: RouteState | undefined): RouteHealthState {
+    if (!state?.lastOutcome) return "no_data";
+    if (state.downSince !== null) return "down";
+    return state.lastOutcome === "success" ? "ok" : "failing";
+  }
+
+  private failuresInWindow(state: RouteState | undefined): number {
+    if (!state) return 0;
+    const cutoff = this.now() - this.thresholds.windowMinutes * MINUTE_MS;
+    return state.lookups.filter((l) => l.failure !== null && l.at > cutoff).length;
   }
 
   private markUp(route: LiveRoute, state: RouteState, at: number): void {
@@ -103,7 +125,13 @@ export class LiveHealthMonitor {
   private stateOf(route: LiveRoute): RouteState {
     let state = this.states.get(route);
     if (!state) {
-      state = { lookups: [], downSince: null, lastSuccessAt: null, lastFailure: null };
+      state = {
+        lookups: [],
+        downSince: null,
+        lastOutcome: null,
+        lastSuccessAt: null,
+        lastFailure: null,
+      };
       this.states.set(route, state);
     }
     return state;

@@ -149,10 +149,12 @@ describe("LiveHealthMonitor", () => {
   });
 
   describe("snapshot", () => {
-    it("should be up with no data for an unseen route", () => {
+    it("should have no data for an unseen route", () => {
       const { monitor } = setup();
       expect(monitor.snapshot("direct")).toEqual({
-        up: true,
+        state: "no_data",
+        failuresInWindow: 0,
+        threshold: 5,
         lastSuccessAt: null,
         lastFailureAt: null,
         lastFailureReason: null,
@@ -167,11 +169,49 @@ describe("LiveHealthMonitor", () => {
       for (let i = 0; i < 5; i++) monitor.record("proxy", FAIL);
 
       expect(monitor.snapshot("proxy")).toEqual({
-        up: false,
+        state: "down",
+        failuresInWindow: 5,
+        threshold: 5,
         lastSuccessAt: new Date(start),
         lastFailureAt: new Date(start + 11 * 60_000),
         lastFailureReason: "proxy_refused",
       });
+    });
+
+    it("should be ok after a success", () => {
+      const { monitor } = setup();
+      monitor.record("proxy", OK);
+      expect(monitor.snapshot("proxy").state).toBe("ok");
+    });
+
+    it("should be failing with the window count until the threshold is reached", () => {
+      const { monitor } = setup();
+      monitor.record("proxy", OK);
+      for (let i = 0; i < 3; i++) monitor.record("proxy", FAIL);
+      expect(monitor.snapshot("proxy")).toMatchObject({
+        state: "failing",
+        failuresInWindow: 3,
+        threshold: 5,
+      });
+    });
+
+    it("should be failing on a first-ever failure", () => {
+      const { monitor } = setup();
+      monitor.record("proxy", FAIL);
+      expect(monitor.snapshot("proxy")).toMatchObject({ state: "failing", failuresInWindow: 1 });
+    });
+
+    it("should stay down on a failure after being declared down", () => {
+      const { monitor } = setup();
+      for (let i = 0; i < 6; i++) monitor.record("proxy", FAIL);
+      expect(monitor.snapshot("proxy")).toMatchObject({ state: "down", failuresInWindow: 6 });
+    });
+
+    it("should not count failures that left the window", () => {
+      const { monitor, advance } = setup();
+      for (let i = 0; i < 3; i++) monitor.record("proxy", FAIL);
+      advance(11);
+      expect(monitor.snapshot("proxy").failuresInWindow).toBe(0);
     });
 
     it("should keep last times after the window expires and come back up on success", () => {
@@ -181,7 +221,7 @@ describe("LiveHealthMonitor", () => {
       monitor.record("proxy", OK);
 
       const snap = monitor.snapshot("proxy");
-      expect(snap.up).toBe(true);
+      expect(snap.state).toBe("ok");
       expect(snap.lastFailureReason).toBe("proxy_refused");
     });
   });

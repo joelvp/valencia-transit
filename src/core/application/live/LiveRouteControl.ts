@@ -3,7 +3,11 @@ export type LiveRouteMode = LiveRouteName | "auto";
 
 export interface LiveRouteHealth {
   route: LiveRouteName;
-  up: boolean;
+  /** failing = last lookup failed but the route isn't declared down yet. */
+  state: "no_data" | "ok" | "failing" | "down";
+  failuresInWindow: number;
+  /** Failures in the window needed to declare the route down. */
+  threshold: number;
   lastSuccessAt: Date | null;
   lastFailureAt: Date | null;
   lastFailureReason: string | null;

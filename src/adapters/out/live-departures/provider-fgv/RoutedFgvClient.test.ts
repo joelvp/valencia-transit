@@ -36,7 +36,9 @@ function setup(
   const monitor = {
     record: (route: string, outcome: FgvOutcome) => void recorded.push([route, outcome]),
     snapshot: () => ({
-      up: true,
+      state: "ok" as const,
+      failuresInWindow: 0,
+      threshold: 5,
       lastSuccessAt: null,
       lastFailureAt: null,
       lastFailureReason: null,
@@ -216,7 +218,9 @@ describe("RoutedFgvClient", () => {
       {
         record: () => {},
         snapshot: () => ({
-          up: true,
+          state: "ok" as const,
+          failuresInWindow: 0,
+          threshold: 5,
           lastSuccessAt: null,
           lastFailureAt: null,
           lastFailureReason: null,
@@ -361,6 +365,19 @@ describe("RoutedFgvClient", () => {
       await client.fetchPrevisiones(78);
       expect(client.currentRoute).toBe("direct");
       expect((events.at(-1) as LiveRouteSwitched).reason).toBe("proxy_refused");
+    });
+  });
+
+  it("should pass the monitor snapshot through in the status", () => {
+    const { client } = setup(
+      fakeClient(async () => RESPONSE),
+      fakeClient(async () => RESPONSE),
+    );
+    expect(client.status().routes[0]).toMatchObject({
+      route: "direct",
+      state: "ok",
+      failuresInWindow: 0,
+      threshold: 5,
     });
   });
 
