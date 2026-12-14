@@ -1,6 +1,7 @@
 import type { Context } from "grammy";
 import type {
   LiveRouteControl,
+  LiveRouteHealth,
   LiveRouteMode,
   LiveRouteStatus,
 } from "@/core/application/live/LiveRouteControl";
@@ -44,6 +45,19 @@ export function fgvHandler(
   };
 }
 
+function routeLabel(r: LiveRouteHealth): string {
+  switch (r.state) {
+    case "no_data":
+      return "sin datos";
+    case "ok":
+      return "OK";
+    case "failing":
+      return `FALLANDO (${r.failuresInWindow}/${r.threshold})`;
+    case "down":
+      return "CAÍDA";
+  }
+}
+
 function formatStatus(status: LiveRouteStatus, timezone: string): string {
   const time = new Intl.DateTimeFormat("es-ES", {
     timeZone: timezone,
@@ -64,7 +78,7 @@ function formatStatus(status: LiveRouteStatus, timezone: string): string {
       const failure = r.lastFailureAt
         ? `${at(r.lastFailureAt)} (${r.lastFailureReason ?? "?"})`
         : "nunca";
-      return `${r.route}: ${r.up ? "OK" : "CAÍDA"} | último OK: ${at(r.lastSuccessAt)} | último fallo: ${failure}`;
+      return `${r.route}: ${routeLabel(r)} | último OK: ${at(r.lastSuccessAt)} | último fallo: ${failure}`;
     }),
   ];
   return lines.join("\n");
