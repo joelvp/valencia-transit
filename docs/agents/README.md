@@ -4,11 +4,11 @@ Guide for developers working with the AI agent system in Valencia Transit.
 
 ## Overview
 
-This project uses AI coding agents (Claude Code and OpenCode) with specialized **subagents** and **skills** to assist development following DDD + Hexagonal Architecture patterns.
+This project uses Claude Code with specialized **subagents** and **skills** to assist development following DDD + Hexagonal Architecture patterns.
 
 ```
 Developer prompt
-  → Main agent reads CLAUDE.md / AGENTS.md
+  → Main agent reads CLAUDE.md
   → Recognizes intent (domain? persistence? testing?)
   → Delegates to specialized subagent
   → Subagent uses skills as needed
@@ -97,22 +97,13 @@ You can skip intent recognition and invoke directly:
 ├── settings.local.json     # Local permissions (gitignored)
 └── agent.log               # Activity log (gitignored)
 
-.opencode/                  # OpenCode specific
-├── agents/                 # Adapted for OpenCode frontmatter
-├── skills/                 # Clean frontmatter (name + description only)
-├── plugins/                # Logging via plugin API
-│   └── agent-logger.ts
-├── rules/                  # Independent copy of conventions
-│   └── code-conventions.md
-└── agent.log               # Activity log (gitignored)
 
 CLAUDE.md                   # Main instructions for Claude Code
-AGENTS.md                   # Main instructions for OpenCode
 ```
 
 ## Logging
 
-Both platforms log agent and skill activity to their respective `agent.log`:
+Agent and skill activity is logged to `agent.log`:
 
 ```
 [2026-03-10T21:27:07Z] 🚀 Agent: domain-expert — Create BusStop aggregate
@@ -120,15 +111,13 @@ Both platforms log agent and skill activity to their respective `agent.log`:
 [2026-03-10T21:28:34Z] 🔧 Tool: bash
 ```
 
-These logs are gitignored and exist for local debugging only.
+This log is gitignored and exist for local debugging only.
 
 ## Adding a New Skill
 
 1. Create `.claude/skills/<name>/SKILL.md` with frontmatter (`name`, `description`, `user-invocable`)
 2. Write the instructions in markdown
 3. Test in Claude Code
-4. Replicate to `.opencode/skills/<name>/SKILL.md` (only `name` + `description` in frontmatter)
-5. Test in OpenCode
 
 ## Adding a New Agent
 
@@ -136,9 +125,6 @@ These logs are gitignored and exist for local debugging only.
 2. Write the agent prompt in markdown
 3. Add to `SubagentStart` matcher in `.claude/settings.json`
 4. Test in Claude Code
-5. Replicate to `.opencode/agents/<name>.md` (adapted frontmatter: `description`, `mode`, `tools` map)
-6. Test in OpenCode
 
-## Cross-Platform Details
-
-See [cross-platform.md](cross-platform.md) for the full comparison between Claude Code and OpenCode capabilities.
+Only `.claude/` is maintained. Supporting another coding agent is an open follow-up: see
+[architecture-refactor.md](../plan/architecture-refactor.md#follow-ups).
