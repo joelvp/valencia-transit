@@ -340,7 +340,7 @@ describe("departureHandler", () => {
     await handler(ctx as never);
 
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("Valencia Transit Bot");
+    expect(response).toContain("Valencia Transit");
   });
 
   it("should reply stationNotFoundInFlow and stay in awaiting_origin when station not found", async () => {

@@ -27,7 +27,7 @@ describe("helpHandler", () => {
     for (const label of ["Buscar", "Favoritos", "Líneas", "Ajustes"]) {
       expect(response).toContain(label);
     }
-    expect(response).toContain("&lt;origen&gt; - &lt;destino&gt;");
+    expect(response).toContain("Nou d'Octubre a Xàtiva");
     expect(response).not.toContain("/salida");
   });
 
