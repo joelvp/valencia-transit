@@ -54,24 +54,22 @@ const liveRouteProbe = liveDepartureProvider
   : undefined;
 liveRouteProbe?.start();
 const getNextDepartures = new GetNextDepartures(
-  container.stationRepository,
-  container.lineRepository,
-  container.scheduleRepository,
-  container.tripRepository,
-  container.routeRepository,
+  container.stationDirectory,
+  container.lineCatalog,
+  container.timetableQuery,
+  container.networkCatalog,
   container.eventBus,
-  container.serviceCalendar,
   liveDepartureProvider,
 );
-const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
+const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
 const listLines = new ListLines(
-  container.lineRepository,
-  container.stationRepository,
+  container.lineCatalog,
+  container.stationDirectory,
   container.eventBus,
 );
 const getLineStations = new GetLineStations(
-  container.lineRepository,
-  container.stationRepository,
+  container.lineCatalog,
+  container.stationDirectory,
   container.eventBus,
 );
 const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
@@ -80,7 +78,7 @@ const changeUserLanguage = new ChangeUserLanguage(container.userRepository, cont
 const favorites = {
   add: new AddFavoriteJourney(
     container.savedJourneysRepository,
-    container.stationRepository,
+    container.stationDirectory,
     container.eventBus,
   ),
   remove: new RemoveFavoriteJourney(container.savedJourneysRepository, container.eventBus),
@@ -88,14 +86,14 @@ const favorites = {
   isFavorite: new IsFavoriteJourney(container.savedJourneysRepository),
   rename: new RenameFavoriteJourney(container.savedJourneysRepository),
   moveUp: new MoveFavoriteJourneyUp(container.savedJourneysRepository),
-  list: new ListSavedJourneys(container.savedJourneysRepository, container.stationRepository),
+  list: new ListSavedJourneys(container.savedJourneysRepository, container.stationDirectory),
 };
 
 const liveRetryScheduler = new LiveRetryScheduler(
   container.publicConfig.liveRetry,
   async (stationId) =>
     liveDepartureProvider !== undefined &&
-    (await container.liveStationLinkRepository.findLiveId(new StationId(stationId))) !== null,
+    (await container.liveStationLinkRepository.findLiveId(StationId.parse(stationId))) !== null,
 );
 
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;

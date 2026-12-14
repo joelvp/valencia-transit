@@ -1,8 +1,11 @@
 import { describe, it, expect, mock } from "bun:test";
 import { LiveDepartureProviderFgv } from "./LiveDepartureProviderFgv";
 import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
-import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
+import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import { StationId } from "@/core/domain/station/StationId";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+
+const NETWORK = new NetworkId("metrovalencia");
 
 const PREVISION_BODY: FgvPrevisionResponse = {
   previsiones: [
@@ -27,24 +30,28 @@ function makeClient(body: FgvPrevisionResponse = PREVISION_BODY) {
 describe("LiveDepartureProviderFgv", () => {
   it("should return [] without any client call when the station has no fgv mapping", async () => {
     const { client, fetchPrevisiones } = makeClient();
-    const provider = new LiveDepartureProviderFgv(makeStore(null).store, client);
+    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(null).store, client);
 
-    const result = await provider.findLiveArrivals(new StationId("ST1"), new Date());
+    const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
 
     expect(result).toEqual([]);
     expect(fetchPrevisiones).not.toHaveBeenCalled();
   });
 
   it("should map previsiones[].trains[] into domain-shaped LiveArrival entries", async () => {
-    const provider = new LiveDepartureProviderFgv(makeStore(78).store, makeClient().client);
+    const provider = new LiveDepartureProviderFgv(
+      NETWORK,
+      makeStore(78).store,
+      makeClient().client,
+    );
 
-    const result = await provider.findLiveArrivals(new StationId("ST1"), new Date());
+    const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
 
     expect(result.length).toBe(2);
-    expect(result[0]!.lineId.value).toBe("1");
+    expect(result[0]!.lineId.value).toBe("metrovalencia:1");
     expect(result[0]!.headsign).toBe("Bétera");
     expect(result[0]!.minutesRemaining).toBe(2);
-    expect(result[1]!.lineId.value).toBe("9");
+    expect(result[1]!.lineId.value).toBe("metrovalencia:9");
     expect(result[1]!.headsign).toBe("Alboraia Peris Aragó");
     expect(result[1]!.minutesRemaining).toBe(1.5);
     expect(Object.keys(result[0]!)).toEqual(["lineId", "headsign", "minutesRemaining"]);
@@ -53,8 +60,8 @@ describe("LiveDepartureProviderFgv", () => {
   it("should resolve the fgv station id via the store and query the client with it", async () => {
     const { store, findLiveId } = makeStore(78);
     const { client, fetchPrevisiones } = makeClient();
-    const provider = new LiveDepartureProviderFgv(store, client);
-    const stationId = new StationId("ST1");
+    const provider = new LiveDepartureProviderFgv(NETWORK, store, client);
+    const stationId = StationId.of(NETWORK, "ST1");
 
     await provider.findLiveArrivals(stationId, new Date());
 
@@ -66,26 +73,36 @@ describe("LiveDepartureProviderFgv", () => {
     const body: FgvPrevisionResponse = {
       previsiones: [{ line: 3, line_id: 7, trains: [{ destino: null, seconds: 60 }] }],
     };
-    const provider = new LiveDepartureProviderFgv(makeStore(78).store, makeClient(body).client);
+    const provider = new LiveDepartureProviderFgv(
+      NETWORK,
+      makeStore(78).store,
+      makeClient(body).client,
+    );
 
-    const result = await provider.findLiveArrivals(new StationId("ST1"), new Date());
+    const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
 
     expect(result).toHaveLength(1);
-    expect(result[0]!.lineId.value).toBe("7");
+    expect(result[0]!.lineId.value).toBe("metrovalencia:7");
     expect(result[0]!.headsign).toBeNull();
   });
 
   it("should return [] when FGV reports no previsiones", async () => {
     const body = { previsiones: [] } satisfies FgvPrevisionResponse;
-    const provider = new LiveDepartureProviderFgv(makeStore(78).store, makeClient(body).client);
+    const provider = new LiveDepartureProviderFgv(
+      NETWORK,
+      makeStore(78).store,
+      makeClient(body).client,
+    );
 
-    expect(await provider.findLiveArrivals(new StationId("ST1"), new Date())).toEqual([]);
+    expect(await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date())).toEqual([]);
   });
 
   it("should propagate client failures", async () => {
     const client = { fetchPrevisiones: () => Promise.reject(new Error("boom")) };
-    const provider = new LiveDepartureProviderFgv(makeStore(78).store, client);
+    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, client);
 
-    await expect(provider.findLiveArrivals(new StationId("ST1"), new Date())).rejects.toThrow();
+    await expect(
+      provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date()),
+    ).rejects.toThrow();
   });
 });

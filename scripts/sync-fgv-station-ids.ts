@@ -12,7 +12,7 @@ async function main() {
   log.info("Starting FGV station-id sync");
   const container = createContainer();
   const syncMapping = new SyncLiveStationMapping(
-    container.stationRepository,
+    container.stationDirectory,
     container.liveStationCatalog,
     container.liveStationLinkRepository,
     container.transactionManager,

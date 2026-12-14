@@ -1,4 +1,4 @@
-import type { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import type { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 import type { LineRef } from "./LineRef";
 
 /** Provenance of a Departure: fetched from a real-time provider, or derived from GTFS-static schedule. */

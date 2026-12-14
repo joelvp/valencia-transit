@@ -11,6 +11,14 @@ bun ./.claude/hooks/echo_skill_start.ts new-aggregate
 
 # New Aggregate
 
+**First check it really is an aggregate.** An aggregate is state that users change through
+commands, with invariants to protect (`User`, `SavedJourneys`: max favourites, no duplicates).
+Data imported from an operator or fetched live (stations, lines, timetables, live arrivals) is
+**read side**: model it as entities/read models behind a query port (`StationDirectory`,
+`TimetableQuery`) and write it only through the import (`TimetableStore`) — see `new-repository`.
+A calculation over several concepts is a **domain service** (pure, no ports, e.g.
+`departure/DepartureBoard`), not an aggregate.
+
 Create a new domain aggregate scaffold. The aggregate name is provided via `$ARGUMENTS` (e.g., `/new-aggregate Bus`).
 
 ## Aggregate Folder Pattern
@@ -20,13 +28,19 @@ Every aggregate in `src/core/domain/<aggregate>/` must contain:
 | File                       | Required?            | Rule                                          |
 | -------------------------- | -------------------- | --------------------------------------------- |
 | `<Aggregate>.ts`           | Always               | Aggregate root entity                         |
-| `<Aggregate>Id.ts`         | Always               | ID value object (`extends StringValueObject`) |
+| `<Aggregate>Id.ts`         | Always               | ID value object (`extends StringValueObject`; network-qualified `NetworkScopedId` if it comes from a transit network) |
 | `<Name>VO.ts`              | As needed            | One file per value object                     |
-| `<Aggregate>Repository.ts` | Always               | Port interface for persistence                |
+| `<Aggregate>Repository.ts` | Write side only      | Port: `find…` + `save(aggregate)`             |
 | `<Aggregate>.test.ts`      | Always               | Entity behavior tests                         |
 | `<VO>.test.ts`             | Only if VO has logic | VOs with methods beyond "non-empty" need own test; simple `StringValueObject` subclasses are covered by `StringValueObject.test.ts` |
 
-Cross-aggregate VOs (e.g., `TimeOfDay`, `Departure`, `StringValueObject`) live in `src/core/domain/shared/`.
+Shared concepts live in their own module, not in a catch-all: `time/` (`TimeOfDay`, `ServiceDate`,
+`ServiceCalendar`), `network/` (`NetworkId`, `Network`, `TransportType`), `live/`, `departure/`,
+`timetable/`. `shared/` keeps only generic building blocks (`DomainEvent`, `StringValueObject`).
+
+**Value objects, pragmatically**: a VO earns its file when it validates, computes or prevents a
+mix-up (ids, `TimeOfDay`, `FavoriteName`). Don't create a one-line VO per string field by reflex;
+a typed field on the entity is fine.
 
 ## Files to Create
 
@@ -142,7 +156,7 @@ The domain scaffold is now complete. Continue with the `adapters` agent:
 
 1. **Schema + migration** → `new-migration` — add the table to `schema.ts` and generate the migration
 2. **Mapper** → `new-mapper` — create `<Aggregate>Mapper.ts`
-3. **Repository** → `new-repository` — create `<Aggregate>RepositoryDrizzle.ts` and wire it in `container.ts`
+3. **Repository** → `new-repository` — create `<Aggregate>RepositoryDrizzle.ts` and expose it from `container.ts`
 
 Then, to expose the aggregate via the bot:
 

@@ -1,7 +1,6 @@
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserId } from "@/core/domain/user/UserId";
-import { StationId } from "@/core/domain/station/StationId";
 import { Journey } from "@/core/domain/journey/Journey";
 
 export type RemoveFavoriteJourneyResult = { status: "removed" | "not_saved" };
@@ -18,13 +17,12 @@ export class RemoveFavoriteJourney {
     destinationId: string,
     traceId?: string,
   ): Promise<RemoveFavoriteJourneyResult> {
-    // Same station can never be saved, so it is simply not a favorite.
-    if (originId === destinationId) return { status: "not_saved" };
+    // A malformed or same-station journey can never be saved, so it is simply not a favorite.
+    const journey = Journey.tryParse(originId, destinationId);
+    if (!journey) return { status: "not_saved" };
 
     const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const status = saved.removeFavorite(
-      new Journey(new StationId(originId), new StationId(destinationId)),
-    );
+    const status = saved.removeFavorite(journey);
     if (status !== "removed") return { status };
 
     await this.savedJourneysRepository.save(saved);

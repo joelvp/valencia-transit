@@ -3,6 +3,30 @@
 > Follows the architecture review of 2026-12-14. Approved by the owner the same day: **all phases
 > before the first prod deploy.**
 
+## Status
+
+Stacked local branches, one per phase, not pushed yet:
+
+| Phase | Branch                              | State                         |
+| ----- | ----------------------------------- | ----------------------------- |
+| 0     | `feature/arch-0-characterisation`   | done (commit `b3fed3a`)       |
+| 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
+| 2     | `feature/arch-2-networks`           | done (see commit below)       |
+| 3–5   | —                                   | not started                   |
+
+Phase 2 notes for whoever continues:
+- Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
+  table before running it on a DB with real data.
+- Verified on the real Metrovalencia GTFS (Dec 2026): peak, early morning, Saturday night 24:xx
+  service and Christmas day give sensible departures.
+- Pending for phase 3: `SyncLiveStationMapping` still matches against all networks' stations.
+- Component/e2e tests seed raw rows; only the store/query tests use `tests/helpers/TimetableFixture`.
+  A two-networks-same-codes collision test is still to write (start of phase 3).
+
+To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
+test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
+"Agents and skills", commit. Open the PRs into `dev` in order once the owner says so.
+
 ## Why
 
 The hexagonal skeleton is sound, but:
@@ -35,7 +59,7 @@ Non-goals: multimodal routing across networks, a web UI, implementing a second n
 | `NetworkId`         | A transit network with its own id space and data sources (`metrovalencia`, later `emt-valencia`). |
 | `StationId`/`LineId`| Qualified by network: `{ network, code }`, serialised `metrovalencia:123`.                   |
 | Read side           | Query ports returning read models (`TimetableQuery`, `StationDirectory`, `LineCatalog`).    |
-| Write side          | Real aggregates only where users change state: `User`, `SavedJourneys`. Import writes through one `TimetableStore` port. |
+| Write side          | Real aggregates only where users change state: `User`, `SavedJourneys`. Import writes through one `TimetableStore` port (`replace(timetable, lines)`). |
 | `DepartureBoard`    | Domain service: scheduled runs + live arrivals + now → ordered departures. Works with scheduled-only, live-only or both. |
 | Live sources        | `LiveArrivalsProvider` port; a registry adapter routes by `stationId.network`.              |
 
@@ -108,7 +132,7 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
   weekly patterns. Rule: active if (weekday flag and inside the date range and not removed by an
   exception) or added by an exception. `Schedule.isActiveOn(date)` owns it in the domain; the SQL
   mirrors it and both are tested against the same cases. Queries also filter by network.
-- Write port: `TimetableStore.replace(network, NetworkTimetable)` replaces the per-entity
+- Write port: `TimetableStore.replace(timetable, lines)` replaces the per-entity
   `save/saveAll/deleteByFeedId`. `RouteRepository`, `ScheduleRepository` and `TripRepository` go.
 - `scripts/import-gtfs.ts` takes the network explicitly; `GtfsData` and GTFS mappings move to
   `adapters/out/transit-data/gtfs/`.
@@ -120,6 +144,8 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
 - `LiveArrivalsProvider` keyed by network through a registry adapter; FGV registers for
   `metrovalencia`. Unregistered networks return no live data.
 - Live station links are per network (the table already has the column).
+- `SyncLiveStationMapping` / `MatchLiveStations` match only against the provider's own network's
+  stations (today they take `findAll()`, which spans every network after phase 2).
 - `DepartureBoard` covers live-only networks (no timetable) with a test.
 - `LiveRouteControl` is FGV-specific: it moves to the FGV adapter, the `/fgv` admin command
   takes it from there.

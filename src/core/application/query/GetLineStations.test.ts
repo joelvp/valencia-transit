@@ -1,8 +1,9 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { GetLineStations } from "./GetLineStations";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
+import type { LineCatalog } from "@/core/domain/line/LineCatalog";
 import { Station } from "@/core/domain/station/Station";
 import { StationId } from "@/core/domain/station/StationId";
 import { StationName } from "@/core/domain/station/StationName";
@@ -11,35 +12,33 @@ import { Line } from "@/core/domain/line/Line";
 import { LineId } from "@/core/domain/line/LineId";
 import { LineName } from "@/core/domain/line/LineName";
 import { LineStop } from "@/core/domain/line/LineStop";
-import { TransportType } from "@/core/domain/shared/TransportType";
+import { TransportType } from "@/core/domain/network/TransportType";
 
 const TG = { channel: "telegram" } as const;
 
 function makeStation(id: string, name: string): Station {
-  return new Station(new StationId(id), new StationName(name), new StationLocation(39.47, -0.37), [
-    TransportType.METRO,
-  ]);
+  return new Station(
+    StationId.of(TEST_NETWORK, id),
+    new StationName(name),
+    new StationLocation(39.47, -0.37),
+    [TransportType.METRO],
+  );
 }
 
-function makeStationRepo(stations: Station[]): StationRepository {
+function makeStationRepo(stations: Station[]): StationDirectory {
   return {
     findAll: mock(() => Promise.resolve(stations)),
     findById: mock(() => Promise.resolve(null)),
-    findByName: mock(() => Promise.resolve(null)),
+    findByName: mock(() => Promise.resolve([])),
     searchByName: mock(() => Promise.resolve([])),
-    save: mock(() => Promise.resolve()),
-    saveAll: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-    updateTransportTypes: mock(() => Promise.resolve()),
   };
 }
 
-function makeLineRepo(lines: Line[]): LineRepository {
+function makeLineRepo(lines: Line[]): LineCatalog {
   return {
     findAll: mock(() => Promise.resolve(lines)),
-    findByStationIds: mock(() => Promise.resolve([])),
-    saveMany: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
+    findById: mock((id: LineId) => Promise.resolve(lines.find((l) => l.id.equals(id)) ?? null)),
+    servingBoth: mock(() => Promise.resolve([])),
   };
 }
 
@@ -53,11 +52,11 @@ describe("GetLineStations", () => {
 
     // Stops intentionally out of order to verify sorting
     const stops = [
-      new LineStop(new StationId("S3"), 3),
-      new LineStop(new StationId("S1"), 1),
-      new LineStop(new StationId("S2"), 2),
+      new LineStop(StationId.of(TEST_NETWORK, "S3"), 3),
+      new LineStop(StationId.of(TEST_NETWORK, "S1"), 1),
+      new LineStop(StationId.of(TEST_NETWORK, "S2"), 2),
     ];
-    const line = new Line(new LineId("1"), new LineName("Line 1"), stops);
+    const line = new Line(LineId.of(TEST_NETWORK, "1"), new LineName("Line 1"), stops);
 
     const useCase = new GetLineStations(
       makeLineRepo([line]),
@@ -65,10 +64,10 @@ describe("GetLineStations", () => {
       mockEventBus,
     );
 
-    const result = await useCase.execute("1", TG);
+    const result = await useCase.execute("test:1", TG);
 
     expect(result).not.toBeNull();
-    expect(result!.line.id.value).toBe("1");
+    expect(result!.line.id.code).toBe("1");
     expect(result!.stations).toHaveLength(3);
     expect(result!.stations[0]!.name).toBe("Llíria");
     expect(result!.stations[0]!.sequence).toBe(1);
@@ -80,7 +79,7 @@ describe("GetLineStations", () => {
 
   it("should return null when line is not found", async () => {
     const useCase = new GetLineStations(makeLineRepo([]), makeStationRepo([]), mockEventBus);
-    const result = await useCase.execute("99", TG);
+    const result = await useCase.execute("test:99", TG);
     expect(result).toBeNull();
   });
 });

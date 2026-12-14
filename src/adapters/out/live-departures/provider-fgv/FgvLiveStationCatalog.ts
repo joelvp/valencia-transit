@@ -1,5 +1,5 @@
-import type { LiveStationCatalog } from "@/core/domain/shared/LiveStationCatalog";
-import { LiveStation } from "@/core/domain/shared/LiveStation";
+import type { LiveStationCatalog } from "@/core/domain/live/LiveStationCatalog";
+import { LiveStation } from "@/core/domain/live/LiveStation";
 import { StationLocation } from "@/core/domain/station/StationLocation";
 import type { FgvApiClient } from "./FgvApiClient";
 

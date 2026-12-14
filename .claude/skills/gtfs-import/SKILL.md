@@ -1,6 +1,6 @@
 ---
 name: gtfs-import
-description: "GTFS data import pipeline: download, parse CSV to domain entities, and bulk persist. Use when implementing or modifying the transit data ETL from Valencia's NAP."
+description: "GTFS data import pipeline: parse a network's GTFS ZIP into a NetworkTimetable and replace it atomically. Use when implementing or modifying the GTFS ETL (Valencia's NAP or any other GTFS network)."
 user-invocable: false
 ---
 
@@ -11,16 +11,15 @@ bun ./.claude/hooks/echo_skill_start.ts gtfs-import
 
 # GTFS Import
 
-ETL pipeline for importing transit data from Valencia's NAP (National Access Point).
+ETL pipeline for importing a network's GTFS static data. GTFS is one source format among others: everything GTFS-specific lives in `src/adapters/out/transit-data/gtfs/`; `core/` only sees `NetworkTimetable`. For a network without GTFS see `new-network`.
 
 ## Architecture
 
 ```
-NapClient (HTTP)
-  → downloads GTFS ZIP
-  → GtfsParser (CSV → domain entities)
-    → ImportTransitData (use case, orchestrates)
-      → Repositories (bulk insert to DB)
+GTFS ZIP (NAP download or file)
+  → GtfsParser.parse(zip, network)   (adapter: CSV → NetworkTimetable, qualified ids)
+    → ImportTransitData               (use case: dedup trips, BuildLines, transport types)
+      → TimetableStore.replace(...)   (one transaction: delete the network, insert all)
 ```
 
 ## Domain Model
@@ -37,45 +36,39 @@ Two distinct concepts derived from GTFS:
 4. For each station: keep if it appears in ≥ 15% of those trips (filters shared-track minority stops like Machado/Benimaclet on L5)
 5. Order using the longest canonical trip as sequence reference
 
-## Hardcoded Line Colors (MetroValencia)
+## Line colours and network quirks
 
-| Line | Color (hex) |
-|------|------------|
-| 1    | FEC601     |
-| 2    | E60096     |
-| 3    | DD052C     |
-| 4    | 014A99     |
-| 5    | 008F71     |
-| 6    | 8884BF     |
-| 7    | F28D01     |
-| 8    | 82CEE6     |
-| 9    | B8804F     |
-| 10   | B7DD79     |
+Precedence: a per-network override table in the GTFS adapter
+(`src/adapters/out/transit-data/gtfs/`, keyed by network then line code) wins; otherwise
+`routes.txt` `route_color`; otherwise no colour. Metrovalencia is fully overridden because its
+`route_color` is unreliable (shared track segments carry the adjacent line's colour). Never
+hard-code a network's colours or line codes in `core/`.
 
 ## Import Strategy
-- **Idempotent**: truncate target tables, then re-insert all data
+- **Per network, idempotent**: `TimetableStore.replace` deletes everything of that network and re-inserts it in one transaction; other networks are untouched
 - **Why**: GTFS datasets are full snapshots, not incremental updates
-- **Order matters**: respect FK constraints (see Data Flow below)
+- **Network must be declared** in public config (`networks`); otherwise the use case returns `unknown_network`
+- **Ids**: stations and lines get qualified ids (`StationId.of(network, stop_id)`); `RouteId`, `ScheduleId`, `TripId` stay plain
+- **Service activity**: keep both `calendar.txt` (weekdays + range) and `calendar_dates.txt` (exceptions); `Schedule.isActiveOn` and the SQL apply the full GTFS rule
 
 ## Key Components
-- `src/adapters/out/http/NapClient.ts` — HTTP client for GTFS ZIP download
-- `src/adapters/out/transit-data/GtfsParser.ts` — CSV parsing to domain entities
-- `src/core/application/import/ImportTransitData.ts` — Orchestrator use case
-- Repository `saveMany()` methods — Bulk persistence
+- `src/adapters/out/transit-data/gtfs/GtfsParser.ts` — CSV → `NetworkTimetable` (also `route_type` → `TransportType`)
+- `src/core/application/import/ImportTransitData.ts` — orchestrator use case
+- `src/core/domain/timetable/` — `NetworkTimetable`, `TimetableStore`, `BuildLines`, `DeduplicateTrips`
+- `src/adapters/out/persistence/drizzle/repositories/TimetableStoreDrizzle.ts` — atomic replace
+- `scripts/import-gtfs.ts` — `bun run import:gtfs <zip> --network <id>`
 
 ## Data Flow
 1. Download ZIP from NAP endpoint
 2. Extract CSV files (stops.txt, routes.txt, trips.txt, stop_times.txt, calendar.txt, calendar_dates.txt)
-3. Parse each CSV into domain entities using GtfsParser:
+3. Parse each CSV with `GtfsParser.parse(zip, network)`:
    - `stations` from stops.txt
    - `routes` from routes.txt (one per route_id)
    - `lines` from routes.txt grouped by route_short_name (canonical stop sequence from best trip)
    - `schedules` + exceptions from calendar.txt + calendar_dates.txt
    - `trips` from trips.txt (ALL trips, no canonical filter)
-4. Truncate existing data in FK-safe reverse order:
-   `passing_times → line_stations → trips → route_stations → routes → lines → schedule_exceptions → schedules → stations`
-5. Bulk insert new data in FK-safe order:
-   `stations → schedules + exceptions → lines → routes → route_stations → trips → passing_times → line_stations`
+4. `ImportTransitData` drops truncated duplicate trips, builds lines, derives station transport types
+5. `TimetableStore.replace` deletes the network's rows and bulk-inserts them in FK-safe order, in one transaction
 6. Publish the `TransitDataImported` application event with record counts (after commit)
 7. Return import summary
 

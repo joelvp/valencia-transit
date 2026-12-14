@@ -1,4 +1,4 @@
-import { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
+import { ServiceCalendar } from "@/core/domain/time/ServiceCalendar";
 
 /**
  * Use when a test's `Date` will pass through ServiceCalendar (GetNextDepartures' `now`,

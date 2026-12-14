@@ -11,8 +11,8 @@ export function lineHandler(listLines: ListLines) {
     const results = await listLines.execute(usageContext(ctx));
 
     const buttons = results.map(({ line, terminalFrom, terminalTo }) => {
-      const colorEmoji = lineNumberToEmoji(line.id.value);
-      const label = `${colorEmoji} L${line.id.value}: ${terminalFrom} → ${terminalTo}`;
+      const colorEmoji = lineNumberToEmoji(line.id.code);
+      const label = `${colorEmoji} L${line.id.code}: ${terminalFrom} → ${terminalTo}`;
       return [{ text: label, callback_data: `li|${line.id.value}` }];
     });
 

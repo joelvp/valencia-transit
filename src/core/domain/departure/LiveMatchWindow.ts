@@ -1,4 +1,4 @@
-import type { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import type { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
 /**
  * Window to match a live departure against its likely static counterpart: wide looking backward

@@ -1,11 +1,12 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { Departure } from "./Departure";
 import { LineRef } from "./LineRef";
 import { LineId } from "@/core/domain/line/LineId";
 import { LineColor } from "@/core/domain/line/LineColor";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
-const ref = (id: string) => new LineRef(new LineId(id), new LineColor("FF0000"));
+const ref = (id: string) => new LineRef(LineId.of(TEST_NETWORK, id), new LineColor("FF0000"));
 const make = (time: string, line: LineRef | null, headsign: string | null, now = "14:00:00") =>
   new Departure(new TimeOfDay(time), line, headsign, new TimeOfDay(now));
 

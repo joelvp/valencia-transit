@@ -1,8 +1,7 @@
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserId } from "@/core/domain/user/UserId";
-import { StationId } from "@/core/domain/station/StationId";
 import { Journey } from "@/core/domain/journey/Journey";
 
 export type AddFavoriteJourneyResult = {
@@ -12,7 +11,7 @@ export type AddFavoriteJourneyResult = {
 export class AddFavoriteJourney {
   constructor(
     private readonly savedJourneysRepository: SavedJourneysRepository,
-    private readonly stationRepository: StationRepository,
+    private readonly stationDirectory: StationDirectory,
     private readonly eventBus: EventBus,
   ) {}
 
@@ -22,18 +21,17 @@ export class AddFavoriteJourney {
     destinationId: string,
     traceId?: string,
   ): Promise<AddFavoriteJourneyResult> {
-    if (originId === destinationId) return { status: "invalid_journey" };
+    const journey = Journey.tryParse(originId, destinationId);
+    if (!journey) return { status: "invalid_journey" };
 
-    const origin = new StationId(originId);
-    const destination = new StationId(destinationId);
     const [originStation, destinationStation] = await Promise.all([
-      this.stationRepository.findById(origin),
-      this.stationRepository.findById(destination),
+      this.stationDirectory.findById(journey.originId),
+      this.stationDirectory.findById(journey.destinationId),
     ]);
     if (!originStation || !destinationStation) return { status: "station_not_found" };
 
     const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const status = saved.addFavorite(new Journey(origin, destination));
+    const status = saved.addFavorite(journey);
     if (status !== "added") return { status };
 
     await this.savedJourneysRepository.save(saved);

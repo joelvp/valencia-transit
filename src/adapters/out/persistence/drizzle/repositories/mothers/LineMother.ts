@@ -1,8 +1,9 @@
 import { Line } from "@/core/domain/line/Line";
 import { LineId } from "@/core/domain/line/LineId";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import { LineName } from "@/core/domain/line/LineName";
 import type { LineStop } from "@/core/domain/line/LineStop";
-import { TransportType } from "@/core/domain/shared/TransportType";
+import { TransportType } from "@/core/domain/network/TransportType";
 
 type LineRow = {
   id: string;
@@ -22,7 +23,7 @@ type LineStopRow = {
 export class LineMother {
   static create(overrides: Partial<{ id: string; name: string; stops: LineStop[] }> = {}): Line {
     return new Line(
-      new LineId(overrides.id ?? "L1"),
+      LineId.of(new NetworkId("metrovalencia"), overrides.id ?? "L1"),
       new LineName(overrides.name ?? "Línia 1"),
       overrides.stops ?? [],
       null,

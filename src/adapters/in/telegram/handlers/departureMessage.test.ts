@@ -4,7 +4,9 @@ import {
   editIgnoringNotModified,
   editSender,
   isNotModifiedError,
+  favoriteCallbackData,
   refreshCallbackData,
+  returnCallbackData,
   replySender,
 } from "./departureMessage";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
@@ -22,7 +24,7 @@ function departure(source: "live" | "scheduled"): DepartureView {
   return {
     time: "14:23",
     minutesRemaining: 4,
-    line: { id: "3", color: null },
+    line: { id: "3", key: "metrovalencia:3", color: null },
     headsign: null,
     durationMinutes: null,
     source,
@@ -32,11 +34,12 @@ function departure(source: "live" | "scheduled"): DepartureView {
 function makeData(sources: ("live" | "scheduled")[]): DeparturesResult {
   return {
     type: "departures",
-    origin: { id: "20", name: "Colón" },
-    destination: { id: "194", name: "Xàtiva" },
+    origin: { id: "20", network: "metrovalencia", name: "Colón" },
+    destination: { id: "194", network: "metrovalencia", name: "Xàtiva" },
     departures: sources.map(departure),
     firstTomorrow: null,
     lineId: null,
+    timezone: "Europe/Madrid",
     searchedAt: new Date(),
   };
 }
@@ -183,8 +186,37 @@ describe("deliverDepartures", () => {
     expect((ctx.reply.mock.calls[1] as unknown as [string])[0]).not.toContain("💡");
   });
 
-  it("should keep refresh callback data within 64 bytes for the longest real ids", () => {
-    expect(Buffer.byteLength(refreshCallbackData("999", "999"))).toBeLessThanOrEqual(64);
+  it("should keep every callback data within 64 bytes for the longest real qualified ids", () => {
+    // Real Metrovalencia station codes are at most 3 characters.
+    const origin = "metrovalencia:999";
+    const destination = "metrovalencia:998";
+
+    for (const data of [
+      refreshCallbackData(origin, destination),
+      returnCallbackData(origin, destination),
+      favoriteCallbackData("s", origin, destination),
+      favoriteCallbackData("r", origin, destination),
+    ]) {
+      expect(Buffer.byteLength(data)).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it("should format the updated-at clock in the result's timezone", async () => {
+    const ctx = makeCtx();
+    const { scheduler } = makeScheduler(false);
+    const data = { ...makeData(["live"]), timezone: "Atlantic/Canary" };
+    const updatedAt = new Date("2026-03-18T12:30:00Z");
+
+    await deliverDepartures(
+      ctx as never,
+      { useCase: {} as never, scheduler: scheduler as never },
+      t,
+      data,
+      replySender(ctx as never),
+      updatedAt,
+    );
+
+    expect(replyArgs(ctx)[0]).toContain("12:30");
   });
 
   it("should append the waiting line and start a retry for a scheduled-only result", async () => {

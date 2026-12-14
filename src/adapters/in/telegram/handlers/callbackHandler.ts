@@ -102,11 +102,11 @@ export function callbackHandler(
       }
 
       await ctx.answerCallbackQuery();
-      const transportEmoji = lineNumberToHeaderEmoji(result.line.id.value);
-      const colorEmoji = lineNumberToEmoji(result.line.id.value);
+      const transportEmoji = lineNumberToHeaderEmoji(result.line.id.code);
+      const colorEmoji = lineNumberToEmoji(result.line.id.code);
       const from = result.stations[0]?.name ?? "";
       const to = result.stations[result.stations.length - 1]?.name ?? "";
-      const header = `${transportEmoji} ${colorEmoji} <b>L${result.line.id.value}: ${from} → ${to}</b>`;
+      const header = `${transportEmoji} ${colorEmoji} <b>L${result.line.id.code}: ${from} → ${to}</b>`;
       const locationButtons = result.stations.map((s, i) => [
         {
           text: `${i + 1}. ${s.name}`,

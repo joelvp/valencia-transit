@@ -23,8 +23,9 @@ import {
   trips,
   passingTimes,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 
 function makeCommandUpdate(text: string, chatId = 1, languageCode?: string): Update {
   return {
@@ -84,23 +85,21 @@ describe("TelegramBot E2E", () => {
     container = createContainer();
 
     const getNextDepartures = new GetNextDepartures(
-      container.stationRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
     );
-    const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
+    const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
     const listLines = new ListLines(
-      container.lineRepository,
-      container.stationRepository,
+      container.lineCatalog,
+      container.stationDirectory,
       container.eventBus,
     );
     const getLineStations = new GetLineStations(
-      container.lineRepository,
-      container.stationRepository,
+      container.lineCatalog,
+      container.stationDirectory,
       container.eventBus,
     );
     const fakeBotInfo = {
@@ -175,14 +174,6 @@ describe("TelegramBot E2E", () => {
         longitude: -0.381,
         transportTypes: ["metro"],
       },
-      {
-        id: "ST1b",
-        feedId: FEED_ID,
-        name: "Colón",
-        latitude: 39.4683,
-        longitude: -0.3766,
-        transportTypes: ["metro"],
-      },
     ]);
 
     // Lines (commercial): one commercial line, two operational routes (one per direction)
@@ -221,7 +212,7 @@ describe("TelegramBot E2E", () => {
     ]);
 
     // Madrid civil date, same as departureHandler — the UTC day would flake near midnight.
-    const today = container.serviceCalendar.serviceDateOf(new Date()).value;
+    const today = container.networkCatalog.find(METRO)!.calendar().serviceDateOf(new Date()).value;
     await container.db
       .insert(scheduleExceptions)
       .values([{ scheduleId: "WD", feedId: FEED_ID, date: today, isActive: true }]);
@@ -303,7 +294,7 @@ describe("TelegramBot E2E", () => {
     await bot.handleUpdate(makeCallbackUpdate(button.callback_data));
 
     expect(button.text).toBe("🔄 Actualizar");
-    expect(button.callback_data).toBe("rf|ST2|ST1");
+    expect(button.callback_data).toBe("rf|metrovalencia:ST2|metrovalencia:ST1");
     const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as { text: string };
     expect(edit.text).toContain("Xàtiva → Colón");
     expect(edit.text).toMatch(/🔄 Actualizado \d{2}:\d{2}/);
@@ -317,7 +308,7 @@ describe("TelegramBot E2E", () => {
     };
     const save = sent.reply_markup.inline_keyboard[1]![0]!;
     expect(save.text).toContain("⭐");
-    expect(save.callback_data).toBe("fv|s|ST2|ST1");
+    expect(save.callback_data).toBe("fv|s|metrovalencia:ST2|metrovalencia:ST1");
 
     await bot.handleUpdate(makeCallbackUpdate(save.callback_data));
     const edit = apiCalls.find((c) => c.method === "editMessageReplyMarkup")!.payload as {
@@ -325,7 +316,7 @@ describe("TelegramBot E2E", () => {
     };
     const saved = edit.reply_markup.inline_keyboard[1]![0]!;
     expect(saved.text).toContain("✅");
-    expect(saved.callback_data).toBe("fv|r|ST2|ST1");
+    expect(saved.callback_data).toBe("fv|r|metrovalencia:ST2|metrovalencia:ST1");
 
     apiCalls = [];
     await bot.handleUpdate(makeCommandUpdate("/favoritos"));
@@ -336,7 +327,7 @@ describe("TelegramBot E2E", () => {
     expect(list.text).toContain("Tus favoritos");
     const go = list.reply_markup.inline_keyboard[0]![0]!;
     expect(go.text).toBe("Xàtiva → Colón");
-    expect(go.callback_data).toBe("go|ST2|ST1");
+    expect(go.callback_data).toBe("go|metrovalencia:ST2|metrovalencia:ST1");
 
     apiCalls = [];
     await bot.handleUpdate(makeCallbackUpdate(go.callback_data));
@@ -373,7 +364,7 @@ describe("TelegramBot E2E", () => {
     it("should answer the return button with the reverse journey in a new message", async () => {
       await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
       const back = buttons(sentMessages()[0]!).find((b) => b.callback_data.startsWith("rv|"))!;
-      expect(back.callback_data).toBe("rv|ST2|ST1");
+      expect(back.callback_data).toBe("rv|metrovalencia:ST2|metrovalencia:ST1");
 
       apiCalls = [];
       await bot.handleUpdate(makeCallbackUpdate(back.callback_data));
@@ -384,11 +375,11 @@ describe("TelegramBot E2E", () => {
     });
 
     it("should rename a favourite via the edit submenu and show it in the list and Buscar", async () => {
-      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
+      await saveFavorite("metrovalencia:ST2", "metrovalencia:ST1", "Xàtiva - Colón");
 
       await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
-      await bot.handleUpdate(makeCallbackUpdate("fve|ST2|ST1"));
-      await bot.handleUpdate(makeCallbackUpdate("fvn|ST2|ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fve|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fvn|metrovalencia:ST2|metrovalencia:ST1"));
       apiCalls = [];
       await bot.handleUpdate(makeTextUpdate("Casa"));
 
@@ -400,18 +391,18 @@ describe("TelegramBot E2E", () => {
       await bot.handleUpdate(makeTextUpdate("🔎 Buscar"));
       const search = sentMessages().at(-1)!;
       const go = buttons(search).find((b) => b.text === "⭐ Casa")!;
-      expect(go.callback_data).toBe("go|ST2|ST1");
+      expect(go.callback_data).toBe("go|metrovalencia:ST2|metrovalencia:ST1");
     });
 
     it("should move the second favourite first with the move-up button", async () => {
-      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
-      await saveFavorite("ST1", "ST2", "Colón - Xàtiva");
+      await saveFavorite("metrovalencia:ST2", "metrovalencia:ST1", "Xàtiva - Colón");
+      await saveFavorite("metrovalencia:ST1", "metrovalencia:ST2", "Colón - Xàtiva");
 
       await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
       const before = buttons(lastEdit()).map((b) => b.text);
       expect(before[0]).toContain("Xàtiva → Colón");
 
-      await bot.handleUpdate(makeCallbackUpdate("fvu|ST1|ST2"));
+      await bot.handleUpdate(makeCallbackUpdate("fvu|metrovalencia:ST1|metrovalencia:ST2"));
 
       const after = buttons(lastEdit()).map((b) => b.text);
       expect(after[0]).toContain("Colón → Xàtiva");

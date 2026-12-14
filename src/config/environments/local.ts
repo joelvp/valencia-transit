@@ -1,6 +1,7 @@
 import type { PublicConfig } from "./index";
 
 const config: PublicConfig = {
+  networks: [{ id: "metrovalencia", name: "Metrovalencia", timezone: "Europe/Madrid" }],
   timezone: "Europe/Madrid",
   contactEmail: "valenciatransit@proton.me",
   liveDepartures: {

@@ -1,6 +1,5 @@
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
 import type { UserId } from "@/core/domain/user/UserId";
-import { StationId } from "@/core/domain/station/StationId";
 import { Journey } from "@/core/domain/journey/Journey";
 import { FavoriteName } from "@/core/domain/journey/FavoriteName";
 import { InvalidArgumentError } from "@/core/domain/error/InvalidArgumentError";
@@ -23,13 +22,11 @@ export class RenameFavoriteJourney {
       if (error instanceof InvalidArgumentError) return { status: "invalid_name" };
       throw error;
     }
-    if (originId === destinationId) return { status: "not_saved" };
+    const journey = Journey.tryParse(originId, destinationId);
+    if (!journey) return { status: "not_saved" };
 
     const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const status = saved.rename(
-      new Journey(new StationId(originId), new StationId(destinationId)),
-      favoriteName,
-    );
+    const status = saved.rename(journey, favoriteName);
     if (status === "renamed") await this.savedJourneysRepository.save(saved);
     return { status };
   }

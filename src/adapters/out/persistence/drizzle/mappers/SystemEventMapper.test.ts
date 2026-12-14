@@ -13,9 +13,9 @@ describe("SystemEventMapper", () => {
         id: 1,
         type: "transit_data.imported",
         occurredOn,
-        body: { feedId: "metrovalencia", stationsCount: 10 },
+        body: { network: "metrovalencia", stationsCount: 10 },
         subjectId: "metrovalencia",
-        subjectType: "feed",
+        subjectType: "network",
         traceId: "trace-abc",
       };
 
@@ -25,9 +25,9 @@ describe("SystemEventMapper", () => {
       expect(result.id).toBe(1);
       expect(result.type).toBe(ApplicationEventType.TRANSIT_DATA_IMPORTED);
       expect(result.occurredOn).toBe(occurredOn);
-      expect(result.body).toEqual({ feedId: "metrovalencia", stationsCount: 10 });
+      expect(result.body).toEqual({ network: "metrovalencia", stationsCount: 10 });
       expect(result.subjectId).toBe("metrovalencia");
-      expect(result.subjectType).toBe("feed");
+      expect(result.subjectType).toBe("network");
       expect(result.traceId).toBe("trace-abc");
     });
 
@@ -58,9 +58,9 @@ describe("SystemEventMapper", () => {
 
       expect(result.type).toBe(ApplicationEventType.TRANSIT_DATA_IMPORTED);
       expect(result.occurredOn).toBeInstanceOf(Date);
-      expect(result.body).toMatchObject({ feedId: "metrovalencia", stationsCount: 10 });
+      expect(result.body).toMatchObject({ network: "metrovalencia", stationsCount: 10 });
       expect(result.subjectId).toBe("metrovalencia");
-      expect(result.subjectType).toBe("feed");
+      expect(result.subjectType).toBe("network");
       expect(result.traceId).toBe("trace-xyz");
     });
 

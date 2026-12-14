@@ -46,3 +46,39 @@ describe("loadPublicConfig", () => {
     }
   }
 });
+
+describe("loadPublicConfig networks", () => {
+  it("should declare metrovalencia in every environment", () => {
+    for (const env of ["local", "dev", "prod"] as const) {
+      expect(loadPublicConfig(env).networks).toEqual([
+        { id: "metrovalencia", name: "Metrovalencia", timezone: "Europe/Madrid" },
+      ]);
+    }
+  });
+
+  const original = [...localConfig.networks];
+  const restore = () => {
+    localConfig.networks = [...original];
+  };
+
+  it("should reject an invalid timezone", () => {
+    localConfig.networks = [{ id: "x", name: "X", timezone: "Mars/Olympus" }];
+    expect(() => loadPublicConfig("local")).toThrow("timezone");
+    restore();
+  });
+
+  it("should reject a duplicate or malformed network id", () => {
+    const n = { id: "x", name: "X", timezone: "Europe/Madrid" };
+    localConfig.networks = [n, n];
+    expect(() => loadPublicConfig("local")).toThrow("duplicate");
+    localConfig.networks = [{ ...n, id: "A:b" }];
+    expect(() => loadPublicConfig("local")).toThrow("slug");
+    restore();
+  });
+
+  it("should reject an empty list", () => {
+    localConfig.networks = [];
+    expect(() => loadPublicConfig("local")).toThrow("networks");
+    restore();
+  });
+});

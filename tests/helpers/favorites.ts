@@ -9,7 +9,7 @@ import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 
 export function createFavorites(container: Container): FavoritesSupport {
-  const { savedJourneysRepository: saved, stationRepository: stations, eventBus } = container;
+  const { savedJourneysRepository: saved, stationDirectory: stations, eventBus } = container;
   return {
     add: new AddFavoriteJourney(saved, stations, eventBus),
     remove: new RemoveFavoriteJourney(saved, eventBus),

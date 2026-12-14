@@ -1,6 +1,5 @@
-import type { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
-import type { StationId } from "@/core/domain/station/StationId";
-import type { Trip } from "@/core/domain/trip/Trip";
+import type { TimeOfDay } from "@/core/domain/time/TimeOfDay";
+import type { TimetableRun } from "@/core/domain/timetable/TimetableRun";
 import type { LineRef } from "./LineRef";
 
 /** A timetabled run between an origin and a destination: the read model departures are built from. */
@@ -12,20 +11,8 @@ export class ScheduledRun {
     readonly headsign: string | null,
   ) {}
 
-  static fromTrip(
-    trip: Trip,
-    originId: StationId,
-    destinationId: StationId,
-    line: LineRef | null,
-  ): ScheduledRun | null {
-    const departsAt = trip.getDepartureTimeAt(originId);
-    if (!departsAt) return null;
-    return new ScheduledRun(
-      departsAt,
-      trip.getDepartureTimeAt(destinationId) ?? null,
-      line,
-      trip.headsign,
-    );
+  static fromTimetableRun(run: TimetableRun, line: LineRef | null): ScheduledRun {
+    return new ScheduledRun(run.departsAt, run.arrivesAt, line, run.headsign);
   }
 
   durationMinutes(): number | null {

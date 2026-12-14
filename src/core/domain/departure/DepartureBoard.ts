@@ -1,5 +1,5 @@
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
-import type { LiveArrival } from "@/core/domain/shared/LiveArrival";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
+import type { LiveArrival } from "@/core/domain/live/LiveArrival";
 import { Departure, sameLine } from "./Departure";
 import type { LineRef } from "./LineRef";
 import { LiveMatchWindow } from "./LiveMatchWindow";

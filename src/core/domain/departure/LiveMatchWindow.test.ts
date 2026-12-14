@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { LiveMatchWindow } from "./LiveMatchWindow";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
 const t = (hhmm: string) => new TimeOfDay(`${hhmm}:00`);
 const w = LiveMatchWindow.DEFAULT;

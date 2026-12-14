@@ -37,9 +37,9 @@ describe("SystemEventRepositoryDrizzle", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.type).toBe(ApplicationEventType.TRANSIT_DATA_IMPORTED);
-    expect(result[0]!.body).toMatchObject({ feedId: "metrovalencia", stationsCount: 10 });
+    expect(result[0]!.body).toMatchObject({ network: "metrovalencia", stationsCount: 10 });
     expect(result[0]!.subjectId).toBe("metrovalencia");
-    expect(result[0]!.subjectType).toBe("feed");
+    expect(result[0]!.subjectType).toBe("network");
     expect(result[0]!.traceId).toBe("trace-1");
     expect(result[0]!.id).toBeNumber();
   });

@@ -12,8 +12,6 @@ import { logger } from "@/config/logger";
 
 type Translate = ReturnType<typeof getT>;
 
-const TIMEZONE = "Europe/Madrid";
-
 export type DeparturesResult = Extract<GetNextDeparturesResult, { type: "departures" }>;
 
 export interface MessageView {
@@ -67,9 +65,10 @@ export function resultKeyboard(
     );
 }
 
-function formatClock(date: Date): string {
+/** The clock the user reads is the network's own. */
+function formatClock(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("es-ES", {
-    timeZone: TIMEZONE,
+    timeZone,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -91,7 +90,8 @@ function buildView(
       data.lineId,
     ),
   ];
-  if (options.updatedAt) parts.push(t("updatedAt", { time: formatClock(options.updatedAt) }));
+  if (options.updatedAt)
+    parts.push(t("updatedAt", { time: formatClock(options.updatedAt, data.timezone) }));
   if (options.waiting) parts.push(t("waitingLive"));
   if (options.suggestFavorite) parts.push(t("suggestFavorite"));
   return {

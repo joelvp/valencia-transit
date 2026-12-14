@@ -1,13 +1,15 @@
-import { Trip } from "@/core/domain/trip/Trip";
-import { TripId } from "@/core/domain/trip/TripId";
-import { PassingTime } from "@/core/domain/trip/PassingTime";
-import { RouteId } from "@/core/domain/route/RouteId";
-import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
+import { Trip } from "@/core/domain/timetable/Trip";
+import { TripId } from "@/core/domain/timetable/TripId";
+import { PassingTime } from "@/core/domain/timetable/PassingTime";
+import { RouteId } from "@/core/domain/timetable/RouteId";
+import { ScheduleId } from "@/core/domain/timetable/ScheduleId";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import { StationId } from "@/core/domain/station/StationId";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
 type TripRow = {
   id: string;
+  feedId: string;
   routeId: string;
   scheduleId: string;
   headsign: string | null;
@@ -45,10 +47,11 @@ type TripPersistenceResult = {
 
 export const TripMapper = {
   toDomain(row: TripRow, passingTimeRows: PassingTimeRow[]): Trip {
+    const network = new NetworkId(row.feedId);
     const passingTimes = passingTimeRows.map(
       (pt) =>
         new PassingTime(
-          new StationId(pt.stationId),
+          StationId.of(network, pt.stationId),
           new TimeOfDay(pt.arrivalTime),
           new TimeOfDay(pt.departureTime),
           pt.sequence,
@@ -75,7 +78,7 @@ export const TripMapper = {
 
     const passingTimes: PassingTimeInsert[] = trip.passingTimes.map((pt) => ({
       tripId: trip.id.value,
-      stationId: pt.stationId.value,
+      stationId: pt.stationId.code,
       feedId,
       arrivalTime: pt.arrivalTime.value,
       departureTime: pt.departureTime.value,

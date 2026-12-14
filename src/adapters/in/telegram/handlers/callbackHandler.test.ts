@@ -23,13 +23,13 @@ const mockChangeUserLanguage = { execute: mock(() => Promise.resolve()) };
 const IDS: Record<string, string> = { Colón: "20", Xàtiva: "194" };
 
 function makeStation(name: string) {
-  return { name, id: IDS[name]! };
+  return { name, id: IDS[name]!, network: "metrovalencia" };
 }
 
 function makeDeparture(time: string, line: string, minutesRemaining: number): DepartureView {
   return {
     time,
-    line: { id: line, color: null },
+    line: { id: line, key: `metrovalencia:${line}`, color: null },
     minutesRemaining,
     headsign: null,
     durationMinutes: null,
@@ -56,7 +56,9 @@ function makeNoopGetLineStations() {
 
 function makeGetLineStationsResult(lineId: string): GetLineStationsResult {
   return {
-    line: { id: { value: lineId } } as GetLineStationsResult["line"],
+    line: {
+      id: { code: lineId, value: `metrovalencia:${lineId}` },
+    } as GetLineStationsResult["line"],
     stations: [
       { id: "ST1", name: "Rafelbunyol", sequence: 1, latitude: 39.59, longitude: -0.34 },
       { id: "ST2", name: "Almàssera", sequence: 2, latitude: 39.52, longitude: -0.35 },
@@ -74,6 +76,7 @@ function makeDepartureResult(originName: string, destName: string): GetNextDepar
     searchedAt: new Date(),
     firstTomorrow: null,
     lineId: null,
+    timezone: "Europe/Madrid",
   };
 }
 
@@ -84,6 +87,7 @@ function makeNoMoreTodayResult(originName: string, destName: string): GetNextDep
     destination: makeStation(destName),
     firstTomorrow: makeDeparture("05:42", "3", 0),
     lineId: null,
+    timezone: "Europe/Madrid",
   };
 }
 
@@ -277,8 +281,8 @@ describe("callbackHandler", () => {
     setConversationState(1, {
       step: "choosing_origin",
       destinationCandidates: [
-        { id: "10", name: "Colón" },
-        { id: "11", name: "Colón Sud" },
+        { id: "10", network: "metrovalencia", name: "Colón" },
+        { id: "11", network: "metrovalencia", name: "Colón Sud" },
       ],
     });
     const ctx = makeCtx("sw|o|194");
@@ -369,13 +373,13 @@ describe("callbackHandler", () => {
     expect(text).toContain("Error");
   });
 
-  it("should call getLineStations and reply with station list for li|3", async () => {
+  it("should call getLineStations and reply with station list for li|metrovalencia:3", async () => {
     const mockUseCase = { execute: mock(() => Promise.resolve()) };
     const mockGetLineStations = {
       execute: mock(() => Promise.resolve(makeGetLineStationsResult("3"))),
     };
 
-    const ctx = makeCtx("li|3");
+    const ctx = makeCtx("li|metrovalencia:3");
     const handler = callbackHandler(
       mockUseCase as never,
       mockGetLineStations as never,
@@ -387,7 +391,7 @@ describe("callbackHandler", () => {
     );
     await handler(ctx as never);
 
-    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", {
+    expect(mockGetLineStations.execute).toHaveBeenCalledWith("metrovalencia:3", {
       channel: "telegram",
       userId: TEST_USER_ID,
       traceId: "test-request-id",

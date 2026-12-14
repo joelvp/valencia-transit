@@ -6,13 +6,15 @@ import { UserRepositoryDrizzle } from "./UserRepositoryDrizzle";
 import { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
 import { FavoriteName } from "@/core/domain/journey/FavoriteName";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import { StationId } from "@/core/domain/station/StationId";
 import { User } from "@/core/domain/user/User";
 import { UserId } from "@/core/domain/user/UserId";
 import { UserIdentity } from "@/core/domain/user/UserIdentity";
 
+const NETWORK = new NetworkId("metrovalencia");
 const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
-const journey = (o: string, d: string) => new Journey(new StationId(o), new StationId(d));
+const journey = (o: string, d: string) => new Journey(StationId.of(NETWORK, o), StationId.of(NETWORK, d));
 const fav = (o: string, d: string, name: string | null = null) => ({
   journey: journey(o, d),
   name: name === null ? null : new FavoriteName(name),
@@ -23,7 +25,7 @@ const rec = (o: string, d: string, searchCount = 1, suggested = false) => ({
   suggested,
 });
 const ids = (js: readonly { journey: Journey }[]) =>
-  js.map((e) => `${e.journey.originId.value}>${e.journey.destinationId.value}`);
+  js.map((e) => `${e.journey.originId.code}>${e.journey.destinationId.code}`);
 
 describe("SavedJourneysRepositoryDrizzle", () => {
   let container: Container;

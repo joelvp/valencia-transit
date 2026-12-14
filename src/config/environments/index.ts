@@ -6,13 +6,21 @@ import prodConfig from "./prod";
 export type LiveRoute = "direct" | "proxy";
 export type LiveRouteSetting = LiveRoute | "auto";
 
+export interface NetworkConfig {
+  /** Slug used in ids (`metrovalencia:<code>`) and in the `feed_id` column. */
+  id: string;
+  name: string;
+  /** IANA timezone the network's feed is expressed in (GTFS `agency_timezone`). */
+  timezone: string;
+}
+
 export interface PublicConfig {
   /**
-   * IANA timezone the transit feed's service days and times are expressed in.
-   * Every civil date and time in the app is resolved from this, via
-   * ServiceCalendar. GTFS declares it per agency in agency.txt
-   * (`agency_timezone`); MetroValencia publishes "Europe/Madrid".
+   * Networks this deployment serves. Each has its own timezone: service days and times of day
+   * are resolved from it (Network.calendar()).
    */
+  networks: NetworkConfig[];
+  /** Only for admin/ops messages (event timestamps). Never used for transit service days. */
   timezone: string;
   /** Public contact shown to users for privacy requests. */
   contactEmail: string;
@@ -49,8 +57,27 @@ function assertPositiveIntegers(section: string, values: Record<string, number>)
   }
 }
 
+function assertNetworks(networks: NetworkConfig[]): void {
+  if (networks.length === 0) throw new Error("Invalid public config: networks must not be empty");
+  const seen = new Set<string>();
+  for (const { id, name, timezone } of networks) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
+      throw new Error(`Invalid public config: networks id "${id}" must be a lowercase slug`);
+    }
+    if (seen.has(id)) throw new Error(`Invalid public config: duplicate network "${id}"`);
+    seen.add(id);
+    if (name.trim() === "") throw new Error(`Invalid public config: networks.${id} name is empty`);
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: timezone });
+    } catch {
+      throw new Error(`Invalid public config: networks.${id} timezone "${timezone}" is invalid`);
+    }
+  }
+}
+
 export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   const config = selectConfig(appEnv);
+  assertNetworks(config.networks);
   assertPositiveIntegers("liveRetry", config.liveRetry);
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);

@@ -1,13 +1,15 @@
-import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
-import { LiveArrival } from "@/core/domain/shared/LiveArrival";
+import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
+import { LiveArrival } from "@/core/domain/live/LiveArrival";
 import { LineId } from "@/core/domain/line/LineId";
-import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
+import type { NetworkId } from "@/core/domain/network/NetworkId";
+import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import type { StationId } from "@/core/domain/station/StationId";
 import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
 
 /** LiveDepartureProvider backed by FGV's app API — see ./NOTES.md. */
 export class LiveDepartureProviderFgv implements LiveDepartureProvider {
   constructor(
+    private readonly network: NetworkId,
     private readonly links: LiveStationLinkRepository,
     private readonly client: Pick<FgvApiClient, "fetchPrevisiones">,
   ) {}
@@ -32,7 +34,7 @@ export class LiveDepartureProviderFgv implements LiveDepartureProvider {
 
         arrivals.push(
           new LiveArrival(
-            new LineId(String(lineNumber)),
+            LineId.of(this.network, String(lineNumber)),
             train.destino ?? null,
             train.seconds / 60,
           ),

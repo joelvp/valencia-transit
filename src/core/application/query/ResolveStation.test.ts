@@ -1,9 +1,11 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import { ResolveStation } from "./ResolveStation";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { StationDisambiguationShown } from "@/core/application/analytics/StationDisambiguationShown";
 import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import { Station } from "@/core/domain/station/Station";
 import { StationId } from "@/core/domain/station/StationId";
 import { StationName } from "@/core/domain/station/StationName";
@@ -11,13 +13,17 @@ import { StationLocation } from "@/core/domain/station/StationLocation";
 
 const TG = { channel: "telegram" } as const;
 const station = (id: string, name: string) =>
-  new Station(new StationId(id), new StationName(name), new StationLocation(39.47, -0.37));
+  new Station(
+    StationId.of(TEST_NETWORK, id),
+    new StationName(name),
+    new StationLocation(39.47, -0.37),
+  );
 
-function setup(exact: Station | null, search: Station[] = []) {
+function setup(exact: Station | Station[] | null, search: Station[] = []) {
   const repo = {
-    findByName: mock(() => Promise.resolve(exact)),
+    findByName: mock(() => Promise.resolve(exact === null ? [] : [exact].flat())),
     searchByName: mock(() => Promise.resolve(search)),
-  } as unknown as StationRepository;
+  } as unknown as StationDirectory;
   const eventBus: EventBus = { publish: mock(() => Promise.resolve()) };
   return { repo, eventBus, useCase: new ResolveStation(repo, eventBus) };
 }
@@ -28,7 +34,7 @@ describe("ResolveStation", () => {
 
     expect(await useCase.execute("Colón")).toEqual({
       type: "found",
-      station: { id: "S1", name: "Colón" },
+      station: { id: "test:S1", network: "test", name: "Colón" },
     });
     expect(repo.searchByName).not.toHaveBeenCalled();
   });
@@ -38,7 +44,7 @@ describe("ResolveStation", () => {
 
     expect(await useCase.execute("colon")).toEqual({
       type: "found",
-      station: { id: "S1", name: "Colón" },
+      station: { id: "test:S1", network: "test", name: "Colón" },
     });
   });
 
@@ -49,6 +55,23 @@ describe("ResolveStation", () => {
     const result = await useCase.execute("Paterna");
 
     expect(result.type === "ambiguous" && result.candidates).toHaveLength(5);
+  });
+
+  it("should be ambiguous when the exact name exists in several networks", async () => {
+    const other = new Station(
+      StationId.of(new NetworkId("other"), "9"),
+      new StationName("Colón"),
+      new StationLocation(40, -3),
+    );
+    const { useCase, repo } = setup([station("S1", "Colón"), other]);
+
+    const result = await useCase.execute("Colón");
+
+    expect(result.type === "ambiguous" && result.candidates.map((c) => c.id)).toEqual([
+      "test:S1",
+      "other:9",
+    ]);
+    expect(repo.searchByName).not.toHaveBeenCalled();
   });
 
   it("should return not_found when nothing matches", async () => {
@@ -81,14 +104,14 @@ describe("ResolveStation", () => {
   it("should publish station_not_found with the other station id for a destination", async () => {
     const { useCase, eventBus } = setup(null);
 
-    await useCase.execute("Zzz", { ...TG, role: "destination", otherStationId: "S1" });
+    await useCase.execute("Zzz", { ...TG, role: "destination", otherStationId: "test:S1" });
 
     const event = (eventBus.publish as ReturnType<typeof mock>).mock.calls[0]![0];
     expect(event).toBeInstanceOf(DepartureSearchFailed);
     expect(event).toMatchObject({
       reason: "station_not_found",
       mode: "command",
-      originStationId: "S1",
+      originStationId: "test:S1",
     });
   });
 

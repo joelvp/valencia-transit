@@ -21,7 +21,7 @@ export const SavedJourneysMapper = {
     const ofKind = (kind: string): SavedJourneyRow[] =>
       rows.filter((r) => r.kind === kind).sort((a, b) => a.position - b.position);
     const journey = (r: SavedJourneyRow) =>
-      new Journey(new StationId(r.originStationId), new StationId(r.destinationStationId));
+      new Journey(StationId.parse(r.originStationId), StationId.parse(r.destinationStationId));
     return new SavedJourneys(
       userId,
       ofKind("favorite").map((r) => ({

@@ -10,18 +10,15 @@ import { LineAttribution } from "@/core/domain/departure/LineAttribution";
 import { LineRef } from "@/core/domain/departure/LineRef";
 import { ScheduledRun } from "@/core/domain/departure/ScheduledRun";
 import type { Line } from "@/core/domain/line/Line";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { RouteRepository } from "@/core/domain/route/RouteRepository";
-import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
-import type { LiveArrival } from "@/core/domain/shared/LiveArrival";
-import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
-import type { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
-import type { ServiceDate } from "@/core/domain/shared/ServiceDate";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import type { LineCatalog } from "@/core/domain/line/LineCatalog";
+import type { LiveArrival } from "@/core/domain/live/LiveArrival";
+import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
+import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
 import { StationId } from "@/core/domain/station/StationId";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { Trip } from "@/core/domain/trip/Trip";
-import type { TripRepository } from "@/core/domain/trip/TripRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
+import type { TimetableQuery } from "@/core/domain/timetable/TimetableQuery";
+import type { TimetableRun } from "@/core/domain/timetable/TimetableRun";
 import { logger } from "@/config/logger";
 import { toDepartureView, type DepartureView } from "./DepartureView";
 import { toStationView, type StationView } from "./StationView";
@@ -38,6 +35,7 @@ export type GetNextDeparturesResult =
       departures: DepartureView[];
       firstTomorrow: DepartureView | null;
       lineId: string | null;
+      timezone: string;
       searchedAt: Date;
     }
   | {
@@ -46,6 +44,7 @@ export type GetNextDeparturesResult =
       destination: StationView;
       firstTomorrow: DepartureView | null;
       lineId: string | null;
+      timezone: string;
     }
   | { type: "not_connected"; origin: StationView; destination: StationView }
   | { type: "no_service"; origin: StationView; destination: StationView }
@@ -54,13 +53,11 @@ export type GetNextDeparturesResult =
 
 export class GetNextDepartures {
   constructor(
-    private readonly stationRepository: StationRepository,
-    private readonly lineRepository: LineRepository,
-    private readonly scheduleRepository: ScheduleRepository,
-    private readonly tripRepository: TripRepository,
-    private readonly routeRepository: RouteRepository,
+    private readonly stationDirectory: StationDirectory,
+    private readonly lineCatalog: LineCatalog,
+    private readonly timetableQuery: TimetableQuery,
+    private readonly networkCatalog: NetworkCatalog,
     private readonly eventBus: EventBus,
-    private readonly serviceCalendar: ServiceCalendar,
     private readonly liveDepartureProvider?: LiveDepartureProvider,
     private readonly board: DepartureBoard = new DepartureBoard(),
   ) {}
@@ -81,75 +78,71 @@ export class GetNextDepartures {
         new DepartureSearchFailed(reason, mode, context, originStationId, destinationStationId),
       );
 
-    const originStationId = new StationId(originId);
-    const destinationStationId = new StationId(destinationId);
+    const originKey = StationId.tryParse(originId);
+    const destinationKey = StationId.tryParse(destinationId);
     const [origin, destination] = await Promise.all([
-      this.stationRepository.findById(originStationId),
-      this.stationRepository.findById(destinationStationId),
+      originKey ? this.stationDirectory.findById(originKey) : null,
+      destinationKey ? this.stationDirectory.findById(destinationKey) : null,
     ]);
-    if (!origin || !destination) {
+    const network = origin && this.networkCatalog.find(origin.network);
+    if (!origin || !destination || !network) {
       fail("station_not_found", origin?.id.value, destination?.id.value);
-      return { type: "station_not_found", stationId: !origin ? originId : destinationId };
+      return {
+        type: "station_not_found",
+        stationId: !origin || !network ? originId : destinationId,
+      };
     }
     const originView = toStationView(origin);
     const destinationView = toStationView(destination);
 
-    const today = this.serviceCalendar.serviceDateOf(now);
-    // Yesterday's schedule may still have pending post-midnight (24:xx) departures.
-    const [activeSchedules, previousSchedules] = await Promise.all([
-      this.scheduleRepository.findActiveOn(today),
-      this.scheduleRepository.findActiveOn(today.previous()),
-    ]);
-    if (activeSchedules.length === 0) {
-      fail("no_active_service", originId, destinationId);
+    if (!origin.network.equals(destination.network)) {
+      fail("not_connected", origin.id.value, destination.id.value);
+      return { type: "not_connected", origin: originView, destination: destinationView };
+    }
+
+    const calendar = network.calendar();
+    const today = calendar.serviceDateOf(now);
+    if (!(await this.timetableQuery.hasServiceOn(origin.network, today))) {
+      fail("no_active_service", origin.id.value, destination.id.value);
       return { type: "no_active_service", date: today.value };
     }
 
-    const currentTime = this.serviceCalendar.timeOfDayOf(now);
-    const extendedTime = TimeOfDay.of(
+    const currentTime = calendar.timeOfDayOf(now);
+    const crossoverTime = TimeOfDay.of(
       currentTime.hours + 24,
       currentTime.minutes,
       currentTime.seconds,
     );
-    const [todayTrips, crossoverTrips] = await Promise.all([
-      this.tripRepository.findDeparturesFromStation(
-        origin.id,
-        currentTime,
-        activeSchedules.map((s) => s.id),
-      ),
-      previousSchedules.length > 0
-        ? this.tripRepository.findDeparturesFromStation(
-            origin.id,
-            extendedTime,
-            previousSchedules.map((s) => s.id),
-          )
-        : Promise.resolve<Trip[]>([]),
+    // Yesterday's service may still have pending post-midnight (24:xx) departures.
+    const [todayRuns, crossoverRuns, servingLines] = await Promise.all([
+      this.timetableQuery.runsBetween(origin.id, destination.id, today, currentTime),
+      this.timetableQuery.runsBetween(origin.id, destination.id, today.previous(), crossoverTime),
+      this.lineCatalog.servingBoth(origin.id, destination.id),
     ]);
+    const lineId = servingLines[0]?.id.code ?? null;
 
-    const inOrder = (trips: Trip[]) =>
-      trips.filter((t) => t.stopsInOrder(origin.id, destination.id));
-    const todayInOrder = inOrder(todayTrips);
-    const crossoverInOrder = inOrder(crossoverTrips);
-
-    // Lines that officially serve both stations — used only for display.
-    const servingLines = await this.lineRepository.findByStationIds(origin.id, destination.id);
-    const lineId = servingLines[0]?.id.value ?? null;
-
-    const toRuns = (trips: Trip[]) => this.runsOf(trips, origin.id, destination.id, servingLines);
-
-    if (todayInOrder.length + crossoverInOrder.length === 0) {
-      const { firstTomorrow, serviceTomorrow } = await this.firstTomorrow(
-        today,
+    const tomorrow = today.next();
+    const firstTomorrowOf = async (): Promise<Departure | null> => {
+      const runs = await this.timetableQuery.runsBetween(
         origin.id,
         destination.id,
-        servingLines,
+        tomorrow,
+        new TimeOfDay("00:00:00"),
       );
+      return this.board.firstOf(runs.map((r) => toScheduledRun(r, servingLines)));
+    };
+
+    if (todayRuns.length + crossoverRuns.length === 0) {
+      const [firstTomorrow, serviceTomorrow] = await Promise.all([
+        firstTomorrowOf(),
+        this.timetableQuery.hasServiceOn(origin.network, tomorrow),
+      ]);
       const reason = DepartureBoard.whenEmpty({
         servesBothStations: servingLines.length > 0,
         firstTomorrow,
         serviceTomorrow,
       });
-      fail(reason, originId, destinationId);
+      fail(reason, origin.id.value, destination.id.value);
       if (reason === "not_connected" || reason === "no_service") {
         return { type: reason, origin: originView, destination: destinationView };
       }
@@ -159,18 +152,14 @@ export class GetNextDepartures {
         destination: destinationView,
         firstTomorrow: firstTomorrow ? toDepartureView(firstTomorrow) : null,
         lineId,
+        timezone: network.timezone,
       };
     }
 
-    const [todayRuns, crossoverRuns] = await Promise.all([
-      toRuns(todayInOrder),
-      toRuns(crossoverInOrder),
-    ]);
     const live = await this.tryLiveArrivals(origin.id, now);
-
     const departures = this.board.build({
-      today: todayRuns,
-      crossover: crossoverRuns,
+      today: todayRuns.map((r) => toScheduledRun(r, servingLines)),
+      crossover: crossoverRuns.map((r) => toScheduledRun(r, servingLines)),
       live,
       servingLines: servingLines.map((l) => new LineRef(l.id, l.color)),
       now: currentTime,
@@ -178,8 +167,8 @@ export class GetNextDepartures {
 
     void this.eventBus.publish(
       new DepartureSearched(
-        originId,
-        destinationId,
+        origin.id.value,
+        destination.id.value,
         departures.length,
         DepartureBoard.sourceOf(departures),
         mode,
@@ -188,9 +177,7 @@ export class GetNextDepartures {
     );
 
     const firstTomorrow =
-      departures.length < this.board.maxDepartures
-        ? (await this.firstTomorrow(today, origin.id, destination.id, servingLines)).firstTomorrow
-        : null;
+      departures.length < this.board.maxDepartures ? await firstTomorrowOf() : null;
 
     return {
       type: "departures",
@@ -199,42 +186,9 @@ export class GetNextDepartures {
       departures: departures.map(toDepartureView),
       firstTomorrow: firstTomorrow ? toDepartureView(firstTomorrow) : null,
       lineId,
+      timezone: network.timezone,
       searchedAt: now,
     };
-  }
-
-  private async firstTomorrow(
-    today: ServiceDate,
-    originId: StationId,
-    destinationId: StationId,
-    servingLines: Line[],
-  ): Promise<{ firstTomorrow: Departure | null; serviceTomorrow: boolean }> {
-    const schedules = await this.scheduleRepository.findActiveOn(today.next());
-    if (schedules.length === 0) return { firstTomorrow: null, serviceTomorrow: false };
-
-    const trips = (
-      await this.tripRepository.findDeparturesFromStation(
-        originId,
-        new TimeOfDay("00:00:00"),
-        schedules.map((s) => s.id),
-      )
-    ).filter((t) => t.stopsInOrder(originId, destinationId));
-    const runs = await this.runsOf(trips, originId, destinationId, servingLines);
-    return { firstTomorrow: this.board.firstOf(runs), serviceTomorrow: true };
-  }
-
-  private async runsOf(
-    trips: Trip[],
-    originId: StationId,
-    destinationId: StationId,
-    servingLines: Line[],
-  ): Promise<ScheduledRun[]> {
-    const routeIds = [...new Set(trips.map((t) => t.routeId))];
-    const routeLineMap = await this.routeRepository.findLineIdsByRouteIds(routeIds);
-    return trips.flatMap((trip) => {
-      const line = LineAttribution.of(routeLineMap.get(trip.routeId.value), servingLines);
-      return ScheduledRun.fromTrip(trip, originId, destinationId, line) ?? [];
-    });
   }
 
   /** Live data is optional: any failure falls back to scheduled-only. */
@@ -250,4 +204,8 @@ export class GetNextDepartures {
       return [];
     }
   }
+}
+
+function toScheduledRun(run: TimetableRun, servingLines: Line[]): ScheduledRun {
+  return ScheduledRun.fromTimetableRun(run, LineAttribution.of(run.routeLineId, servingLines));
 }

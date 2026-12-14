@@ -1,3 +1,4 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import { RemoveFavoriteJourney } from "./RemoveFavoriteJourney";
 import { makeSavedRepo } from "./journeyTestSupport";
@@ -9,7 +10,7 @@ import { StationId } from "@/core/domain/station/StationId";
 import { UserId } from "@/core/domain/user/UserId";
 
 const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
-const journey = new Journey(new StationId("A"), new StationId("B"));
+const journey = new Journey(StationId.of(TEST_NETWORK, "A"), StationId.of(TEST_NETWORK, "B"));
 
 function setup(saved: SavedJourneys) {
   const repo = makeSavedRepo(saved);
@@ -23,7 +24,9 @@ describe("RemoveFavoriteJourney", () => {
       new SavedJourneys(userId, [{ journey, name: null }]),
     );
 
-    expect(await useCase.execute(userId, "A", "B", "trace-1")).toEqual({ status: "removed" });
+    expect(await useCase.execute(userId, "test:A", "test:B", "trace-1")).toEqual({
+      status: "removed",
+    });
     expect(repo.save).toHaveBeenCalledWith(saved);
     const published = (eventBus.publish as ReturnType<typeof mock>).mock
       .calls[0]![0] as FavoriteJourneyRemoved;
@@ -34,7 +37,7 @@ describe("RemoveFavoriteJourney", () => {
   it("should return not_saved without saving or publishing", async () => {
     const { repo, eventBus, useCase } = setup(SavedJourneys.empty(userId));
 
-    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "not_saved" });
+    expect(await useCase.execute(userId, "test:A", "test:B")).toEqual({ status: "not_saved" });
     expect(repo.save).not.toHaveBeenCalled();
     expect(eventBus.publish).not.toHaveBeenCalled();
   });
@@ -42,6 +45,6 @@ describe("RemoveFavoriteJourney", () => {
   it("should return not_saved when origin equals destination", async () => {
     const { useCase } = setup(SavedJourneys.empty(userId));
 
-    expect(await useCase.execute(userId, "A", "A")).toEqual({ status: "not_saved" });
+    expect(await useCase.execute(userId, "test:A", "test:A")).toEqual({ status: "not_saved" });
   });
 });

@@ -40,7 +40,7 @@ You are the testing specialist for Valencia Transit. You write and maintain test
 ## Key Rules
 - Use `createContainer()` from `@/adapters/container` — NOT a module-level singleton (prevents CONNECTION_ENDED errors)
 - Call `container.dispose()` in `afterAll`
-- **Component test seeding**: always seed data via `repository.save(entity, feedId)` directly. Never use another use case (e.g. `ImportTransitData` + ZIP) to seed data — it creates a hidden cross-use-case dependency that causes unrelated test failures when the importer changes.
+- **Component test seeding**: seed transit data via `timetableStore.replace(...)` and user data via `repository.save(...)` directly. Never use another use case (e.g. `ImportTransitData` + ZIP) to seed data — it creates a hidden cross-use-case dependency that causes unrelated test failures when the importer changes.
 - **Characterisation first**: before a refactor moves behaviour, pin it with component tests that go through one normalising helper (see `tests/component/search-departures-characterisation.test.ts`), so only the helper changes with the API.
 - **Dates through `ServiceCalendar`**: build with `serviceInstant(dateStr, timeStr)` from `tests/helpers/serviceTime`, never a hand-computed UTC offset or `new Date().toISOString()` for "today" — both break silently across a DST change.
 
@@ -55,18 +55,17 @@ You are the testing specialist for Valencia Transit. You write and maintain test
 - `beforeEach`: ensures a clean slate before each test
 - `afterAll`: prevents leaving dirty state in the DB after the last test in the file
 
-### Table ownership per repository
+### Table ownership per adapter
 
-| Repository | Tables to clear in beforeEach |
-|-----------|-------------------------------|
-| `StationRepository` | `stations` |
-| `RouteRepository` | `route_stations`, `routes`, `lines`, `stations` |
-| `LineRepository` | `line_stations`, `lines`, `stations` |
-| `ScheduleRepository` | `schedule_exceptions`, `schedules` |
-| `TripRepository` | `passing_times`, `trips`, `schedule_exceptions`, `schedules`, `line_stations`, `route_stations`, `routes`, `lines`, `stations` |
+| Adapter | Tables to clear in beforeEach |
+|---------|-------------------------------|
+| `TimetableStore`, `TimetableQuery`, `StationDirectory`, `LineCatalog` | all transit tables: `clearDatabase(db)` (seed through `timetableStore.replace`) |
 | `SystemEventRepository` | `system_events` |
 | `UserRepository` | `users` (`user_identities` cascades) |
+| `SavedJourneysRepository` | `saved_journeys`, `users` |
 | `AnalyticsEventRepository` | `analytics_events` |
+
+- **Multi-network**: build ids with `StationId.of(network, code)` (`TEST_NETWORK` in core tests). When a feature touches lookups, add a case with two networks sharing the same codes to prove they don't collide.
 
 ## Test Location Convention
 

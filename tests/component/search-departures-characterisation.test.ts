@@ -3,7 +3,7 @@ import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { DepartureView as DepartureData } from "@/core/application/query/DepartureView";
 import { createContainer, type Container } from "@/adapters/container";
-import { StationRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/StationRepositoryDrizzle";
+import { StationDirectoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/StationDirectoryDrizzle";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import {
   FgvApiClient,
@@ -23,8 +23,9 @@ import {
   fgvStationIds,
   analyticsEvents,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 const LINK_FEED_ID = "metrovalencia";
 const MONDAY = "2024-06-03";
 const FRIDAY = "2024-06-07";
@@ -197,18 +198,17 @@ describe("departure search characterisation", () => {
   function buildGetNextDepartures(fetchFn?: FgvFetch): GetNextDepartures {
     const provider = fetchFn
       ? new LiveDepartureProviderFgv(
+          METRO,
           container.liveStationLinkRepository,
           new FgvApiClient(fetchFn, "https://fgv.test/api", 50),
         )
       : undefined;
     return new GetNextDepartures(
-      new StationRepositoryDrizzle(container.db),
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+      new StationDirectoryDrizzle(container.db),
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
       provider,
     );
   }
@@ -230,7 +230,7 @@ describe("departure search characterisation", () => {
     });
     const context = { channel: "telegram" } as const;
     const resolve = new ResolveStation(
-      new StationRepositoryDrizzle(container.db),
+      new StationDirectoryDrizzle(container.db),
       container.eventBus,
     );
 
@@ -636,8 +636,8 @@ describe("departure search characterisation", () => {
       expect(await storedEvents(1)).toEqual([
         expect.objectContaining({
           type: "departure.searched",
-          originStationId: "ST1",
-          destinationStationId: "ST2",
+          originStationId: "metrovalencia:ST1",
+          destinationStationId: "metrovalencia:ST2",
           resultsCount: 2,
           source: "scheduled",
           mode: "command",
@@ -695,8 +695,8 @@ describe("departure search characterisation", () => {
         ].sort(),
       );
       expect(events.find((e) => e.reason === "not_connected")).toMatchObject({
-        originStationId: "ST1",
-        destinationStationId: "ST3",
+        originStationId: "metrovalencia:ST1",
+        destinationStationId: "metrovalencia:ST3",
       });
     });
 

@@ -4,7 +4,7 @@ import type { LineWithTerminals } from "@/core/application/query/ListLines";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 
 function makeLine(id: string): LineWithTerminals["line"] {
-  return { id: { value: id } } as LineWithTerminals["line"];
+  return { id: { code: id, value: `metrovalencia:${id}` } } as LineWithTerminals["line"];
 }
 
 function makeListLinesResult(): LineWithTerminals[] {
@@ -63,8 +63,8 @@ describe("lineHandler", () => {
     ];
 
     const buttons = opts.reply_markup.inline_keyboard.map((row) => row[0]!);
-    expect(buttons[0]!.callback_data).toBe("li|3");
-    expect(buttons[1]!.callback_data).toBe("li|1");
+    expect(buttons[0]!.callback_data).toBe("li|metrovalencia:3");
+    expect(buttons[1]!.callback_data).toBe("li|metrovalencia:1");
   });
 
   it("should include terminal names in button text", async () => {

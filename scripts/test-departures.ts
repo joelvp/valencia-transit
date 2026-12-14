@@ -9,12 +9,12 @@
  *   bun run scripts/test-departures.ts "Xàtiva" "Colón" 2026-03-19 00:30
  *
  * Date/time (either, both, or neither) default to "now" — always resolved
- * in the configured timezone (ServiceCalendar), never the machine's own.
+ * in the first configured network's timezone (ServiceCalendar), never the machine's own.
  */
 
 import "@/config/logger";
 import { createContainer } from "@/adapters/container";
-import type { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
+import type { ServiceCalendar } from "@/core/domain/time/ServiceCalendar";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
@@ -71,17 +71,17 @@ await initI18n();
 const t = getT("es");
 
 const container = createContainer();
-const now = resolveNow(container.serviceCalendar, dateArg, timeArg);
+// The date/time arguments are read on the first network's clock.
+const serviceCalendar = container.networkCatalog.all()[0]!.calendar();
+const now = resolveNow(serviceCalendar, dateArg, timeArg);
 
-const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
+const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
 const getNextDepartures = new GetNextDepartures(
-  container.stationRepository,
-  container.lineRepository,
-  container.scheduleRepository,
-  container.tripRepository,
-  container.routeRepository,
+  container.stationDirectory,
+  container.lineCatalog,
+  container.timetableQuery,
+  container.networkCatalog,
   container.eventBus,
-  container.serviceCalendar,
   container.publicConfig.liveDepartures.enabled ? container.liveDepartureProvider : undefined,
 );
 
@@ -89,8 +89,8 @@ log.info(
   {
     origin: originArg,
     destination: destinationArg,
-    queryDate: container.serviceCalendar.serviceDateOf(now).value,
-    queryTime: container.serviceCalendar.timeOfDayOf(now).value,
+    queryDate: serviceCalendar.serviceDateOf(now).value,
+    queryTime: serviceCalendar.timeOfDayOf(now).value,
   },
   "Searching departures",
 );

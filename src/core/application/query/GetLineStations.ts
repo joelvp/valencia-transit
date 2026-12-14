@@ -1,7 +1,8 @@
 import type { UsageContext } from "@/core/application/analytics/UsageContext";
 import type { Line } from "@/core/domain/line/Line";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
+import { LineId } from "@/core/domain/line/LineId";
+import type { LineCatalog } from "@/core/domain/line/LineCatalog";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { LineStationsViewed } from "@/core/application/analytics/LineStationsViewed";
 
@@ -20,18 +21,18 @@ export interface GetLineStationsResult {
 
 export class GetLineStations {
   constructor(
-    private readonly lineRepository: LineRepository,
-    private readonly stationRepository: StationRepository,
+    private readonly lineCatalog: LineCatalog,
+    private readonly stationDirectory: StationDirectory,
     private readonly eventBus: EventBus,
   ) {}
 
   async execute(lineId: string, context: UsageContext): Promise<GetLineStationsResult | null> {
-    const [lines, stations] = await Promise.all([
-      this.lineRepository.findAll(),
-      this.stationRepository.findAll(),
+    const parsedId = LineId.tryParse(lineId);
+    if (!parsedId) return null;
+    const [line, stations] = await Promise.all([
+      this.lineCatalog.findById(parsedId),
+      this.stationDirectory.findAll(),
     ]);
-
-    const line = lines.find((l) => l.id.value === lineId);
     if (!line) return null;
 
     const stationMap = new Map<string, { name: string; latitude: number; longitude: number }>();

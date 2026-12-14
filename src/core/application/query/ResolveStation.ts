@@ -3,7 +3,7 @@ import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import { StationDisambiguationShown } from "@/core/application/analytics/StationDisambiguationShown";
 import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
 import type { EventBus } from "@/core/application/event/EventBus";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import { toStationView, type StationView } from "./StationView";
 
 export type ResolveStationResult =
@@ -23,7 +23,7 @@ const MAX_CANDIDATES = 5;
 
 export class ResolveStation {
   constructor(
-    private readonly stationRepository: StationRepository,
+    private readonly stationDirectory: StationDirectory,
     private readonly eventBus: EventBus,
   ) {}
 
@@ -47,10 +47,13 @@ export class ResolveStation {
   }
 
   private async resolve(name: string): Promise<ResolveStationResult> {
-    const exact = await this.stationRepository.findByName(name);
-    if (exact) return { type: "found", station: toStationView(exact) };
+    const exact = await this.stationDirectory.findByName(name);
+    if (exact.length === 1) return { type: "found", station: toStationView(exact[0]!) };
+    if (exact.length > 1) {
+      return { type: "ambiguous", candidates: exact.slice(0, MAX_CANDIDATES).map(toStationView) };
+    }
 
-    const results = await this.stationRepository.searchByName(name);
+    const results = await this.stationDirectory.searchByName(name);
     if (results.length === 1) return { type: "found", station: toStationView(results[0]!) };
     if (results.length > 1) {
       return { type: "ambiguous", candidates: results.slice(0, MAX_CANDIDATES).map(toStationView) };

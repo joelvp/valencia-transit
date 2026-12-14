@@ -14,7 +14,7 @@ import { UserId } from "@/core/domain/user/UserId";
 import { UserIdentity } from "@/core/domain/user/UserIdentity";
 import { stations, savedJourneys, users } from "@/adapters/out/persistence/drizzle/schema";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 const STATION_IDS = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"];
 const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
 
@@ -50,12 +50,12 @@ describe("Saved journeys Component Test", () => {
     // No-op bus: the real one persists events asynchronously and would race with TRUNCATE.
     const eventBus: EventBus = { publish: () => Promise.resolve() };
     const repo = container.savedJourneysRepository;
-    add = new AddFavoriteJourney(repo, container.stationRepository, eventBus);
+    add = new AddFavoriteJourney(repo, container.stationDirectory, eventBus);
     remove = new RemoveFavoriteJourney(repo, eventBus);
     remember = new RecordJourneySearch(repo);
     rename = new RenameFavoriteJourney(repo);
     moveUp = new MoveFavoriteJourneyUp(repo);
-    list = new ListSavedJourneys(repo, container.stationRepository);
+    list = new ListSavedJourneys(repo, container.stationDirectory);
   });
 
   afterAll(async () => {
@@ -64,15 +64,19 @@ describe("Saved journeys Component Test", () => {
   });
 
   it("should add a favourite and list it with station names", async () => {
-    expect((await add.execute(userId, "S1", "S2")).status).toBe("added");
-    expect((await add.execute(userId, "S1", "S2")).status).toBe("already_saved");
+    expect((await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2")).status).toBe(
+      "added",
+    );
+    expect((await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2")).status).toBe(
+      "already_saved",
+    );
 
     const { favorites } = await list.execute(userId);
     expect(favorites).toEqual([
       {
-        originId: "S1",
+        originId: "metrovalencia:S1",
         originName: "Station S1",
-        destinationId: "S2",
+        destinationId: "metrovalencia:S2",
         destinationName: "Station S2",
         name: null,
       },
@@ -80,56 +84,82 @@ describe("Saved journeys Component Test", () => {
   });
 
   it("should reject a seventh favourite with limit_reached", async () => {
-    for (const dest of ["S2", "S3", "S4", "S5", "S6", "S7"]) {
-      expect((await add.execute(userId, "S1", dest)).status).toBe("added");
+    for (const dest of [
+      "metrovalencia:S2",
+      "metrovalencia:S3",
+      "metrovalencia:S4",
+      "metrovalencia:S5",
+      "metrovalencia:S6",
+      "metrovalencia:S7",
+    ]) {
+      expect((await add.execute(userId, "metrovalencia:S1", dest)).status).toBe("added");
     }
-    expect((await add.execute(userId, "S1", "S8")).status).toBe("limit_reached");
+    expect((await add.execute(userId, "metrovalencia:S1", "metrovalencia:S8")).status).toBe(
+      "limit_reached",
+    );
     expect((await list.execute(userId)).favorites).toHaveLength(6);
   });
 
   it("should remove a favourite and report not_saved when it is already gone", async () => {
-    await add.execute(userId, "S1", "S2");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
 
-    expect((await remove.execute(userId, "S1", "S2")).status).toBe("removed");
-    expect((await remove.execute(userId, "S1", "S2")).status).toBe("not_saved");
+    expect((await remove.execute(userId, "metrovalencia:S1", "metrovalencia:S2")).status).toBe(
+      "removed",
+    );
+    expect((await remove.execute(userId, "metrovalencia:S1", "metrovalencia:S2")).status).toBe(
+      "not_saved",
+    );
     expect((await list.execute(userId)).favorites).toHaveLength(0);
   });
 
   it("should keep the 5 most recent journeys, newest first", async () => {
-    for (const dest of ["S2", "S3", "S4", "S5", "S6", "S7"]) {
-      await remember.execute(userId, "S1", dest);
+    for (const dest of [
+      "metrovalencia:S2",
+      "metrovalencia:S3",
+      "metrovalencia:S4",
+      "metrovalencia:S5",
+      "metrovalencia:S6",
+      "metrovalencia:S7",
+    ]) {
+      await remember.execute(userId, "metrovalencia:S1", dest);
     }
 
     const { recents } = await list.execute(userId);
-    expect(recents.map((j) => j.destinationId)).toEqual(["S7", "S6", "S5", "S4", "S3"]);
+    expect(recents.map((j) => j.destinationId)).toEqual([
+      "metrovalencia:S7",
+      "metrovalencia:S6",
+      "metrovalencia:S5",
+      "metrovalencia:S4",
+      "metrovalencia:S3",
+    ]);
   });
 
   it("should exclude favourites from recents", async () => {
-    await add.execute(userId, "S1", "S2");
-    await remember.execute(userId, "S1", "S2");
-    await remember.execute(userId, "S1", "S3");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
+    await remember.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
+    await remember.execute(userId, "metrovalencia:S1", "metrovalencia:S3");
 
     const { favorites, recents } = await list.execute(userId);
-    expect(favorites.map((j) => j.destinationId)).toEqual(["S2"]);
-    expect(recents.map((j) => j.destinationId)).toEqual(["S3"]);
+    expect(favorites.map((j) => j.destinationId)).toEqual(["metrovalencia:S2"]);
+    expect(recents.map((j) => j.destinationId)).toEqual(["metrovalencia:S3"]);
   });
 
   it("should skip journeys whose station no longer exists", async () => {
-    await add.execute(userId, "S1", "S2");
-    await add.execute(userId, "S1", "S3");
-    await remember.execute(userId, "S1", "S4");
-    await remember.execute(userId, "S5", "S6");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S3");
+    await remember.execute(userId, "metrovalencia:S1", "metrovalencia:S4");
+    await remember.execute(userId, "metrovalencia:S5", "metrovalencia:S6");
     await container.db.delete(stations).where(eq(stations.id, "S2"));
     await container.db.delete(stations).where(eq(stations.id, "S4"));
 
     const { favorites, recents } = await list.execute(userId);
-    expect(favorites.map((j) => j.destinationId)).toEqual(["S3"]);
-    expect(recents.map((j) => j.destinationId)).toEqual(["S6"]);
+    expect(favorites.map((j) => j.destinationId)).toEqual(["metrovalencia:S3"]);
+    expect(recents.map((j) => j.destinationId)).toEqual(["metrovalencia:S6"]);
   });
 
   it("should cascade-delete saved journeys when the user is deleted", async () => {
-    await add.execute(userId, "S1", "S2");
-    await remember.execute(userId, "S1", "S3");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
+    await remember.execute(userId, "metrovalencia:S1", "metrovalencia:S3");
     expect((await container.db.select().from(savedJourneys)).length).toBeGreaterThan(0);
 
     await container.db.delete(users).where(eq(users.id, userId.value));
@@ -138,22 +168,27 @@ describe("Saved journeys Component Test", () => {
   });
 
   it("should persist a favourite name and its order across reloads", async () => {
-    await add.execute(userId, "S1", "S2");
-    await add.execute(userId, "S1", "S3");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S2");
+    await add.execute(userId, "metrovalencia:S1", "metrovalencia:S3");
 
-    expect((await rename.execute(userId, "S1", "S3", "  Trabajo ")).status).toBe("renamed");
-    expect((await moveUp.execute(userId, "S1", "S3")).status).toBe("moved");
+    expect(
+      (await rename.execute(userId, "metrovalencia:S1", "metrovalencia:S3", "  Trabajo ")).status,
+    ).toBe("renamed");
+    expect((await moveUp.execute(userId, "metrovalencia:S1", "metrovalencia:S3")).status).toBe(
+      "moved",
+    );
 
     const { favorites } = await list.execute(userId);
     expect(favorites.map((j) => [j.destinationId, j.name])).toEqual([
-      ["S3", "Trabajo"],
-      ["S2", null],
+      ["metrovalencia:S3", "Trabajo"],
+      ["metrovalencia:S2", null],
     ]);
   });
 
   it("should suggest saving after repeated searches, only once", async () => {
     const outcomes = [];
-    for (let i = 0; i < 6; i++) outcomes.push(await remember.execute(userId, "S1", "S2"));
+    for (let i = 0; i < 6; i++)
+      outcomes.push(await remember.execute(userId, "metrovalencia:S1", "metrovalencia:S2"));
 
     expect(outcomes.filter((o) => o.suggestFavorite)).toHaveLength(1);
   });

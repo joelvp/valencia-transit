@@ -5,15 +5,18 @@ import type { PublicConfig } from "@/config/environments";
 import { createSqlConnection } from "@/config/database";
 import { logger } from "@/config/logger";
 import type { LiveRoute } from "@/config/environments";
-import { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
+import { NetworkCatalogConfig } from "@/adapters/out/network/NetworkCatalogConfig";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
+import type { TimetableStore } from "@/core/domain/timetable/TimetableStore";
+import type { TimetableQuery } from "@/core/domain/timetable/TimetableQuery";
 import { createDatabase } from "@/adapters/out/persistence/drizzle/db";
 import type { AppDatabase } from "@/adapters/out/persistence/drizzle/db";
 import { TransactionManagerDrizzle } from "@/adapters/out/persistence/drizzle/TransactionManagerDrizzle";
-import { StationRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/StationRepositoryDrizzle";
-import { LineRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/LineRepositoryDrizzle";
-import { RouteRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/RouteRepositoryDrizzle";
-import { ScheduleRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/ScheduleRepositoryDrizzle";
-import { TripRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TripRepositoryDrizzle";
+import { StationDirectoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/StationDirectoryDrizzle";
+import { LineCatalogDrizzle } from "@/adapters/out/persistence/drizzle/repositories/LineCatalogDrizzle";
+import { TimetableStoreDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TimetableStoreDrizzle";
+import { TimetableQueryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TimetableQueryDrizzle";
 import { SystemEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/SystemEventRepositoryDrizzle";
 import { AnalyticsEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AnalyticsEventRepositoryDrizzle";
 import { UserRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/UserRepositoryDrizzle";
@@ -23,11 +26,8 @@ import type { SystemEventRepository } from "@/core/application/event/SystemEvent
 import { PersistSystemEventsSubscriber } from "@/core/application/event/PersistSystemEventsSubscriber";
 import { PersistAnalyticsEventsSubscriber } from "@/core/application/analytics/PersistAnalyticsEventsSubscriber";
 import { InMemoryEventBus } from "@/adapters/out/event-bus/InMemoryEventBus";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { RouteRepository } from "@/core/domain/route/RouteRepository";
-import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
-import type { TripRepository } from "@/core/domain/trip/TripRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
+import type { LineCatalog } from "@/core/domain/line/LineCatalog";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
 import {
   FgvApiClient,
@@ -44,21 +44,20 @@ import { NotifyAdminOfLiveHealthSubscriber } from "@/core/application/event/Noti
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import { FgvLiveStationCatalog } from "@/adapters/out/live-departures/provider-fgv/FgvLiveStationCatalog";
 import { FgvStationIdRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/FgvStationIdRepositoryDrizzle";
-import type { LiveDepartureProvider } from "@/core/domain/shared/LiveDepartureProvider";
-import type { LiveStationCatalog } from "@/core/domain/shared/LiveStationCatalog";
-import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
+import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
+import type { LiveStationCatalog } from "@/core/domain/live/LiveStationCatalog";
+import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 
 export interface Container {
   secrets: Secrets;
   publicConfig: PublicConfig;
-  serviceCalendar: ServiceCalendar;
-  stationRepository: StationRepository;
-  lineRepository: LineRepository;
-  routeRepository: RouteRepository;
-  scheduleRepository: ScheduleRepository;
-  tripRepository: TripRepository;
+  networkCatalog: NetworkCatalog;
+  stationDirectory: StationDirectory;
+  lineCatalog: LineCatalog;
+  timetableQuery: TimetableQuery;
+  timetableStore: TimetableStore;
   userRepository: UserRepository;
   savedJourneysRepository: SavedJourneysRepository;
   eventBus: EventBus;
@@ -76,19 +75,21 @@ export interface Container {
   dispose(): Promise<void>;
 }
 
+/** FGV only serves Metrovalencia; per-network live providers come with phase 3. */
+const METROVALENCIA = new NetworkId("metrovalencia");
+
 export function createContainer(): Container {
   const secrets = loadSecrets();
   const publicConfig = loadPublicConfig(secrets.APP_ENV);
-  const serviceCalendar = new ServiceCalendar(publicConfig.timezone);
+  const networkCatalog = new NetworkCatalogConfig(publicConfig.networks);
   const sql = createSqlConnection(secrets.DATABASE_URL);
   const transactionManager = new TransactionManagerDrizzle(createDatabase(sql));
   const db = transactionManager.transactionAwareDb();
 
-  const stationRepository = new StationRepositoryDrizzle(db);
-  const lineRepository = new LineRepositoryDrizzle(db);
-  const routeRepository = new RouteRepositoryDrizzle(db);
-  const scheduleRepository = new ScheduleRepositoryDrizzle(db);
-  const tripRepository = new TripRepositoryDrizzle(db);
+  const stationDirectory = new StationDirectoryDrizzle(db);
+  const lineCatalog = new LineCatalogDrizzle(db);
+  const timetableQuery = new TimetableQueryDrizzle(db);
+  const timetableStore = new TimetableStoreDrizzle(db, transactionManager);
   const systemEventRepository = new SystemEventRepositoryDrizzle(db);
   const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
   const userRepository = new UserRepositoryDrizzle(db);
@@ -124,7 +125,7 @@ export function createContainer(): Container {
   const liveStationCatalog = new FgvLiveStationCatalog(
     new FgvApiClient(fetchers[startRoute]!, FGV_BASE_URL, 30_000),
   );
-  const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, "metrovalencia");
+  const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, METROVALENCIA);
   const clients: Partial<Record<LiveRoute, FgvApiClient>> = {};
   for (const [name, routeFetch] of Object.entries(fetchers) as [LiveRoute, FgvFetch][]) {
     clients[name] = new FgvApiClient(
@@ -139,17 +140,20 @@ export function createContainer(): Container {
     liveHealthMonitor,
     eventBus,
   );
-  const liveDepartureProvider = new LiveDepartureProviderFgv(liveStationLinkRepository, liveRouter);
+  const liveDepartureProvider = new LiveDepartureProviderFgv(
+    METROVALENCIA,
+    liveStationLinkRepository,
+    liveRouter,
+  );
 
   return {
     secrets,
     publicConfig,
-    serviceCalendar,
-    stationRepository,
-    lineRepository,
-    routeRepository,
-    scheduleRepository,
-    tripRepository,
+    networkCatalog,
+    stationDirectory,
+    lineCatalog,
+    timetableQuery,
+    timetableStore,
     userRepository,
     savedJourneysRepository,
     eventBus,

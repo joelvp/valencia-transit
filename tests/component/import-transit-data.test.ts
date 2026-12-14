@@ -3,12 +3,16 @@ import AdmZip from "adm-zip";
 import { writeFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { GtfsParser } from "@/adapters/out/transit-data/GtfsParser";
+import { GtfsParser } from "@/adapters/out/transit-data/gtfs/GtfsParser";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+import { StationId } from "@/core/domain/station/StationId";
+import { ServiceDate } from "@/core/domain/time/ServiceDate";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 import { ImportTransitData } from "@/core/application/import/ImportTransitData";
 import { createContainer, type Container } from "@/adapters/container";
 import { clearDatabase } from "../helpers/db";
 
-const TEST_FEED_ID = "test-feed";
+const NETWORK = new NetworkId("metrovalencia");
 
 /**
  * Creates a minimal valid GTFS ZIP buffer in memory.
@@ -81,98 +85,87 @@ describe("ImportTransitData Component Test", () => {
     await container.dispose();
   });
 
-  it("should parse GTFS ZIP and return valid data structure", () => {
-    const parser = new GtfsParser();
-
-    // Write zip to temp file since AdmZip requires a file path
-    const tempPath = join(tmpdir(), "test-gtfs.zip");
+  function parseMinimalGtfs(network = NETWORK) {
+    const tempPath = join(tmpdir(), `test-gtfs-${network.value}-${process.pid}.zip`);
     writeFileSync(tempPath, zipBuffer);
+    try {
+      return new GtfsParser().parse(tempPath, network);
+    } finally {
+      unlinkSync(tempPath);
+    }
+  }
 
-    const gtfsData = parser.parse(tempPath);
+  function importUseCase(): ImportTransitData {
+    return new ImportTransitData(
+      container.timetableStore,
+      container.networkCatalog,
+      container.eventBus,
+    );
+  }
 
-    expect(gtfsData.stations).toHaveLength(2);
-    expect(gtfsData.schedules).toHaveLength(1);
-    expect(gtfsData.trips).toHaveLength(2);
+  it("should parse GTFS ZIP into a network timetable", () => {
+    const timetable = parseMinimalGtfs();
 
-    // Clean up temp file
-    unlinkSync(tempPath);
+    expect(timetable.network.value).toBe("metrovalencia");
+    expect(timetable.stations).toHaveLength(2);
+    expect(timetable.schedules).toHaveLength(1);
+    expect(timetable.trips).toHaveLength(2);
   });
 
-  it("should import GTFS data into database without errors", async () => {
-    const parser = new GtfsParser();
+  it("should import GTFS data into the database and report the counts", async () => {
+    const result = await importUseCase().execute(parseMinimalGtfs());
 
-    // Write zip to temp file
-    const tempPath = join(tmpdir(), "test-gtfs-import.zip");
-    writeFileSync(tempPath, zipBuffer);
-
-    // Parse
-    const gtfsData = parser.parse(tempPath);
-
-    // Import using real use case (no mocks)
-    const importUseCase = new ImportTransitData(
-      container.stationRepository,
-      container.routeRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.eventBus,
-      container.transactionManager,
-    );
-
-    const summary = await importUseCase.execute(gtfsData, TEST_FEED_ID);
-
-    // Verify summary structure
-    expect(summary).toHaveProperty("feedId");
-    expect(summary).toHaveProperty("stationsImported");
-    expect(summary).toHaveProperty("linesImported");
-    expect(summary).toHaveProperty("schedulesImported");
-    expect(summary).toHaveProperty("tripsImported");
-
-    // Verify data counts
-    expect(summary.feedId).toBe(TEST_FEED_ID);
-    expect(summary.stationsImported).toBeGreaterThan(0);
-    expect(summary.linesImported).toBeGreaterThan(0);
-    expect(summary.schedulesImported).toBeGreaterThan(0);
-    expect(summary.tripsImported).toBeGreaterThan(0);
-
-    // Verify actual counts match expected
-    expect(summary.stationsImported).toBe(2);
-    expect(summary.linesImported).toBe(1); // 1 route_id = 1 line
-    expect(summary.schedulesImported).toBe(1);
-    expect(summary.tripsImported).toBe(2);
-
-    // Clean up temp file
-    unlinkSync(tempPath);
+    expect(result.type).toBe("imported");
+    if (result.type !== "imported") return;
+    expect(result.summary).toEqual({
+      network: "metrovalencia",
+      stationsImported: 2,
+      routesImported: 1,
+      linesImported: 1, // 1 route_id = 1 line
+      schedulesImported: 1,
+      tripsImported: 2,
+    });
   });
 
-  it("should replace existing data when re-importing same feed", async () => {
-    const parser = new GtfsParser();
-    const tempPath = join(tmpdir(), "test-gtfs-reimport.zip");
-    writeFileSync(tempPath, zipBuffer);
+  it("should make the imported timetable queryable end to end", async () => {
+    await importUseCase().execute(parseMinimalGtfs());
 
-    const gtfsData = parser.parse(tempPath);
-    const importUseCase = new ImportTransitData(
-      container.stationRepository,
-      container.routeRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.eventBus,
-      container.transactionManager,
+    const colon = StationId.of(NETWORK, "ST1");
+    const xativa = StationId.of(NETWORK, "ST2");
+    const monday = new ServiceDate("2024-06-03");
+
+    expect((await container.stationDirectory.findAll()).map((s) => s.id.value).sort()).toEqual([
+      "metrovalencia:ST1",
+      "metrovalencia:ST2",
+    ]);
+    const runs = await container.timetableQuery.runsBetween(
+      colon,
+      xativa,
+      monday,
+      new TimeOfDay("05:00:00"),
     );
+    expect(runs.map((r) => [r.departsAt.value, r.routeLineId?.value])).toEqual([
+      ["06:00:00", "metrovalencia:1"],
+    ]);
+    expect((await container.lineCatalog.servingBoth(colon, xativa)).map((l) => l.id.value)).toEqual(
+      ["metrovalencia:1"],
+    );
+  });
 
-    // First import
-    const summary1 = await importUseCase.execute(gtfsData, TEST_FEED_ID);
-    expect(summary1.stationsImported).toBe(2);
+  it("should replace existing data when re-importing the same network", async () => {
+    const timetable = parseMinimalGtfs();
 
-    // Re-import same data
-    const summary2 = await importUseCase.execute(gtfsData, TEST_FEED_ID);
-    expect(summary2.stationsImported).toBe(2);
+    await importUseCase().execute(timetable);
+    const second = await importUseCase().execute(timetable);
 
-    // Should not duplicate - count should remain the same
-    const stations = await container.stationRepository.findAll();
-    expect(stations.length).toBe(2);
+    expect(second.type).toBe("imported");
+    expect(await container.stationDirectory.findAll()).toHaveLength(2);
+  });
 
-    unlinkSync(tempPath);
+  it("should reject a network that is not declared in config and store nothing", async () => {
+    const result = await importUseCase().execute(parseMinimalGtfs(new NetworkId("atlantis")));
+
+    expect(result).toEqual({ type: "unknown_network", network: "atlantis" });
+    expect(await container.stationDirectory.findAll()).toHaveLength(0);
   });
 });

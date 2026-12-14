@@ -1,3 +1,4 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { SavedJourneys } from "./SavedJourneys.ts";
 import { Journey } from "./Journey.ts";
@@ -8,7 +9,8 @@ import { StationId } from "@/core/domain/station/StationId.ts";
 import { UserId } from "@/core/domain/user/UserId.ts";
 
 const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
-const j = (o: string, d: string) => new Journey(new StationId(o), new StationId(d));
+const j = (o: string, d: string) =>
+  new Journey(StationId.of(TEST_NETWORK, o), StationId.of(TEST_NETWORK, d));
 const fav = (o: string, d: string, name: string | null = null) => ({
   journey: j(o, d),
   name: name ? new FavoriteName(name) : null,
@@ -19,7 +21,7 @@ const rec = (o: string, d: string, searchCount = 1, suggested = false) => ({
   suggested,
 });
 const ids = (list: readonly { journey: Journey }[]) =>
-  list.map((x) => `${x.journey.originId.value}>${x.journey.destinationId.value}`);
+  list.map((x) => `${x.journey.originId.code}>${x.journey.destinationId.code}`);
 
 describe("SavedJourneys", () => {
   it("should start empty", () => {
@@ -45,8 +47,8 @@ describe("SavedJourneys", () => {
     expect(first).toBeInstanceOf(FavoriteJourneyAdded);
     expect([first.userId, first.originStationId, first.destinationStationId]).toEqual([
       userId.value,
-      "A",
-      "B",
+      "test:A",
+      "test:B",
     ]);
   });
 
@@ -102,7 +104,7 @@ describe("SavedJourneys", () => {
     const s = SavedJourneys.empty(userId);
     for (let i = 0; i < SavedJourneys.MAX_RECENTS + 2; i++) s.remember(j(`O${i}`, "Z"));
     expect(s.recents).toHaveLength(SavedJourneys.MAX_RECENTS);
-    expect(s.recents[0]!.journey.originId.value).toBe(`O${SavedJourneys.MAX_RECENTS + 1}`);
+    expect(s.recents[0]!.journey.originId.code).toBe(`O${SavedJourneys.MAX_RECENTS + 1}`);
   });
 
   it("should add favorites without a name", () => {

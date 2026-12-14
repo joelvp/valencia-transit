@@ -1,3 +1,4 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { DepartureBoard } from "./DepartureBoard";
 import { Departure } from "./Departure";
@@ -5,19 +6,11 @@ import { LineRef } from "./LineRef";
 import { ScheduledRun } from "./ScheduledRun";
 import { LineId } from "@/core/domain/line/LineId";
 import { LineColor } from "@/core/domain/line/LineColor";
-import { LiveArrival } from "@/core/domain/shared/LiveArrival";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
-import { StationId } from "@/core/domain/station/StationId";
-import { Trip } from "@/core/domain/trip/Trip";
-import { TripId } from "@/core/domain/trip/TripId";
-import { RouteId } from "@/core/domain/route/RouteId";
-import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
-import { PassingTime } from "@/core/domain/trip/PassingTime";
+import { LiveArrival } from "@/core/domain/live/LiveArrival";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
-const O = new StationId("O");
-const D = new StationId("D");
-const L1 = new LineRef(new LineId("1"), new LineColor("FF0000"));
-const L2 = new LineRef(new LineId("2"));
+const L1 = new LineRef(LineId.of(TEST_NETWORK, "1"), new LineColor("FF0000"));
+const L2 = new LineRef(LineId.of(TEST_NETWORK, "2"));
 const tod = (hhmm: string) => new TimeOfDay(`${hhmm}:00`);
 const NOW = tod("10:00");
 
@@ -29,21 +22,14 @@ function run(
   const [h, m] = depart.split(":").map(Number);
   const total = h! * 60 + m! + duration;
   const arrive = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-  const trip = new Trip(
-    new TripId(`T${depart}`),
-    new RouteId("R"),
-    new ScheduleId("S"),
-    [
-      new PassingTime(O, tod(depart), tod(depart), 1),
-      new PassingTime(D, tod(arrive), tod(arrive), 2),
-    ],
-    headsign,
+  return ScheduledRun.fromTimetableRun(
+    { departsAt: tod(depart), arrivesAt: tod(arrive), routeLineId: null, headsign },
+    line,
   );
-  return ScheduledRun.fromTrip(trip, O, D, line)!;
 }
 
 const live = (minutes: number, headsign: string | null = "Xàtiva", line = "1") =>
-  new LiveArrival(new LineId(line), headsign, minutes);
+  new LiveArrival(LineId.of(TEST_NETWORK, line), headsign, minutes);
 
 const board = new DepartureBoard();
 const input = (over: Partial<Parameters<DepartureBoard["build"]>[0]> = {}) => ({

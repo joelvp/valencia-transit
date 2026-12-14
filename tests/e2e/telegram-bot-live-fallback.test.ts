@@ -29,8 +29,9 @@ import {
   passingTimes,
   fgvStationIds,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 const LINK_FEED_ID = "metrovalencia";
 
 function makeCommandUpdate(text: string, chatId = 1): Update {
@@ -59,6 +60,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
     container = createContainer();
 
     const provider = new LiveDepartureProviderFgv(
+      METRO,
       container.liveStationLinkRepository,
       new FgvApiClient(
         (url, init) => {
@@ -70,13 +72,11 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
       ),
     );
     const getNextDepartures = new GetNextDepartures(
-      container.stationRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
       provider,
     );
     const fakeBotInfo = {
@@ -91,14 +91,10 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
 
     bot = new TelegramBot(
       "fake-token-for-testing",
-      new ResolveStation(container.stationRepository, container.eventBus),
+      new ResolveStation(container.stationDirectory, container.eventBus),
       getNextDepartures,
-      new ListLines(container.lineRepository, container.stationRepository, container.eventBus),
-      new GetLineStations(
-        container.lineRepository,
-        container.stationRepository,
-        container.eventBus,
-      ),
+      new ListLines(container.lineCatalog, container.stationDirectory, container.eventBus),
+      new GetLineStations(container.lineCatalog, container.stationDirectory, container.eventBus),
       container.eventBus,
       new IdentifyUser(container.userRepository, container.eventBus),
       new ChangeUserLanguage(container.userRepository, container.eventBus),
@@ -170,7 +166,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         endDate: "2099-12-31",
       },
     ]);
-    const today = container.serviceCalendar.serviceDateOf(new Date()).value;
+    const today = container.networkCatalog.find(METRO)!.calendar().serviceDateOf(new Date()).value;
     await container.db
       .insert(scheduleExceptions)
       .values([{ scheduleId: "WD", feedId: FEED_ID, date: today, isActive: true }]);

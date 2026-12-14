@@ -28,7 +28,7 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 - Create/modify aggregates, entities, value objects
 - Design events and event flows (domain, application and analytics: see `event-design`)
 - Ensure dependency rules: domain imports NOTHING external
-- Wire new components in src/adapters/container.ts
+- Define ports; the adapters agent implements and wires them
 
 ## Skill Routing
 
@@ -46,14 +46,24 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
   discriminated-union results, no exceptions for expected outcomes (see `new-usecase`).
 - Simple string VOs extend `StringValueObject` — no individual tests needed
 - VOs with computation/comparison logic need their own tests
-- Cross-aggregate VOs live in `core/domain/shared/` (being split into modules: see
-  `docs/plan/architecture-refactor.md`)
+- **Networks**: every transit concept belongs to a network (`NetworkId`). `StationId`/`LineId`
+  are `{ network, code }` (`StationId.of`, `.parse`, `.value` = `"network:code"`). Never compare
+  or look up by code alone. Each `Network` has its own timezone → `network.calendar()`.
+- **Read vs write side**: imported/external transit data is read through query ports
+  (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by the import
+  (`TimetableStore`). Aggregates with `Repository` + `save` are only for state users change
+  (`User`, `SavedJourneys`). Don't create an aggregate for read-only data.
+- **No source formats in core**: GTFS, FGV and any future source are adapters. Core sees
+  `NetworkTimetable`, `TimetableRun`, `LiveArrival`.
+- Module layout: `network/`, `station/`, `line/`, `timetable/`, `departure/`, `live/`, `time/`,
+  `user/`, `journey/`, `error/`; `shared/` only for generic blocks (`DomainEvent`,
+  `StringValueObject`)
+- Value objects when they validate, compute or prevent mix-ups; not one per string by reflex
 
 ## Project Layout
-- Domain: `src/core/domain/<aggregate>/`
-- Application: `src/core/application/<context>/`
-- Shared VOs: `src/core/domain/shared/`
-- Composition Root: `src/adapters/container.ts`
+- Domain: `src/core/domain/<module>/`
+- Application: `src/core/application/<context>/` (`command/`, `query/`, `import/`, `analytics/`, `event/`, `live/`)
+- Composition Root: `src/adapters/container.ts` (ports) + `src/main.ts` (use cases)
 
 ## Composition Root Pattern
 When wiring new components in container.ts:

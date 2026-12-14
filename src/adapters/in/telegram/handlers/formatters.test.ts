@@ -5,8 +5,9 @@ import { toDepartureView, type DepartureView } from "@/core/application/query/De
 import { Departure } from "@/core/domain/departure/Departure";
 import { LineRef } from "@/core/domain/departure/LineRef";
 import { LineId } from "@/core/domain/line/LineId";
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { LineColor } from "@/core/domain/line/LineColor";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
 beforeAll(async () => {
   await initI18n();
@@ -27,7 +28,7 @@ function dep(
   const departure = new Departure(
     new TimeOfDay(departureHHMMSS),
     lineName
-      ? new LineRef(new LineId(lineName), lineColor ? new LineColor(lineColor) : null)
+      ? new LineRef(LineId.of(TEST_NETWORK, lineName), lineColor ? new LineColor(lineColor) : null)
       : null,
     headsign,
     new TimeOfDay(currentHHMMSS),

@@ -19,10 +19,11 @@ import {
   passingTimes,
   fgvStationIds,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
 const TG = { channel: "telegram" } as const;
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 const LINK_FEED_ID = "metrovalencia"; // feed used by the container's FGV station-id repository
 const FGV_ID = 42;
 const TIMEOUT_MS = 50;
@@ -174,23 +175,27 @@ describe("GetNextDepartures + FGV live provider Component Test", () => {
 
   function buildUseCase(fetchFn: FgvFetch): GetNextDepartures {
     const provider = new LiveDepartureProviderFgv(
+      METRO,
       container.liveStationLinkRepository,
       new FgvApiClient(fetchFn, "https://fgv.test/api", TIMEOUT_MS),
     );
     return new GetNextDepartures(
-      container.stationRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
       provider,
     );
   }
 
   async function search(fetchFn: FgvFetch) {
-    const result = await buildUseCase(fetchFn).execute("ST1", "ST2", NOW, TG);
+    const result = await buildUseCase(fetchFn).execute(
+      "metrovalencia:ST1",
+      "metrovalencia:ST2",
+      NOW,
+      TG,
+    );
     expect(result.type).toBe("departures");
     if (result.type !== "departures") throw new Error("unreachable");
     return result.departures;

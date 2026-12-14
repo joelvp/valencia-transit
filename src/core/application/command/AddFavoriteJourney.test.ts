@@ -1,3 +1,4 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import { AddFavoriteJourney } from "./AddFavoriteJourney";
 import { makeSavedRepo, makeStationRepo } from "./journeyTestSupport";
@@ -22,7 +23,7 @@ describe("AddFavoriteJourney", () => {
   it("should add, save and publish a correlated event", async () => {
     const { repo, eventBus, useCase, saved } = setup();
 
-    const result = await useCase.execute(userId, "A", "B", "trace-1");
+    const result = await useCase.execute(userId, "test:A", "test:B", "trace-1");
 
     expect(result).toEqual({ status: "added" });
     expect(repo.save).toHaveBeenCalledWith(saved);
@@ -34,30 +35,35 @@ describe("AddFavoriteJourney", () => {
 
   it("should return already_saved without saving or publishing", async () => {
     const saved = new SavedJourneys(userId, [
-      { journey: new Journey(new StationId("A"), new StationId("B")), name: null },
+      {
+        journey: new Journey(StationId.of(TEST_NETWORK, "A"), StationId.of(TEST_NETWORK, "B")),
+        name: null,
+      },
     ]);
     const { repo, eventBus, useCase } = setup(saved);
 
-    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "already_saved" });
+    expect(await useCase.execute(userId, "test:A", "test:B")).toEqual({ status: "already_saved" });
     expect(repo.save).not.toHaveBeenCalled();
     expect(eventBus.publish).not.toHaveBeenCalled();
   });
 
   it("should return limit_reached when the list is full", async () => {
     const full = Array.from({ length: SavedJourneys.MAX_FAVORITES }, (_, i) => ({
-      journey: new Journey(new StationId(`O${i}`), new StationId("Z")),
+      journey: new Journey(StationId.of(TEST_NETWORK, `O${i}`), StationId.of(TEST_NETWORK, "Z")),
       name: null,
     }));
     const { repo, useCase } = setup(new SavedJourneys(userId, full));
 
-    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "limit_reached" });
+    expect(await useCase.execute(userId, "test:A", "test:B")).toEqual({ status: "limit_reached" });
     expect(repo.save).not.toHaveBeenCalled();
   });
 
   it("should return station_not_found when a station is unknown", async () => {
     const { repo, eventBus, useCase } = setup(undefined, { A: "Alpha" });
 
-    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "station_not_found" });
+    expect(await useCase.execute(userId, "test:A", "test:B")).toEqual({
+      status: "station_not_found",
+    });
     expect(repo.save).not.toHaveBeenCalled();
     expect(eventBus.publish).not.toHaveBeenCalled();
   });
@@ -65,7 +71,9 @@ describe("AddFavoriteJourney", () => {
   it("should return invalid_journey when origin equals destination", async () => {
     const { repo, useCase } = setup();
 
-    expect(await useCase.execute(userId, "A", "A")).toEqual({ status: "invalid_journey" });
+    expect(await useCase.execute(userId, "test:A", "test:A")).toEqual({
+      status: "invalid_journey",
+    });
     expect(repo.save).not.toHaveBeenCalled();
   });
 });

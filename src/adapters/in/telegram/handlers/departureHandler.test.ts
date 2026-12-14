@@ -24,7 +24,7 @@ const STATION_IDS: Record<string, string> = {
   Xúquer: "301",
 };
 
-const stationOf = (name: string) => ({ id: STATION_IDS[name]!, name });
+const stationOf = (name: string) => ({ id: STATION_IDS[name]!, network: "metrovalencia", name });
 
 function resolveByName(name: string): ResolveStationResult {
   return STATION_IDS[name] ? { type: "found", station: stationOf(name) } : { type: "not_found" };
@@ -68,7 +68,7 @@ function makeDeparture(
 ): DepartureView {
   return {
     time,
-    line: { id: lineId, color },
+    line: { id: lineId, key: `metrovalencia:${lineId}`, color },
     minutesRemaining,
     headsign,
     durationMinutes,
@@ -88,6 +88,7 @@ function departuresResult(
     departures,
     firstTomorrow: null,
     lineId: null,
+    timezone: "Europe/Madrid",
     searchedAt: new Date(),
   };
 }
@@ -450,8 +451,8 @@ describe("departureHandler", () => {
       expect(getConversationState(ctx.chat.id)).toEqual({
         step: "choosing_origin",
         destinationCandidates: [
-          { id: "194", name: "Xàtiva" },
-          { id: "301", name: "Xúquer" },
+          { id: "194", network: "metrovalencia", name: "Xàtiva" },
+          { id: "301", network: "metrovalencia", name: "Xúquer" },
         ],
       });
     });
@@ -514,6 +515,7 @@ describe("departureHandler", () => {
         destination: stationOf("Colón"),
         firstTomorrow: makeDeparture("05:42", "3", 0, "Colón", "DD052C"),
         lineId: "3",
+        timezone: "Europe/Madrid",
       });
 
       const response = replyOf(ctx)[0];
@@ -530,6 +532,7 @@ describe("departureHandler", () => {
         destination: stationOf("Colón"),
         firstTomorrow: null,
         lineId: null,
+        timezone: "Europe/Madrid",
       });
 
       const response = replyOf(ctx)[0];

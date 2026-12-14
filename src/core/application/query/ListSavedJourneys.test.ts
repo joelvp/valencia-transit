@@ -1,3 +1,4 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { ListSavedJourneys } from "./ListSavedJourneys";
 import { makeSavedRepo, makeStationRepo } from "../command/journeyTestSupport";
@@ -8,7 +9,8 @@ import { StationId } from "@/core/domain/station/StationId";
 import { UserId } from "@/core/domain/user/UserId";
 
 const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
-const j = (o: string, d: string) => new Journey(new StationId(o), new StationId(d));
+const j = (o: string, d: string) =>
+  new Journey(StationId.of(TEST_NETWORK, o), StationId.of(TEST_NETWORK, d));
 const fav = (o: string, d: string, name: string | null = null) => ({
   journey: j(o, d),
   name: name ? new FavoriteName(name) : null,
@@ -26,18 +28,18 @@ describe("ListSavedJourneys", () => {
 
     expect(result.favorites).toEqual([
       {
-        originId: "A",
+        originId: "test:A",
         originName: "Alpha",
-        destinationId: "B",
+        destinationId: "test:B",
         destinationName: "Beta",
         name: "Casa",
       },
     ]);
     expect(result.recents).toEqual([
       {
-        originId: "B",
+        originId: "test:B",
         originName: "Beta",
-        destinationId: "C",
+        destinationId: "test:C",
         destinationName: "Gamma",
         name: null,
       },
@@ -51,7 +53,7 @@ describe("ListSavedJourneys", () => {
       makeStationRepo(names),
     ).execute(userId);
 
-    expect(result.recents.map((r) => r.originId)).toEqual(["B"]);
+    expect(result.recents.map((r) => r.originId)).toEqual(["test:B"]);
   });
 
   it("should skip journeys whose stations no longer exist", async () => {

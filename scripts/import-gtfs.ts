@@ -1,83 +1,83 @@
 import "@/config/logger";
 import { createContainer } from "@/adapters/container";
-import { GtfsParser } from "@/adapters/out/transit-data/GtfsParser";
+import { GtfsParser } from "@/adapters/out/transit-data/gtfs/GtfsParser";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+import { InvalidArgumentError } from "@/core/domain/error/InvalidArgumentError";
 import { ImportTransitData } from "@/core/application/import/ImportTransitData";
-import { BuildLines } from "@/core/domain/line/BuildLines";
 import { createLogger } from "@/config/logger";
 
 const log = createLogger("import-gtfs");
 
-const OPERATOR_ALIASES: Array<{ pattern: RegExp; feedId: string }> = [
-  { pattern: /metro.?valencia/i, feedId: "metrovalencia" },
+const NETWORK_ALIASES: Array<{ pattern: RegExp; networkId: string }> = [
+  { pattern: /metro.?valencia/i, networkId: "metrovalencia" },
 ];
 
-function deriveFeedId(filePath: string): string {
+function deriveNetworkId(filePath: string): string {
   const filename = filePath.split(/[/\\]/).pop() ?? filePath;
   const withoutExt = filename.replace(/\.[^/.]+$/, "");
 
-  for (const { pattern, feedId } of OPERATOR_ALIASES) {
-    if (pattern.test(withoutExt)) return feedId;
+  for (const { pattern, networkId } of NETWORK_ALIASES) {
+    if (pattern.test(withoutExt)) return networkId;
   }
 
   return withoutExt;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+/** `<zip> [--network <id>]`; the network defaults to one derived from the file name. */
+function parseArgs(args: string[]): { zipPath?: string; networkArg?: string } {
+  const flag = args.indexOf("--network");
+  const networkArg = flag === -1 ? undefined : args[flag + 1];
+  const positional = args.filter((_, i) => flag === -1 || (i !== flag && i !== flag + 1));
+  return { zipPath: positional[0], networkArg };
+}
 
-  if (args.length === 0) {
+async function main() {
+  const { zipPath, networkArg } = parseArgs(process.argv.slice(2));
+
+  if (!zipPath) {
     log.error(
-      "No GTFS ZIP file path provided. Usage: bun run scripts/import-gtfs.ts <path-to-gtfs-zip>",
+      "No GTFS ZIP file path provided. Usage: bun run scripts/import-gtfs.ts <path-to-gtfs-zip> [--network <id>]",
     );
     process.exit(1);
   }
 
-  const zipPath = args[0]!;
-  const feedId = deriveFeedId(zipPath);
+  let network: NetworkId;
+  try {
+    network = new NetworkId(networkArg ?? deriveNetworkId(zipPath));
+  } catch (error) {
+    if (!(error instanceof InvalidArgumentError)) throw error;
+    log.error({ err: error }, "Pass a valid network id with --network <id>");
+    process.exit(1);
+  }
 
-  log.info({ zipPath, feedId }, "Starting GTFS import");
+  log.info({ zipPath, network: network.value }, "Starting GTFS import");
 
   const container = createContainer();
 
   try {
     log.info("Parsing GTFS file...");
-    const parser = new GtfsParser();
-    const gtfsData = parser.parse(zipPath);
-    const lines = BuildLines.fromRoutesAndTrips(gtfsData.routes, gtfsData.trips);
-    log.info(
-      {
-        stations: gtfsData.stations.length,
-        routes: gtfsData.routes.length,
-        lines: lines.length,
-        schedules: gtfsData.schedules.length,
-        trips: gtfsData.trips.length,
-      },
-      "GTFS parsed",
-    );
+    const timetable = new GtfsParser().parse(zipPath, network);
 
     const importUseCase = new ImportTransitData(
-      container.stationRepository,
-      container.routeRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
+      container.timetableStore,
+      container.networkCatalog,
       container.eventBus,
-      container.transactionManager,
     );
+    const result = await importUseCase.execute(timetable);
 
-    const summary = await importUseCase.execute(gtfsData, feedId);
+    if (result.type === "unknown_network") {
+      const known = container.networkCatalog
+        .all()
+        .map((n) => n.id.value)
+        .join(", ");
+      log.error(
+        { network: result.network },
+        `Unknown network. Declared in public config: ${known}. Use --network <id> or add it to src/config/environments/.`,
+      );
+      process.exit(1);
+    }
 
-    log.info(
-      {
-        feedId: summary.feedId,
-        stationsImported: summary.stationsImported,
-        routesImported: summary.routesImported,
-        linesImported: summary.linesImported,
-        schedulesImported: summary.schedulesImported,
-        tripsImported: summary.tripsImported,
-      },
-      "Import completed successfully",
-    );
+    log.info(result.summary, "Import completed successfully");
   } catch (error) {
     if (error instanceof Error) {
       log.error({ err: error }, "Import failed");
