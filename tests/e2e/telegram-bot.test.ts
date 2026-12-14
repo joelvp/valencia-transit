@@ -363,13 +363,27 @@ describe("TelegramBot E2E", () => {
     expect(replies[0]!).toContain("Desde dónde");
   });
 
+  it("should start the search flow when the Buscar button is pressed in any language", async () => {
+    await bot.handleUpdate(makeTextUpdate("🔎 Search"));
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!).toContain("Desde dónde");
+  });
+
+  it("should open the settings screen from the Ajustes button", async () => {
+    await bot.handleUpdate(makeTextUpdate("⚙️ Ajustes"));
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!).toContain("Ajustes");
+  });
+
   it("should reply with help text for /help", async () => {
     await bot.handleUpdate(makeCommandUpdate("/help"));
 
     expect(replies).toHaveLength(1);
     const reply = replies[0]!;
-    expect(reply).toContain("/salida");
-    expect(reply).toContain("/lineas");
+    expect(reply).toContain("Buscar");
+    expect(reply).toContain("Xàtiva - Colón");
   });
 
   it("should reply with same departures for free-text 'Xàtiva - Colón' as for /salida command", async () => {
@@ -391,14 +405,14 @@ describe("TelegramBot E2E", () => {
   it("should answer /help in English to a new user whose client language is en", async () => {
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "en"));
 
-    expect(replies[0]!).toContain("Available commands");
+    expect(replies[0]!).toContain("Use the buttons below");
   });
 
   it("should answer /help in Spanish to a new user with an unsupported client language", async () => {
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "fr"));
 
-    expect(replies[0]!).toContain("/salida");
-    expect(replies[0]!).not.toContain("Available commands");
+    expect(replies[0]!).toContain("Usa los botones de abajo");
+    expect(replies[0]!).not.toContain("Use the buttons below");
   });
 
   it("should keep the language chosen via the picker for the next replies", async () => {
@@ -408,6 +422,6 @@ describe("TelegramBot E2E", () => {
 
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "es"));
 
-    expect(replies[0]!).toContain("Available commands");
+    expect(replies[0]!).toContain("Use the buttons below");
   });
 });

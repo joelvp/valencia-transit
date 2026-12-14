@@ -44,6 +44,9 @@ describe("languageHandler", () => {
     expect(ctx.lang).toBe("en");
     expect(setCommands).toHaveBeenCalledWith(9, "en");
     expect(ctx.editMessageText).toHaveBeenCalledWith(getT("en")("langChanged"));
+    const [hint, opts] = ctx.reply.mock.calls[0] as unknown as [string, { reply_markup: unknown }];
+    expect(hint).toBe(getT("en")("menuHint"));
+    expect(JSON.stringify(opts.reply_markup)).toContain("Search");
   });
 
   it("should keep the language and reply with an error when the user is not found", async () => {
