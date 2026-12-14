@@ -41,6 +41,7 @@
   "cmdIdioma": "Change language",
   "cmdPrivacy": "Privacy and your data",
   "cmdHelp": "Help",
+  "cmdFgv": "Live FGV status (admin)",
   "cmdCancelar": "Cancel ongoing search",
   "separators": [" - ", " to "]
 }

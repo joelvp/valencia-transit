@@ -41,6 +41,7 @@
   "cmdIdioma": "Cambiar idioma",
   "cmdPrivacy": "Privacidad y tus datos",
   "cmdHelp": "Ayuda",
+  "cmdFgv": "Estado FGV en directo (admin)",
   "cmdCancelar": "Cancelar búsqueda en curso",
   "separators": [" - ", " a "]
 }

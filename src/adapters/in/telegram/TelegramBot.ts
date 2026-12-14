@@ -25,8 +25,17 @@ import {
   clearConversationState as clearConvState,
   getConversationState,
 } from "./conversationStore";
+import { fgvHandler } from "@/adapters/in/telegram/handlers/fgvHandler";
+import type { LiveRouteControl } from "@/core/application/live/LiveRouteControl";
 import type { RefreshSupport } from "@/adapters/in/telegram/handlers/refreshHandler";
 import { logger } from "@/config/logger";
+
+export interface AdminOptions {
+  chatId: string | undefined;
+  /** Undefined when live departures are disabled. */
+  liveRoute: LiveRouteControl | undefined;
+  timezone: string;
+}
 
 export interface TelegramBotOptions {
   /** Pre-set bot info to skip the `getMe` network call. Useful in tests. */
@@ -49,6 +58,7 @@ export class TelegramBot {
     private readonly changeUserLanguage: ChangeUserLanguage,
     contactEmail: string,
     private readonly refresh: RefreshSupport,
+    private readonly admin: AdminOptions,
     options: TelegramBotOptions = {},
   ) {
     this.bot = new Bot<ExtendedContext>(token ?? "fake-token", { botInfo: options.botInfo });
@@ -121,6 +131,8 @@ export class TelegramBot {
       clearConvState(chatId);
       await ctx.reply(t("cancelledSearch"));
     });
+    // Admin-only and unlisted in menus; handled here so it never reaches the text handler.
+    this.bot.command("fgv", fgvHandler(admin.liveRoute, admin.chatId, admin.timezone));
     this.bot.command(allLines, lineHandler(this.listLines));
     this.bot.command(allHelps, helpHandler(this.eventBus));
     this.bot.command(allPrivacies, privacyHandler(contactEmail, this.eventBus));
@@ -153,6 +165,7 @@ export class TelegramBot {
     }
 
     await this.setDefaultCommands();
+    await this.ensureAdminCommands();
     logger.info("Bot started");
     await this.bot.start();
   }
@@ -176,9 +189,36 @@ export class TelegramBot {
   }
 
   async setCommandsForChat(chatId: number, lang: Lang): Promise<void> {
-    await this.bot.api.setMyCommands(this.buildCommands(lang), {
-      scope: { type: "chat", chat_id: chatId },
-    });
+    const commands = this.buildCommands(lang);
+    if (this.isAdminChat(chatId)) commands.push(this.fgvCommand(lang));
+    await this.bot.api.setMyCommands(commands, { scope: { type: "chat", chat_id: chatId } });
+  }
+
+  // Adds /fgv to the admin chat's menu, keeping the language they already chose.
+  async ensureAdminCommands(): Promise<void> {
+    const raw = this.admin.chatId;
+    if (raw === undefined || String(raw).trim() === "") return;
+    const chatId = Number(String(raw).trim());
+    try {
+      const scope = { type: "chat", chat_id: chatId } as const;
+      const current = await this.bot.api.getMyCommands({ scope });
+      if (current.some((c) => c.command === "fgv")) return;
+      const commands =
+        current.length > 0 ? [...current] : [...this.buildCommands("es"), this.fgvCommand("es")];
+      if (current.length > 0) commands.push(this.fgvCommand("es"));
+      await this.bot.api.setMyCommands(commands, { scope });
+    } catch (err) {
+      logger.warn({ err }, "Could not add /fgv to the admin chat menu");
+    }
+  }
+
+  private isAdminChat(chatId: number): boolean {
+    const raw = this.admin.chatId;
+    return raw !== undefined && String(chatId) === String(raw).trim();
+  }
+
+  private fgvCommand(lang: Lang) {
+    return { command: "fgv", description: getT(lang)("cmdFgv") };
   }
 
   private buildCommands(lang: Lang) {

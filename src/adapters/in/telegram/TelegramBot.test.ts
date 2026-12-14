@@ -14,7 +14,7 @@ const FAKE_BOT_INFO = {
   supports_inline_queries: false,
 } as UserFromGetMe;
 
-function makeBot(disableRateLimit = true) {
+function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999") {
   const mockSearchNextDepartures = { execute: mock(() => Promise.resolve(null)) };
   const mockFindStation = { execute: mock(() => Promise.resolve(null)) };
   const mockListLines = { execute: mock(() => Promise.resolve([])) };
@@ -47,6 +47,7 @@ function makeBot(disableRateLimit = true) {
       ),
       stationNameOf: async () => null,
     },
+    { chatId: adminChatId, liveRoute: undefined, timezone: "Europe/Madrid" },
     { botInfo: FAKE_BOT_INFO, disableRateLimit },
   );
 
@@ -115,6 +116,106 @@ describe("TelegramBot", () => {
       expect(calls).toContainEqual({ command: "salida", language_code: undefined });
       expect(calls).toContainEqual({ command: "departure", language_code: "en" });
       expect(calls).toContainEqual({ command: "eixida", language_code: "ca" });
+    });
+  });
+
+  describe("/fgv", () => {
+    async function sendFgv(chatId: number): Promise<string[]> {
+      const bot = makeBot();
+      const texts: string[] = [];
+      bot["bot"].api.config.use((_prev, method, payload) => {
+        if (method === "sendMessage") texts.push((payload as { text: string }).text);
+        return Promise.resolve({ ok: true, result: true } as never);
+      });
+      await bot.handleUpdate({
+        update_id: 1,
+        message: {
+          message_id: 1,
+          date: 0,
+          chat: { id: chatId, type: "private", first_name: "T" },
+          from: { id: chatId, is_bot: false, first_name: "T" },
+          text: "/fgv",
+          entities: [{ type: "bot_command", offset: 0, length: 4 }],
+        },
+      } as never);
+      return texts;
+    }
+
+    it("should stay silent for non-admins instead of falling through to the search", async () => {
+      expect(await sendFgv(42)).toEqual([]);
+    });
+
+    it("should answer the admin", async () => {
+      expect(await sendFgv(999)).toEqual(["Live departures desactivadas."]);
+    });
+  });
+
+  describe("admin /fgv menu", () => {
+    type Cmd = { command: string; description: string };
+    function fakeApi(bot: ReturnType<typeof makeBot>, existing: Cmd[] | "error") {
+      const sets: { commands: Cmd[]; scope?: { chat_id: number } }[] = [];
+      bot["bot"].api.config.use((_prev, method, payload) => {
+        if (method === "getMyCommands") {
+          return existing === "error"
+            ? Promise.resolve({
+                ok: false,
+                error_code: 400,
+                description: "chat not found",
+              } as never)
+            : Promise.resolve({ ok: true, result: existing } as never);
+        }
+        if (method === "setMyCommands") sets.push(payload as never);
+        return Promise.resolve({ ok: true, result: true } as never);
+      });
+      return sets;
+    }
+    const names = (c: Cmd[]) => c.map((x) => x.command);
+
+    it("should add fgv to the admin chat menu on language change only", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, []);
+      await bot.setCommandsForChat(999, "en");
+      await bot.setCommandsForChat(42, "en");
+      expect(names(sets[0]!.commands)).toContain("fgv");
+      expect(names(sets[1]!.commands)).not.toContain("fgv");
+    });
+
+    it("should append fgv to an existing admin menu keeping its language", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, [{ command: "departure", description: "x" }]);
+      await bot.ensureAdminCommands();
+      expect(names(sets[0]!.commands)).toEqual(["departure", "fgv"]);
+      expect(sets[0]!.scope?.chat_id).toBe(999);
+    });
+
+    it("should create the es menu plus fgv when the admin has none", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, []);
+      await bot.ensureAdminCommands();
+      expect(names(sets[0]!.commands)).toContain("salida");
+      expect(names(sets[0]!.commands).at(-1)).toBe("fgv");
+    });
+
+    it("should not fail when Telegram rejects the admin chat", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, "error");
+      await bot.ensureAdminCommands();
+      expect(sets).toEqual([]);
+    });
+
+    it("should do nothing without an admin chat", async () => {
+      const bot = makeBot(true, "");
+      const sets = fakeApi(bot, []);
+      await bot.ensureAdminCommands();
+      expect(sets).toEqual([]);
+    });
+
+    it("should never put fgv in the default menus", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, []);
+      await bot.setDefaultCommands();
+      expect(sets.length).toBe(3);
+      for (const s of sets) expect(names(s.commands)).not.toContain("fgv");
     });
   });
 });

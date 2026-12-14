@@ -97,6 +97,13 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
   2.31.x, 5.222.x).
 - Setting `FGV_PROXY_URL` to a Cloudflare WARP proxy (e.g. `http://127.0.0.1:40000`) fixes it;
   only FGV calls go through it.
+- 2026-12-14: FGV started refusing WARP egress (Bun throws `ERR_PROXY_TUNNEL`, "Proxy refused to
+  open a tunnel: 502") while the Hetzner IP worked again. Hence `liveDepartures.route`:
+  `direct`, `proxy` or `auto` (direct first, proxy only on connection failures — `proxy_refused` /
+  `network`, never on FGV HTTP errors or timeouts). Each route has its own `FgvApiClient` and
+  session (`RoutedFgvClient`); `LiveHealthMonitor` alerts the admin on outages, recoveries and
+  switches, and `LiveRouteProbe` checks every route every 5 min and moves traffic back to the
+  preferred one. See [docs/plan/live-departures-monitoring.md](../../../../../docs/plan/live-departures-monitoring.md).
 - Measured cost: ~+0.3 s latency. The ~1/10 hung requests happen equally without the proxy
   (FGV's own behaviour, handled by `hedgedFetch`).
 - Through WARP a normal answer takes 0.6–1.1 s, so the 600 ms hedge fired on almost every lookup
