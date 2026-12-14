@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import { createContainer, type Container } from "@/adapters/container";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import {
@@ -49,7 +49,7 @@ function liveBody(secondsList: number[]) {
   };
 }
 
-describe("SearchNextDepartures + FGV live provider Component Test", () => {
+describe("GetNextDepartures + FGV live provider Component Test", () => {
   let container: Container;
   let previsionCalls: number;
 
@@ -172,12 +172,12 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
     };
   }
 
-  function buildUseCase(fetchFn: FgvFetch): SearchNextDepartures {
+  function buildUseCase(fetchFn: FgvFetch): GetNextDepartures {
     const provider = new LiveDepartureProviderFgv(
       container.liveStationLinkRepository,
       new FgvApiClient(fetchFn, "https://fgv.test/api", TIMEOUT_MS),
     );
-    return new SearchNextDepartures(
+    return new GetNextDepartures(
       container.stationRepository,
       container.lineRepository,
       container.scheduleRepository,
@@ -190,10 +190,10 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
   }
 
   async function search(fetchFn: FgvFetch) {
-    const result = await buildUseCase(fetchFn).execute("Colón", "Xàtiva", NOW, TG);
+    const result = await buildUseCase(fetchFn).execute("ST1", "ST2", NOW, TG);
     expect(result.type).toBe("departures");
     if (result.type !== "departures") throw new Error("unreachable");
-    return result.data.departures;
+    return result.departures;
   }
 
   it("should return only live departures when live has at least 5", async () => {
@@ -201,7 +201,7 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
 
     expect(departures.map((d) => d.source)).toEqual(["live", "live", "live", "live", "live"]);
     expect(departures.map((d) => Math.round(d.minutesRemaining))).toEqual([2, 5, 8, 11, 14]);
-    expect(departures.every((d) => d.lineName === "1" && d.headsign === "Xàtiva")).toBe(true);
+    expect(departures.every((d) => d.line?.id === "1" && d.headsign === "Xàtiva")).toBe(true);
   });
 
   it("should top up with scheduled departures, ordered by time, when live has fewer than 5", async () => {
@@ -215,11 +215,7 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
       "scheduled",
     ]);
     // Scheduled 10:03 and 10:08 are the live trains' counterparts and are pruned.
-    expect(departures.slice(2).map((d) => d.departureTime.value)).toEqual([
-      "10:13:00",
-      "10:18:00",
-      "10:23:00",
-    ]);
+    expect(departures.slice(2).map((d) => d.time)).toEqual(["10:13", "10:18", "10:23"]);
     const minutes = departures.map((d) => d.minutesRemaining);
     expect(minutes).toEqual([...minutes].sort((a, b) => a - b));
   });
@@ -229,13 +225,7 @@ describe("SearchNextDepartures + FGV live provider Component Test", () => {
       const departures = await search(fetchFn);
       expect(departures).toHaveLength(5);
       expect(departures.every((d) => d.source === "scheduled")).toBe(true);
-      expect(departures.map((d) => d.departureTime.value)).toEqual([
-        "10:03:00",
-        "10:08:00",
-        "10:13:00",
-        "10:18:00",
-        "10:23:00",
-      ]);
+      expect(departures.map((d) => d.time)).toEqual(["10:03", "10:08", "10:13", "10:18", "10:23"]);
     }
 
     it("should fall back on an HTTP error", async () => {

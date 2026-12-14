@@ -48,7 +48,7 @@ beforeAll(async () => {
 describe("menuHandler", () => {
   it("should cancel the pending conversation and live retry on any menu button", async () => {
     const { handler, scheduler } = makeHandler();
-    setConversationState(50, { step: "awaiting_destination", originName: "X" });
+    setConversationState(50, { step: "awaiting_destination", originId: "X" });
 
     await handler(makeCtx("🚇 Línies", 50) as never);
 

@@ -4,14 +4,13 @@ import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
-import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { clearDatabase } from "../helpers/db";
 import {
@@ -84,7 +83,7 @@ describe("TelegramBot E2E", () => {
     await initI18n();
     container = createContainer();
 
-    const searchNextDepartures = new SearchNextDepartures(
+    const getNextDepartures = new GetNextDepartures(
       container.stationRepository,
       container.lineRepository,
       container.scheduleRepository,
@@ -93,7 +92,7 @@ describe("TelegramBot E2E", () => {
       container.eventBus,
       container.serviceCalendar,
     );
-    const findStation = new FindStation(container.stationRepository);
+    const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
     const listLines = new ListLines(
       container.lineRepository,
       container.stationRepository,
@@ -118,8 +117,8 @@ describe("TelegramBot E2E", () => {
 
     bot = new TelegramBot(
       "fake-token-for-testing",
-      searchNextDepartures,
-      findStation,
+      resolveStation,
+      getNextDepartures,
       listLines,
       getLineStations,
       container.eventBus,
@@ -128,8 +127,6 @@ describe("TelegramBot E2E", () => {
       container.publicConfig.contactEmail,
       {
         scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
-        stationNameOf: async (id) =>
-          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
       createFavorites(container),
       { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },

@@ -1,13 +1,9 @@
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { InlineKeyboard } from "grammy";
-import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import type { ResolveStation } from "@/core/application/query/ResolveStation";
 import type { SearchMode } from "@/core/application/analytics/SearchMode";
-import type { FindStation } from "@/core/application/query/FindStation";
-import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
-import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
-import { NoServiceError } from "@/core/domain/error/NoServiceError";
-import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
 import { getT } from "@/adapters/in/telegram/i18n";
 import {
   getConversationState,
@@ -16,26 +12,26 @@ import {
 } from "@/adapters/in/telegram/conversationStore";
 import { mainKeyboard } from "@/adapters/in/telegram/mainMenu";
 import { CANCEL_CALLBACK, startSearchFlow } from "./searchPrompt";
-import { formatNoMoreToday } from "./formatters";
-import {
-  deliverDepartures,
-  recordSearch,
-  replySender,
-  type DeliveryDeps,
-} from "./departureMessage";
+import type { DeliveryDeps } from "./departureMessage";
+import { deliverOutcome, replyOutcome } from "./searchOutcome";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { deliveryDeps, type FavoritesSupport } from "./favoriteHandler";
 import { handleFavoriteNameInput } from "./favoriteEditHandler";
 import { logger } from "@/config/logger";
-import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
+import {
+  formatDisambiguation,
+  buildDisambiguationKeyboard,
+  buildWizardDestinationKeyboard,
+  buildWizardOriginKeyboard,
+} from "./disambiguation";
 
 export function departureHandler(
-  useCase: SearchNextDepartures,
-  findStation: FindStation,
+  resolveStation: ResolveStation,
+  getNextDepartures: GetNextDepartures,
   scheduler: LiveRetryScheduler,
   favorites: FavoritesSupport,
 ) {
-  const deps = deliveryDeps(useCase, scheduler, favorites);
+  const deps = deliveryDeps(getNextDepartures, scheduler, favorites);
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
     const t = getT(ctx.lang);
@@ -60,28 +56,23 @@ export function departureHandler(
 
       if (state?.step === "awaiting_origin") {
         const input = text.trim();
-        const result = await findStation.execute(input);
+        const result = await resolveStation.execute(input);
 
         if (result.type === "not_found") {
-          await ctx.reply(t("stationNotFoundInFlow", { name: input }), {
-            reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+          await replyStationNotFoundInFlow(ctx, t, input);
+          return;
+        }
+
+        if (result.type === "ambiguous") {
+          await ctx.reply(t("whichStation"), {
+            reply_markup: buildWizardOriginKeyboard(result.candidates),
           });
           return;
         }
 
-        if (result.type === "disambiguation") {
-          const keyboard = new InlineKeyboard();
-          for (const candidate of result.candidates) {
-            keyboard.text(candidate.name, `sw|o|${candidate.name}`.slice(0, 64)).row();
-          }
-          await ctx.reply(t("whichStation"), { reply_markup: keyboard });
-          return;
-        }
-
-        // unique
         setConversationState(chatId, {
           step: "awaiting_destination",
-          originName: result.stationName,
+          originId: result.station.id,
         });
         await ctx.reply(t("askDestination"));
         return;
@@ -89,28 +80,22 @@ export function departureHandler(
 
       if (state?.step === "awaiting_destination") {
         const input = text.trim();
-        const result = await findStation.execute(input);
+        const result = await resolveStation.execute(input);
 
         if (result.type === "not_found") {
-          await ctx.reply(t("stationNotFoundInFlow", { name: input }), {
-            reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+          await replyStationNotFoundInFlow(ctx, t, input);
+          return;
+        }
+
+        if (result.type === "ambiguous") {
+          await ctx.reply(t("whichStation"), {
+            reply_markup: buildWizardDestinationKeyboard(result.candidates, state.originId),
           });
           return;
         }
 
-        if (result.type === "disambiguation") {
-          const keyboard = new InlineKeyboard();
-          for (const candidate of result.candidates) {
-            const data = `sw|d|${candidate.name}|${state.originName}`;
-            keyboard.text(candidate.name, data.slice(0, 64)).row();
-          }
-          await ctx.reply(t("whichStation"), { reply_markup: keyboard });
-          return;
-        }
-
-        // unique
         clearConversationState(chatId);
-        await executeSearch(ctx, deps, t, state.originName, result.stationName, "wizard");
+        await executeSearch(ctx, deps, t, state.originId, result.station.id, "wizard");
         return;
       }
 
@@ -125,7 +110,7 @@ export function departureHandler(
         return;
       }
 
-      await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "text");
+      await searchByNames(ctx, resolveStation, deps, t, parsed, "text");
       return;
     }
 
@@ -137,91 +122,124 @@ export function departureHandler(
       return;
     }
 
-    await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "command");
+    await searchByNames(ctx, resolveStation, deps, t, parsed, "command");
   };
+}
+
+type Translate = ReturnType<typeof getT>;
+
+async function replyStationNotFoundInFlow(
+  ctx: ExtendedContext,
+  t: Translate,
+  name: string,
+): Promise<void> {
+  await ctx.reply(t("stationNotFoundInFlow", { name }), {
+    reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+  });
+}
+
+/** Resolves both names; replies itself when one is unknown or ambiguous, otherwise searches. */
+async function searchByNames(
+  ctx: ExtendedContext,
+  resolveStation: ResolveStation,
+  deps: DeliveryDeps,
+  t: Translate,
+  names: { originName: string; destinationName: string },
+  mode: SearchMode,
+): Promise<void> {
+  const { userId } = ctx;
+  const context = usageContext(ctx);
+  deps.scheduler.cancel(ctx.chat?.id ?? 0);
+
+  const origin = await resolveStation.execute(names.originName, {
+    ...context,
+    role: "origin",
+    mode,
+  });
+  if (origin.type === "not_found") {
+    logger.warn({ userId, stationName: names.originName }, "Departure search — station not found");
+    await ctx.reply(t("errNotFound", { name: names.originName }));
+    return;
+  }
+
+  if (origin.type === "ambiguous") {
+    // The destination is checked quietly so the buttons can carry its id.
+    const destination = await resolveStation.execute(names.destinationName);
+    if (destination.type === "not_found") {
+      await ctx.reply(t("errNotFound", { name: names.destinationName }));
+      return;
+    }
+    if (destination.type === "ambiguous") {
+      setConversationState(ctx.chat?.id ?? 0, {
+        step: "choosing_origin",
+        destinationCandidates: destination.candidates,
+      });
+    }
+    await ctx.reply(formatDisambiguation(t, "origin"), {
+      parse_mode: "HTML",
+      reply_markup:
+        destination.type === "found"
+          ? buildDisambiguationKeyboard("origin", origin.candidates, destination.station.id)
+          : buildWizardOriginKeyboard(origin.candidates),
+    });
+    return;
+  }
+
+  const destination = await resolveStation.execute(names.destinationName, {
+    ...context,
+    role: "destination",
+    mode,
+    otherStationId: origin.station.id,
+  });
+  if (destination.type === "not_found") {
+    logger.warn(
+      { userId, stationName: names.destinationName },
+      "Departure search — station not found",
+    );
+    await ctx.reply(t("errNotFound", { name: names.destinationName }));
+    return;
+  }
+  if (destination.type === "ambiguous") {
+    await ctx.reply(formatDisambiguation(t, "destination"), {
+      parse_mode: "HTML",
+      reply_markup: buildDisambiguationKeyboard(
+        "destination",
+        destination.candidates,
+        origin.station.id,
+      ),
+    });
+    return;
+  }
+
+  await executeSearch(ctx, deps, t, origin.station.id, destination.station.id, mode);
 }
 
 async function executeSearch(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
-  t: ReturnType<typeof getT>,
-  originName: string,
-  destinationName: string,
+  t: Translate,
+  originId: string,
+  destinationId: string,
   mode: SearchMode,
 ): Promise<void> {
   const { userId } = ctx;
-  logger.info({ userId, origin: originName, dest: destinationName }, "Departure search");
+  logger.info({ userId, origin: originId, dest: destinationId }, "Departure search");
   const start = Date.now();
   deps.scheduler.cancel(ctx.chat?.id ?? 0);
 
   try {
-    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
+    const result = await deps.useCase.execute(originId, destinationId, new Date(), {
       ...usageContext(ctx),
       mode,
     });
-
-    if (result.type === "disambiguation") {
-      logger.info({ userId, durationMs: Date.now() - start }, "Departure search — disambiguation");
-      await ctx.reply(formatDisambiguation(t, result.field), {
-        parse_mode: "HTML",
-        reply_markup: buildDisambiguationKeyboard(
-          result.field,
-          result.candidates,
-          result.otherName,
-        ),
-      });
-      return;
-    }
-
-    if (result.type === "no_more_today") {
-      await recordSearch(ctx, deps, result.origin.id.value, result.destination.id.value);
-      logger.info({ userId, durationMs: Date.now() - start }, "Departure search — no more today");
-      await ctx.reply(
-        formatNoMoreToday(
-          t,
-          result.origin.name.value,
-          result.destination.name.value,
-          result.firstTomorrow,
-          result.routeLineName,
-        ),
-        { parse_mode: "HTML" },
-      );
-      return;
-    }
-
-    const saved = await recordSearch(
-      ctx,
-      deps,
-      result.data.origin.id.value,
-      result.data.destination.id.value,
-    );
     logger.info(
-      { userId, durationMs: Date.now() - start, results: result.data.departures.length },
-      "Departure search — success",
+      { userId, durationMs: Date.now() - start, outcome: result.type },
+      "Departure search — done",
     );
-    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx), undefined, saved);
+    await deliverOutcome(ctx, deps, t, result, replyOutcome(ctx), { record: true });
   } catch (err) {
-    if (err instanceof StationNotFoundError) {
-      const match = /^Station not found: "(.+)"$/.exec(err.message);
-      const stationName = match ? match[1]! : "unknown";
-      logger.warn({ userId, stationName }, "Departure search — station not found");
-      await ctx.reply(t("errNotFound", { name: stationName }));
-    } else if (err instanceof StationsNotConnectedError) {
-      logger.warn(
-        { userId, origin: originName, dest: destinationName },
-        "Departure search — no connection",
-      );
-      await ctx.reply(t("errNoConn", { origin: originName, destination: destinationName }));
-    } else if (err instanceof NoServiceError) {
-      logger.warn({ userId }, "Departure search — no service");
-      await ctx.reply(t("errNoService"));
-    } else if (err instanceof NoActiveServiceError) {
-      logger.warn({ userId }, "Departure search — no active service");
-      await ctx.reply(t("errNoService"));
-    } else {
-      logger.error({ userId, err }, "Departure search — unexpected error");
-      await ctx.reply(t("errUnknown"));
-    }
+    logger.error({ userId, err }, "Departure search — unexpected error");
+    await ctx.reply(t("errUnknown"));
   }
 }
 

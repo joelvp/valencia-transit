@@ -134,7 +134,7 @@ const mockRepo: StationRepository = {
   saveMany: mock(() => Promise.resolve()),
 };
 
-const useCase = new SearchNextDepartures(mockRepo, mockLineRepo, mockTripRepo);
+const useCase = new GetNextDepartures(mockStationRepo, mockLineRepo, mockScheduleRepo, mockTripRepo, mockRouteRepo, mockEventBus, calendar);
 ```
 
 ### Driving adapters — mock use cases

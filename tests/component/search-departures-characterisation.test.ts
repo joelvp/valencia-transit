@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import type { DepartureView as DepartureData } from "@/core/application/query/DepartureView";
 import { createContainer, type Container } from "@/adapters/container";
 import { StationRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/StationRepositoryDrizzle";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
@@ -27,7 +29,7 @@ const LINK_FEED_ID = "metrovalencia";
 const MONDAY = "2024-06-03";
 const FRIDAY = "2024-06-07";
 
-// Phase 1-2 rewrite the use case API: every assertion goes through this normalised shape.
+// Phase 2 rewrites the use case API again: every assertion goes through this normalised shape.
 type DepartureView = {
   time: string;
   line: string | null;
@@ -79,7 +81,7 @@ function fakeFetch(handler: () => Response | Promise<Response>): FgvFetch {
   };
 }
 
-describe("SearchNextDepartures characterisation", () => {
+describe("departure search characterisation", () => {
   let container: Container;
 
   beforeAll(() => {
@@ -111,11 +113,14 @@ describe("SearchNextDepartures characterisation", () => {
     await container.db
       .insert(lines)
       .values({ id, feedId: FEED_ID, name: `Línia ${id}`, color, transportType: "metro" });
-    await container.db
-      .insert(lineStations)
-      .values(
-        stationIds.map((stationId, i) => ({ lineId: id, stationId, feedId: FEED_ID, sequence: i })),
-      );
+    await container.db.insert(lineStations).values(
+      stationIds.map((stationId, i) => ({
+        lineId: id,
+        stationId,
+        feedId: FEED_ID,
+        sequence: i,
+      })),
+    );
   }
 
   async function addRoute(id: string, lineId: string | null): Promise<void> {
@@ -189,14 +194,14 @@ describe("SearchNextDepartures characterisation", () => {
   }
 
   // Fresh station repository per search: its fuzzy index is cached and the fixtures change per test.
-  function buildUseCase(fetchFn?: FgvFetch): SearchNextDepartures {
+  function buildGetNextDepartures(fetchFn?: FgvFetch): GetNextDepartures {
     const provider = fetchFn
       ? new LiveDepartureProviderFgv(
           container.liveStationLinkRepository,
           new FgvApiClient(fetchFn, "https://fgv.test/api", 50),
         )
       : undefined;
-    return new SearchNextDepartures(
+    return new GetNextDepartures(
       new StationRepositoryDrizzle(container.db),
       container.lineRepository,
       container.scheduleRepository,
@@ -214,47 +219,70 @@ describe("SearchNextDepartures characterisation", () => {
     now: Date,
     fetchFn?: FgvFetch,
   ): Promise<Outcome> {
-    const view = (d: {
-      departureTime: { value: string };
-      lineName: string | null;
-      lineColor: string | null;
-      headsign: string | null;
-      minutesRemaining: number;
-      source: "live" | "scheduled";
-      durationMinutes: number | null;
-    }): DepartureView => ({
-      time: d.departureTime.value.slice(0, 5),
-      line: d.lineName,
-      color: d.lineColor,
+    const view = (d: DepartureData): DepartureView => ({
+      time: d.time,
+      line: d.line?.id ?? null,
+      color: d.line?.color ?? null,
       headsign: d.headsign,
       minutes: Math.round(d.minutesRemaining),
       source: d.source,
       durationMinutes: d.durationMinutes,
     });
-    try {
-      const result = await buildUseCase(fetchFn).execute(originName, destinationName, now, {
-        channel: "telegram",
-      });
-      if (result.type === "departures") {
+    const context = { channel: "telegram" } as const;
+    const resolve = new ResolveStation(
+      new StationRepositoryDrizzle(container.db),
+      container.eventBus,
+    );
+
+    const origin = await resolve.execute(originName, { ...context, role: "origin" });
+    if (origin.type === "not_found") return { kind: "error", name: "StationNotFoundError" };
+    if (origin.type === "ambiguous") {
+      return {
+        kind: "disambiguation",
+        field: "origin",
+        candidates: origin.candidates.map((s) => s.name),
+      };
+    }
+    const destination = await resolve.execute(destinationName, {
+      ...context,
+      role: "destination",
+      otherStationId: origin.station.id,
+    });
+    if (destination.type === "not_found") return { kind: "error", name: "StationNotFoundError" };
+    if (destination.type === "ambiguous") {
+      return {
+        kind: "disambiguation",
+        field: "destination",
+        candidates: destination.candidates.map((s) => s.name),
+      };
+    }
+
+    const result = await buildGetNextDepartures(fetchFn).execute(
+      origin.station.id,
+      destination.station.id,
+      now,
+      context,
+    );
+    switch (result.type) {
+      case "departures":
         return {
           kind: "departures",
-          departures: result.data.departures.map(view),
-          firstTomorrow: result.data.firstTomorrow ? view(result.data.firstTomorrow) : null,
+          departures: result.departures.map(view),
+          firstTomorrow: result.firstTomorrow ? view(result.firstTomorrow) : null,
         };
-      }
-      if (result.type === "no_more_today") {
+      case "no_more_today":
         return {
           kind: "no_more_today",
           firstTomorrow: result.firstTomorrow ? view(result.firstTomorrow) : null,
         };
-      }
-      return {
-        kind: "disambiguation",
-        field: result.field,
-        candidates: result.candidates.map((s) => s.name.value),
-      };
-    } catch (error) {
-      return { kind: "error", name: (error as Error).constructor.name };
+      case "not_connected":
+        return { kind: "error", name: "StationsNotConnectedError" };
+      case "no_service":
+        return { kind: "error", name: "NoServiceError" };
+      case "no_active_service":
+        return { kind: "error", name: "NoActiveServiceError" };
+      case "station_not_found":
+        return { kind: "error", name: "StationNotFoundError" };
     }
   }
 
@@ -344,6 +372,16 @@ describe("SearchNextDepartures characterisation", () => {
         ["24:40", 35],
         ["14:30", 865],
       ]);
+    });
+
+    it("should keep yesterday's 24:16 trip and today's 24:16 trip as distinct entries", async () => {
+      await addTrip("YD", "R1", "SUN", "Xàtiva", "24:16");
+      await addTrip("TD", "R1", "WD", "Xàtiva", "24:16");
+
+      const outcome = await search("Colón", "Xàtiva", serviceInstant(MONDAY, "00:05:00"));
+
+      const at2416 = departuresOf(outcome).filter((d) => d.time === "24:16");
+      expect(at2416.map((d) => d.minutes)).toEqual([11]);
     });
 
     it("should return no crossover departures in the afternoon", async () => {

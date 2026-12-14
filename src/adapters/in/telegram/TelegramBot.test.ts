@@ -16,8 +16,8 @@ const FAKE_BOT_INFO = {
 } as UserFromGetMe;
 
 function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999") {
-  const mockSearchNextDepartures = { execute: mock(() => Promise.resolve(null)) };
-  const mockFindStation = { execute: mock(() => Promise.resolve(null)) };
+  const mockResolveStation = { execute: mock(() => Promise.resolve(null)) };
+  const mockGetNextDepartures = { execute: mock(() => Promise.resolve(null)) };
   const mockListLines = { execute: mock(() => Promise.resolve([])) };
   const mockGetLineStations = { execute: mock(() => Promise.resolve(null)) };
   const mockEventBus = { publish: mock(() => Promise.resolve()) };
@@ -33,8 +33,8 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
 
   const bot = new TelegramBot(
     "fake-token",
-    mockSearchNextDepartures as never,
-    mockFindStation as never,
+    mockResolveStation as never,
+    mockGetNextDepartures as never,
     mockListLines as never,
     mockGetLineStations as never,
     mockEventBus as never,
@@ -46,7 +46,6 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
         { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
         async () => false,
       ),
-      stationNameOf: async () => null,
     },
     asFavorites(makeFavorites()),
     { chatId: adminChatId, liveRoute: undefined, timezone: "Europe/Madrid" },

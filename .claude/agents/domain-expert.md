@@ -39,9 +39,15 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 | Events (domain, application, analytics) and subscribers | `event-design` |
 
 ## Key Rules
+- **Business rules live in the domain**: entities, or pure domain services when the rule spans
+  several objects (`domain/departure/DepartureBoard`: scheduled runs + live arrivals → departures).
+  Domain services take plain inputs and have no ports; use cases load data and call them.
+- **Use cases orchestrate**: load through ports, call the domain, map to views. Id-based inputs,
+  discriminated-union results, no exceptions for expected outcomes (see `new-usecase`).
 - Simple string VOs extend `StringValueObject` — no individual tests needed
 - VOs with computation/comparison logic need their own tests
-- Cross-aggregate VOs live in `core/domain/shared/`
+- Cross-aggregate VOs live in `core/domain/shared/` (being split into modules: see
+  `docs/plan/architecture-refactor.md`)
 
 ## Project Layout
 - Domain: `src/core/domain/<aggregate>/`

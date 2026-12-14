@@ -1,4 +1,4 @@
-import type { Departure } from "@/core/domain/shared/Departure";
+import type { DepartureView } from "@/core/application/query/DepartureView";
 import { getT } from "@/adapters/in/telegram/i18n";
 import {
   lineNumberToEmoji,
@@ -6,10 +6,10 @@ import {
   lineNumberToHeaderEmoji,
 } from "@/adapters/in/telegram/lineEmoji";
 
-function formatTime(hours: number, minutes: number): string {
-  const h = String(hours % 24).padStart(2, "0");
-  const m = String(minutes).padStart(2, "0");
-  return `${h}:${m}`;
+/** "HH:MM" where HH may be 24+ for post-midnight service-day times. */
+function formatTime(time: string): string {
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
+  return `${String(hours % 24).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 function formatWait(minutes: number): string {
@@ -30,9 +30,9 @@ function formatHeader(
   return `${emoji} <b>${origin} → ${destination}</b>${duration}`;
 }
 
-const SOURCE_ICON: Record<Departure["source"], string> = { live: "📡", scheduled: "🕒" };
+const SOURCE_ICON: Record<DepartureView["source"], string> = { live: "📡", scheduled: "🕒" };
 
-function legendKey(departures: Departure[]): "legendLive" | "legendMixed" | "legendScheduled" {
+function legendKey(departures: DepartureView[]): "legendLive" | "legendMixed" | "legendScheduled" {
   const live = departures.filter((d) => d.source === "live").length;
   if (live === 0) return "legendScheduled";
   return live === departures.length ? "legendLive" : "legendMixed";
@@ -42,17 +42,18 @@ export function formatDepartures(
   t: ReturnType<typeof getT>,
   origin: string,
   destination: string,
-  departures: Departure[],
-  firstTomorrow: Departure | null = null,
+  departures: DepartureView[],
+  firstTomorrow: DepartureView | null = null,
   routeLineName: string | null = null,
 ): string {
   const duration = departures.find((d) => d.durationMinutes !== null)?.durationMinutes;
   const header = formatHeader(origin, destination, routeLineName, duration);
   const lines = departures.map((d) => {
-    const time = `<b>${formatTime(d.departureTime.hours, d.departureTime.minutes)}</b>`;
+    const time = `<b>${formatTime(d.time)}</b>`;
     const headsign = d.headsign ? ` → ${d.headsign}` : "";
-    const lineInfo = d.lineName
-      ? ` — ${lineNumberToEmoji(d.lineName)}<b>${lineNumberToName(d.lineName)}</b>`
+    const lineName = d.line?.id ?? null;
+    const lineInfo = lineName
+      ? ` — ${lineNumberToEmoji(lineName)}<b>${lineNumberToName(lineName)}</b>`
       : "";
     return `${SOURCE_ICON[d.source]} ${time} (${formatWait(d.minutesRemaining)})${lineInfo}${headsign}`;
   });
@@ -60,7 +61,7 @@ export function formatDepartures(
   const tomorrowLine = firstTomorrow
     ? [
         t("firstTomorrow", {
-          time: formatTime(firstTomorrow.departureTime.hours, firstTomorrow.departureTime.minutes),
+          time: formatTime(firstTomorrow.time),
         }),
       ]
     : [];
@@ -80,14 +81,14 @@ export function formatNoMoreToday(
   t: ReturnType<typeof getT>,
   origin: string,
   destination: string,
-  firstTomorrow: Departure | null,
+  firstTomorrow: DepartureView | null,
   routeLineName: string | null = null,
 ): string {
   const header = formatHeader(origin, destination, routeLineName);
   const noMore = `\n${t("noMoreToday", { origin, destination })}`;
 
   if (firstTomorrow) {
-    const time = formatTime(firstTomorrow.departureTime.hours, firstTomorrow.departureTime.minutes);
+    const time = formatTime(firstTomorrow.time);
     return `${header}${noMore}\n\n${t("firstTomorrow", { time })}`;
   }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Local test script for SearchNextDepartures use case.
+ * Local test script for ResolveStation and GetNextDepartures use cases.
  *
  * Usage:
  *   bun run scripts/test-departures.ts "Xàtiva" "Colón"
@@ -15,12 +15,11 @@
 import "@/config/logger";
 import { createContainer } from "@/adapters/container";
 import type { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
-import { formatDepartures, formatNoMoreToday } from "@/adapters/in/telegram/handlers/formatters";
-import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
-import { NoConnectionError } from "@/core/domain/error/NoConnectionError";
-import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
+import { formatDepartures } from "@/adapters/in/telegram/handlers/formatters";
+import { outcomeText } from "@/adapters/in/telegram/handlers/searchOutcome";
 import { createLogger } from "@/config/logger";
 
 const log = createLogger("test-departures");
@@ -74,7 +73,8 @@ const t = getT("es");
 const container = createContainer();
 const now = resolveNow(container.serviceCalendar, dateArg, timeArg);
 
-const useCase = new SearchNextDepartures(
+const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
+const getNextDepartures = new GetNextDepartures(
   container.stationRepository,
   container.lineRepository,
   container.scheduleRepository,
@@ -96,51 +96,44 @@ log.info(
 );
 
 try {
-  const result = await useCase.execute(originArg, destinationArg, now, { channel: "cli" });
+  const context = { channel: "cli" } as const;
+  const origin = await resolveStation.execute(originArg, context);
+  const destination = await resolveStation.execute(destinationArg, context);
 
-  let message: string;
+  const unresolved = [
+    { label: "origen", name: originArg, result: origin },
+    { label: "destino", name: destinationArg, result: destination },
+  ].find((r) => r.result.type !== "found");
 
-  if (result.type === "disambiguation") {
-    const label = result.field === "origin" ? "origen" : "destino";
-    const names = result.candidates.map((c) => c.name.value).join(", ");
-    message = `🔍 Varias estaciones como ${label}: ${names}`;
-  } else if (result.type === "no_more_today") {
-    message = formatNoMoreToday(
-      t,
-      result.origin.name.value,
-      result.destination.name.value,
-      result.firstTomorrow,
-      result.routeLineName,
+  if (unresolved?.result.type === "ambiguous") {
+    const names = unresolved.result.candidates.map((c) => c.name).join(", ");
+    log.info(`🔍 Varias estaciones como ${unresolved.label}: ${names}`);
+  } else if (unresolved) {
+    log.error({ stationName: unresolved.name }, "Estación no encontrada");
+  } else if (origin.type === "found" && destination.type === "found") {
+    const result = await getNextDepartures.execute(
+      origin.station.id,
+      destination.station.id,
+      now,
+      context,
     );
-  } else {
-    message = formatDepartures(
-      t,
-      result.data.origin.name.value,
-      result.data.destination.name.value,
-      result.data.departures,
-      result.data.firstTomorrow,
-      result.data.routeLineName,
-    );
+    const message =
+      result.type === "departures"
+        ? formatDepartures(
+            t,
+            result.origin.name,
+            result.destination.name,
+            result.departures,
+            result.firstTomorrow,
+            result.lineId,
+          )
+        : outcomeText(t, result).text;
+    log.info(stripHtml(message));
   }
-
-  log.info(stripHtml(message));
 } catch (err) {
-  if (err instanceof StationNotFoundError) {
-    const match = /^Station not found: "(.+)"$/.exec((err as Error).message);
-    const name = match ? match[1]! : "unknown";
-    log.error({ stationName: name }, "Estación no encontrada");
-  } else if (err instanceof NoConnectionError) {
-    log.error(
-      { origin: originArg, destination: destinationArg },
-      "No hay conexión entre estaciones",
-    );
-  } else if (err instanceof NoActiveServiceError) {
-    log.error("No hay servicio activo en este momento");
-  } else {
-    log.error({ err }, "Error inesperado");
-  }
+  log.error({ err }, "Error inesperado");
 } finally {
-  // SearchNextDepartures publishes analytics fire-and-forget (by design — see
+  // The use cases publish analytics fire-and-forget (by design — see
   // design-principles.md #8); give that in-flight write a moment to finish
   // before closing the pool, or it fails with CONNECTION_ENDED.
   await new Promise((resolve) => setTimeout(resolve, 100));

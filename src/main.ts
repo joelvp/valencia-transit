@@ -3,8 +3,8 @@ import { createContainer } from "@/adapters/container";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { logger } from "@/config/logger";
 import { registerGracefulShutdown } from "@/config/gracefulShutdown";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
@@ -53,7 +53,7 @@ const liveRouteProbe = liveDepartureProvider
   ? new LiveRouteProbe(container.liveRouter, container.publicConfig.liveDepartures.probe)
   : undefined;
 liveRouteProbe?.start();
-const searchNextDepartures = new SearchNextDepartures(
+const getNextDepartures = new GetNextDepartures(
   container.stationRepository,
   container.lineRepository,
   container.scheduleRepository,
@@ -63,7 +63,7 @@ const searchNextDepartures = new SearchNextDepartures(
   container.serviceCalendar,
   liveDepartureProvider,
 );
-const findStation = new FindStation(container.stationRepository);
+const resolveStation = new ResolveStation(container.stationRepository, container.eventBus);
 const listLines = new ListLines(
   container.lineRepository,
   container.stationRepository,
@@ -97,21 +97,19 @@ const liveRetryScheduler = new LiveRetryScheduler(
     liveDepartureProvider !== undefined &&
     (await container.liveStationLinkRepository.findLiveId(new StationId(stationId))) !== null,
 );
-const stationNameOf = async (stationId: string) =>
-  (await container.stationRepository.findById(new StationId(stationId)))?.name.value ?? null;
 
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;
 const bot = new TelegramBot(
   botToken,
-  searchNextDepartures,
-  findStation,
+  resolveStation,
+  getNextDepartures,
   listLines,
   getLineStations,
   container.eventBus,
   identifyUser,
   changeUserLanguage,
   container.publicConfig.contactEmail,
-  { scheduler: liveRetryScheduler, stationNameOf },
+  { scheduler: liveRetryScheduler },
   favorites,
   {
     chatId: "ADMIN_CHAT_ID" in container.secrets ? container.secrets.ADMIN_CHAT_ID : undefined,

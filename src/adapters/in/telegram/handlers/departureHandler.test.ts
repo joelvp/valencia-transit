@@ -1,12 +1,8 @@
 import { describe, it, expect, mock, beforeEach, beforeAll } from "bun:test";
 import { departureHandler } from "./departureHandler";
-import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
-import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
-import { NoServiceError } from "@/core/domain/error/NoServiceError";
-import { ServiceDate } from "@/core/domain/shared/ServiceDate";
-import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
-import type { SearchResult } from "@/core/application/query/SearchNextDepartures";
-import type { FindStationResult } from "@/core/application/query/FindStation";
+import type { GetNextDeparturesResult } from "@/core/application/query/GetNextDepartures";
+import type { ResolveStationResult } from "@/core/application/query/ResolveStation";
+import type { DepartureView } from "@/core/application/query/DepartureView";
 import {
   getConversationState,
   setConversationState,
@@ -21,15 +17,31 @@ const noRetry = new LiveRetryScheduler(
   async () => false,
 );
 
-const notFoundResult: FindStationResult = { type: "not_found" };
+const STATION_IDS: Record<string, string> = {
+  Xàtiva: "194",
+  Colón: "20",
+  "Àngel Guimerà": "7",
+  Xúquer: "301",
+};
 
-function makeUnique(name: string): FindStationResult {
-  return { type: "unique", stationName: name };
+const stationOf = (name: string) => ({ id: STATION_IDS[name]!, name });
+
+function resolveByName(name: string): ResolveStationResult {
+  return STATION_IDS[name] ? { type: "found", station: stationOf(name) } : { type: "not_found" };
 }
 
-function makeDisambig(names: string[]): FindStationResult {
-  return { type: "disambiguation", candidates: names.map((name) => ({ name })) };
+function makeResolve(impl: (name: string) => ResolveStationResult = resolveByName) {
+  return {
+    execute: mock<(name: string, options?: unknown) => Promise<ResolveStationResult>>((name) =>
+      Promise.resolve(impl(name)),
+    ),
+  };
 }
+
+const ambiguous = (...names: string[]): ResolveStationResult => ({
+  type: "ambiguous",
+  candidates: names.map(stationOf),
+});
 
 let chatIdCounter = 1000;
 
@@ -45,44 +57,80 @@ function makeCtx(text: string, chatId?: number) {
   };
 }
 
-function makeStation(name: string) {
-  return { name: { value: name }, id: { value: name.toLowerCase() } };
-}
-
 function makeDeparture(
-  hours: number,
-  minutes: number,
-  lineName: string,
+  time: string,
+  lineId: string,
   minutesRemaining: number,
   headsign: string | null = null,
-  lineColor: string | null = null,
+  color: string | null = null,
   durationMinutes: number | null = null,
-) {
+  source: "live" | "scheduled" = "scheduled",
+): DepartureView {
   return {
-    departureTime: { hours, minutes },
-    lineName,
+    time,
+    line: { id: lineId, color },
     minutesRemaining,
     headsign,
-    lineColor,
     durationMinutes,
+    source,
   };
 }
 
-function makeDepartureResult(
+function departuresResult(
   originName: string,
   destName: string,
-  departures: ReturnType<typeof makeDeparture>[] = [],
-): SearchResult {
+  departures: DepartureView[] = [],
+): GetNextDeparturesResult {
   return {
     type: "departures",
-    data: {
-      origin: makeStation(originName),
-      destination: makeStation(destName),
-      departures,
-      searchedAt: new Date(),
-    },
-  } as unknown as SearchResult;
+    origin: stationOf(originName),
+    destination: stationOf(destName),
+    departures,
+    firstTomorrow: null,
+    lineId: null,
+    searchedAt: new Date(),
+  };
 }
+
+function makeSearch(result: GetNextDeparturesResult | Error = departuresResult("Xàtiva", "Colón")) {
+  return {
+    execute: mock<(...args: unknown[]) => Promise<GetNextDeparturesResult>>(() =>
+      result instanceof Error ? Promise.reject(result) : Promise.resolve(result),
+    ),
+  };
+}
+
+function makeHandler(
+  search: ReturnType<typeof makeSearch>,
+  resolve = makeResolve(),
+  scheduler: unknown = noRetry,
+  favorites = makeFavorites(),
+) {
+  return departureHandler(
+    resolve as never,
+    search as never,
+    scheduler as never,
+    asFavorites(favorites),
+  );
+}
+
+const usage = (mode: string) => ({
+  channel: "telegram",
+  userId: TEST_USER_ID,
+  traceId: "test-request-id",
+  mode,
+});
+
+const replyOf = (ctx: ReturnType<typeof makeCtx>, call = 0) =>
+  ctx.reply.mock.calls[call] as unknown as [string, ...unknown[]];
+
+// grammY leaves a trailing empty row after the last `.row()`.
+const keyboardOf = (ctx: ReturnType<typeof makeCtx>) =>
+  (
+    replyOf(ctx)[1] as {
+      reply_markup: { inline_keyboard: { text: string; callback_data: string }[][] };
+    }
+  ).reply_markup.inline_keyboard.filter((row) => row.length > 0);
 
 const TEST_USER_ID = "550e8400-e29b-41d4-a716-446655440000";
 
@@ -98,35 +146,29 @@ describe("departureHandler", () => {
     }
   });
 
-  it("should reply with formatted departures on happy path", async () => {
-    const mockUseCase = {
-      execute: mock(() =>
-        Promise.resolve(
-          makeDepartureResult("Xàtiva", "Colón", [
-            makeDeparture(14, 23, "3", 4, null, "DD052C", 8),
-            makeDeparture(14, 31, "5", 12, null, "008F71", 8),
-          ]),
-        ),
-      ),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+  it("should resolve both names, search by id and reply with formatted departures", async () => {
+    const search = makeSearch(
+      departuresResult("Xàtiva", "Colón", [
+        makeDeparture("14:23", "3", 4, null, "DD052C", 8),
+        makeDeparture("14:31", "5", 12, null, "008F71", 8),
+      ]),
+    );
+    const resolve = makeResolve();
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search, resolve)(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
-      channel: "telegram",
-      userId: TEST_USER_ID,
-      traceId: "test-request-id",
+    expect(search.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), usage("command"));
+    expect(resolve.execute.mock.calls[0]).toEqual([
+      "Xàtiva",
+      { ...usage("command"), channel: "telegram", role: "origin", mode: "command" },
+    ]);
+    expect(resolve.execute.mock.calls[1]![1]).toMatchObject({
+      role: "destination",
       mode: "command",
+      otherStationId: "194",
     });
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
+    const response = replyOf(ctx)[0];
     expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
     expect(response).toContain("(~8 min)");
     expect(response).toContain("<b>14:23</b>");
@@ -135,28 +177,15 @@ describe("departureHandler", () => {
     expect(response).toContain("(4 min)");
   });
 
-  it("should show color emoji based on lineColor hex", async () => {
-    const mockUseCase = {
-      execute: mock(() =>
-        Promise.resolve(
-          makeDepartureResult("Xàtiva", "Colón", [
-            makeDeparture(17, 23, "4", 5, null, "014A99", null),
-          ]),
-        ),
-      ),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+  it("should show the line colour emoji of a departure", async () => {
+    const search = makeSearch(
+      departuresResult("Xàtiva", "Colón", [makeDeparture("17:23", "4", 5, null, "014A99")]),
+    );
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
+    const response = replyOf(ctx)[0];
     expect(response).toContain("🔵");
     expect(response).toContain("<b>17:23</b>");
     expect(response).toContain("<b>L4</b>");
@@ -164,549 +193,358 @@ describe("departureHandler", () => {
   });
 
   it("should show white circle emoji when line number is unknown", async () => {
-    const mockUseCase = {
-      execute: mock(() =>
-        Promise.resolve(
-          makeDepartureResult("Xàtiva", "Colón", [makeDeparture(10, 0, "99", 2, null, null, null)]),
-        ),
-      ),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch(
+      departuresResult("Xàtiva", "Colón", [makeDeparture("10:00", "99", 2)]),
+    );
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("⚪");
+    expect(replyOf(ctx)[0]).toContain("⚪");
   });
 
   it("should not include duration suffix when durationMinutes is null", async () => {
-    const mockUseCase = {
-      execute: mock(() =>
-        Promise.resolve(
-          makeDepartureResult("Xàtiva", "Colón", [
-            makeDeparture(14, 23, "3", 4, null, "DD052C", null),
-          ]),
-        ),
-      ),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch(
+      departuresResult("Xàtiva", "Colón", [makeDeparture("14:23", "3", 4, null, "DD052C")]),
+    );
 
     const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
+    const response = replyOf(ctx)[0];
     expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
     expect(response).not.toContain("~");
   });
 
-  it("should include origin and destination in header", async () => {
-    const mockUseCase = {
-      execute: mock(() =>
-        Promise.resolve(makeDepartureResult("Xàtiva", "Colón", [makeDeparture(14, 23, "3", 4)])),
-      ),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
-  });
-
   it("should search in text mode for a plain-text message without a command", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch();
 
     const ctx = makeCtx("Xàtiva - Colón", 1601);
-    await departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    )(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
-      channel: "telegram",
-      userId: TEST_USER_ID,
-      traceId: "test-request-id",
-      mode: "text",
-    });
+    expect(search.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), usage("text"));
   });
 
   it("should parse stations separated by ' - '", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDepartureResult("Àngel Guimerà", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch(departuresResult("Àngel Guimerà", "Colón"));
+    const resolve = makeResolve();
 
-    const ctx = makeCtx("/salida Àngel Guimerà - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search, resolve)(makeCtx("/salida Àngel Guimerà - Colón") as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
-      channel: "telegram",
-      userId: TEST_USER_ID,
-      traceId: "test-request-id",
-      mode: "command",
-    });
+    expect(resolve.execute.mock.calls.map((c) => c[0])).toEqual(["Àngel Guimerà", "Colón"]);
+    expect(search.execute).toHaveBeenCalledWith("7", "20", expect.any(Date), usage("command"));
   });
 
   it("should parse stations separated by ' a '", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDepartureResult("Àngel Guimerà", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch(departuresResult("Àngel Guimerà", "Colón"));
 
-    const ctx = makeCtx("/salida Àngel Guimerà a Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(makeCtx("/salida Àngel Guimerà a Colón") as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Àngel Guimerà", "Colón", expect.any(Date), {
-      channel: "telegram",
-      userId: TEST_USER_ID,
-      traceId: "test-request-id",
-      mode: "command",
-    });
+    expect(search.execute).toHaveBeenCalledWith("7", "20", expect.any(Date), usage("command"));
   });
 
   it("should start conversational flow when /salida called with no args", async () => {
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch();
 
     const ctx = makeCtx("/salida");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("Desde dónde");
-    const markup = (ctx.reply.mock.calls[0] as unknown[])[1] as {
-      reply_markup: { inline_keyboard: { callback_data: string }[][] };
-    };
-    expect(markup.reply_markup.inline_keyboard).toEqual([
-      [expect.objectContaining({ callback_data: "cx" })],
-    ]);
+    expect(search.execute).not.toHaveBeenCalled();
+    expect(replyOf(ctx)[0]).toContain("Desde dónde");
+    expect(keyboardOf(ctx)).toEqual([[expect.objectContaining({ callback_data: "cx" })]]);
     expect(getConversationState(ctx.chat.id)?.step).toBe("awaiting_origin");
   });
 
   it("should reply with usage hint when only one word provided (command with single arg)", async () => {
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch();
 
     const ctx = makeCtx("/salida Xàtiva");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    await makeHandler(search)(ctx as never);
 
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("Valencia Transit");
+    expect(replyOf(ctx)[0]).toContain("Valencia Transit");
+    expect(search.execute).not.toHaveBeenCalled();
   });
 
-  it("should reply stationNotFoundInFlow and stay in awaiting_origin when station not found", async () => {
-    const chatId = 1500;
-    setConversationState(chatId, { step: "awaiting_origin" });
+  describe("conversational flow", () => {
+    it("should reply stationNotFoundInFlow and stay in awaiting_origin when station not found", async () => {
+      const chatId = 1500;
+      setConversationState(chatId, { step: "awaiting_origin" });
+      const search = makeSearch();
 
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+      const ctx = makeCtx("Desconocida", chatId);
+      await makeHandler(search)(ctx as never);
 
-    const ctx = makeCtx("Desconocida", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+      expect(search.execute).not.toHaveBeenCalled();
+      expect(replyOf(ctx)[0]).toContain("No conozco ninguna estación");
+      expect(keyboardOf(ctx)[0]?.[0]?.callback_data).toBe("cx");
+      expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
+    });
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("No conozco ninguna estación");
-    const options = (ctx.reply.mock.calls[0] as unknown[])[1] as {
-      reply_markup: { inline_keyboard: { callback_data: string }[][] };
-    };
-    expect(options.reply_markup.inline_keyboard[0]?.[0]?.callback_data).toBe("cx");
-    // State should still be awaiting_origin
-    expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
-  });
+    it("should offer origin candidates by id when several stations match", async () => {
+      const chatId = 1501;
+      setConversationState(chatId, { step: "awaiting_origin" });
+      const search = makeSearch();
 
-  it("should reply with disambiguation keyboard in awaiting_origin when multiple stations found", async () => {
-    const chatId = 1501;
-    setConversationState(chatId, { step: "awaiting_origin" });
+      const ctx = makeCtx("X", chatId);
+      await makeHandler(
+        search,
+        makeResolve(() => ambiguous("Xàtiva", "Xúquer")),
+      )(ctx as never);
 
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = {
-      execute: mock(() => Promise.resolve(makeDisambig(["Xàtiva", "Xúquer"]))),
-    };
+      expect(search.execute).not.toHaveBeenCalled();
+      expect(replyOf(ctx)[0]).toContain("Cuál querías decir");
+      expect(keyboardOf(ctx)).toEqual([
+        [{ text: "Xàtiva", callback_data: "sw|o|194" }],
+        [{ text: "Xúquer", callback_data: "sw|o|301" }],
+      ]);
+      expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
+    });
 
-    const ctx = makeCtx("X", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    it("should store the origin id and ask for the destination when the origin is unique", async () => {
+      const chatId = 1502;
+      setConversationState(chatId, { step: "awaiting_origin" });
+      const search = makeSearch();
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const callArgs = ctx.reply.mock.calls[0] as unknown[];
-    const response = callArgs[0] as string;
-    const opts = callArgs[1] as { reply_markup: unknown };
-    expect(response).toContain("Cuál querías decir");
-    expect(opts.reply_markup).toBeDefined();
-    // State should still be awaiting_origin
-    expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
-  });
+      const ctx = makeCtx("Xàtiva", chatId);
+      await makeHandler(search)(ctx as never);
 
-  it("should set awaiting_destination and reply askDestination when unique station found in awaiting_origin", async () => {
-    const chatId = 1502;
-    setConversationState(chatId, { step: "awaiting_origin" });
+      expect(search.execute).not.toHaveBeenCalled();
+      expect(replyOf(ctx)[0]).toContain("Hasta dónde");
+      expect(getConversationState(chatId)).toEqual({
+        step: "awaiting_destination",
+        originId: "194",
+      });
+    });
 
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Xàtiva"))) };
+    it("should search by ids with wizard mode when the destination is unique", async () => {
+      const chatId = 1504;
+      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      const search = makeSearch();
 
-    const ctx = makeCtx("Xàtiva", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+      await makeHandler(search)(makeCtx("Colón", chatId) as never);
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("Hasta dónde");
-    const state = getConversationState(chatId);
-    expect(state?.step).toBe("awaiting_destination");
-    if (state?.step === "awaiting_destination") {
-      expect(state.originName).toBe("Xàtiva");
-    }
-  });
+      expect(search.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), usage("wizard"));
+    });
 
-  it("should ask for destination when text received in awaiting_origin state (legacy check)", async () => {
-    const chatId = 1503;
-    setConversationState(chatId, { step: "awaiting_origin" });
+    it("should reply stationNotFoundInFlow and stay in awaiting_destination when station not found", async () => {
+      const chatId = 1505;
+      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      const search = makeSearch();
 
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Xàtiva"))) };
+      const ctx = makeCtx("Desconocida", chatId);
+      await makeHandler(search)(ctx as never);
 
-    const ctx = makeCtx("Xàtiva", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+      expect(search.execute).not.toHaveBeenCalled();
+      expect(replyOf(ctx)[0]).toContain("No conozco ninguna estación");
+      expect(getConversationState(chatId)?.step).toBe("awaiting_destination");
+    });
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("Hasta dónde");
-  });
+    it("should offer destination candidates carrying both ids", async () => {
+      const chatId = 1508;
+      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
 
-  it("should execute search when unique station received in awaiting_destination state", async () => {
-    const chatId = 1504;
-    setConversationState(chatId, { step: "awaiting_destination", originName: "Xàtiva" });
+      const ctx = makeCtx("X", chatId);
+      await makeHandler(
+        makeSearch(),
+        makeResolve(() => ambiguous("Colón", "Xúquer")),
+      )(ctx as never);
 
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
+      expect(keyboardOf(ctx)).toEqual([
+        [{ text: "Colón", callback_data: "sw|d|20|194" }],
+        [{ text: "Xúquer", callback_data: "sw|d|301|194" }],
+      ]);
+    });
 
-    const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    it("should clear conversation state after search from awaiting_destination", async () => {
+      const chatId = 1506;
+      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      const search = makeSearch();
+      const handler = makeHandler(search);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
-      channel: "telegram",
-      userId: TEST_USER_ID,
-      traceId: "test-request-id",
-      mode: "wizard",
+      await handler(makeCtx("Colón", chatId) as never);
+
+      // A second free-text message shows help, not a search
+      await handler(makeCtx("something", chatId) as never);
+      expect(search.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it("should clear conversation state even when search throws an error", async () => {
+      const chatId = 1507;
+      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      const search = makeSearch(new Error("db down"));
+      const handler = makeHandler(search);
+
+      const ctx = makeCtx("Colón", chatId);
+      await handler(ctx as never);
+
+      expect(replyOf(ctx)[0]).toContain("Error");
+      await handler(makeCtx("something", chatId) as never);
+      expect(search.execute).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("should reply stationNotFoundInFlow and stay in awaiting_destination when station not found", async () => {
-    const chatId = 1505;
-    setConversationState(chatId, { step: "awaiting_destination", originName: "Xàtiva" });
+  describe("unresolvable names", () => {
+    it("should name the unknown origin", async () => {
+      const search = makeSearch();
 
-    const mockUseCase = { execute: mock(() => Promise.resolve()) };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
+      const ctx = makeCtx("/salida Unknwon - Colón");
+      await makeHandler(search)(ctx as never);
 
-    const ctx = makeCtx("Desconocida", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+      expect(ctx.reply).toHaveBeenCalledWith("❌ Estación no encontrada: Unknwon");
+      expect(search.execute).not.toHaveBeenCalled();
+    });
 
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
-    const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
-    expect(response).toContain("No conozco ninguna estación");
-    expect(getConversationState(chatId)?.step).toBe("awaiting_destination");
+    it("should name the unknown destination", async () => {
+      const search = makeSearch();
+
+      const ctx = makeCtx("/salida Xàtiva - Unknwon");
+      await makeHandler(search)(ctx as never);
+
+      expect(ctx.reply).toHaveBeenCalledWith("❌ Estación no encontrada: Unknwon");
+      expect(search.execute).not.toHaveBeenCalled();
+    });
+
+    it("should show origin candidates with the resolved destination id", async () => {
+      const search = makeSearch();
+      const resolve = makeResolve((name) =>
+        name === "X" ? ambiguous("Xàtiva", "Xúquer") : resolveByName(name),
+      );
+
+      const ctx = makeCtx("/salida X - Colón");
+      await makeHandler(search, resolve)(ctx as never);
+
+      const opts = replyOf(ctx)[1] as { parse_mode: string };
+      expect(replyOf(ctx)[0]).toContain("Varias estaciones encontradas");
+      expect(opts.parse_mode).toBe("HTML");
+      expect(keyboardOf(ctx)).toEqual([
+        [{ text: "Xàtiva", callback_data: "d|o|194|20" }],
+        [{ text: "Xúquer", callback_data: "d|o|301|20" }],
+      ]);
+      expect(search.execute).not.toHaveBeenCalled();
+    });
+
+    it("should show destination candidates with the resolved origin id", async () => {
+      const resolve = makeResolve((name) =>
+        name === "X" ? ambiguous("Xàtiva", "Xúquer") : resolveByName(name),
+      );
+
+      const ctx = makeCtx("/salida Colón - X");
+      await makeHandler(makeSearch(), resolve)(ctx as never);
+
+      expect(keyboardOf(ctx)).toEqual([
+        [{ text: "Xàtiva", callback_data: "d|d|194|20" }],
+        [{ text: "Xúquer", callback_data: "d|d|301|20" }],
+      ]);
+    });
+
+    it("should let the user pick the origin first when both names are ambiguous", async () => {
+      const resolve = makeResolve(() => ambiguous("Xàtiva", "Xúquer"));
+
+      const ctx = makeCtx("/salida X - X");
+      await makeHandler(makeSearch(), resolve)(ctx as never);
+
+      expect(keyboardOf(ctx)).toEqual([
+        [{ text: "Xàtiva", callback_data: "sw|o|194" }],
+        [{ text: "Xúquer", callback_data: "sw|o|301" }],
+      ]);
+      expect(getConversationState(ctx.chat.id)).toEqual({
+        step: "choosing_origin",
+        destinationCandidates: [
+          { id: "194", name: "Xàtiva" },
+          { id: "301", name: "Xúquer" },
+        ],
+      });
+    });
+
+    it("should keep every candidate button within Telegram's 64-byte callback limit", async () => {
+      const longName = "Estació amb un nom extraordinàriament llarg que no cabria en un botó";
+      STATION_IDS[longName] = "123456789012345678";
+      const resolve = makeResolve((name) =>
+        name === "X" ? ambiguous(longName, "Xàtiva") : resolveByName(name),
+      );
+
+      const ctx = makeCtx("/salida X - Colón");
+      await makeHandler(makeSearch(), resolve)(ctx as never);
+      delete STATION_IDS[longName];
+
+      for (const row of keyboardOf(ctx)) {
+        expect(Buffer.byteLength(row[0]!.callback_data)).toBeLessThanOrEqual(64);
+      }
+      expect(keyboardOf(ctx)[0]![0]!.callback_data).toBe("d|o|123456789012345678|20");
+    });
   });
 
-  it("should clear conversation state after search from awaiting_destination", async () => {
-    const chatId = 1506;
-    setConversationState(chatId, { step: "awaiting_destination", originName: "Xàtiva" });
-
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
+  describe("search outcomes", () => {
+    const run = async (result: GetNextDeparturesResult) => {
+      const ctx = makeCtx("/salida Xàtiva - Colón");
+      await makeHandler(makeSearch(result))(ctx as never);
+      return ctx;
     };
-    const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
 
-    const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
+    it("should report stations that are not connected", async () => {
+      const ctx = await run({
+        type: "not_connected",
+        origin: stationOf("Xàtiva"),
+        destination: stationOf("Colón"),
+      });
 
-    // State should be cleared — a second single-word free-text message shows help, not a search
-    const ctx2 = makeCtx("something", chatId);
-    await handler(ctx2 as never);
-    expect(mockUseCase.execute).toHaveBeenCalledTimes(1);
+      expect(ctx.reply).toHaveBeenCalledWith("❌ No hay conexión entre Xàtiva y Colón");
+    });
+
+    it("should report no service between the stations", async () => {
+      const ctx = await run({
+        type: "no_service",
+        origin: stationOf("Xàtiva"),
+        destination: stationOf("Colón"),
+      });
+
+      expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
+    });
+
+    it("should report no active service today", async () => {
+      const ctx = await run({ type: "no_active_service", date: "2026-03-18" });
+
+      expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
+    });
+
+    it("should show no more trains today with the first departure tomorrow", async () => {
+      const ctx = await run({
+        type: "no_more_today",
+        origin: stationOf("Xàtiva"),
+        destination: stationOf("Colón"),
+        firstTomorrow: makeDeparture("05:42", "3", 0, "Colón", "DD052C"),
+        lineId: "3",
+      });
+
+      const response = replyOf(ctx)[0];
+      expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
+      expect(response).toContain("No hay más salidas hoy");
+      expect(response).toContain("05:42");
+      expect(response).toContain("Primera salida mañana");
+    });
+
+    it("should show no more trains without tomorrow when there is no service", async () => {
+      const ctx = await run({
+        type: "no_more_today",
+        origin: stationOf("Xàtiva"),
+        destination: stationOf("Colón"),
+        firstTomorrow: null,
+        lineId: null,
+      });
+
+      const response = replyOf(ctx)[0];
+      expect(response).toContain("No hay más salidas hoy");
+      expect(response).not.toContain("Primera salida mañana");
+    });
+
+    it("should answer with the unknown-error text when the search throws", async () => {
+      const ctx = makeCtx("/salida Xàtiva - Colón");
+      await makeHandler(makeSearch(new Error("db down")))(ctx as never);
+
+      expect(replyOf(ctx)[0]).toContain("Error inesperado");
+    });
   });
 
-  it("should clear conversation state even when search throws an error", async () => {
-    const chatId = 1507;
-    setConversationState(chatId, { step: "awaiting_destination", originName: "Xàtiva" });
-
-    const mockUseCase = {
-      execute: mock(() => Promise.reject(new StationNotFoundError("Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(makeUnique("Colón"))) };
-
-    const ctx = makeCtx("Colón", chatId);
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    // State cleared — second single-word free-text shows help, not another search
-    const ctx2 = makeCtx("something", chatId);
-    await handler(ctx2 as never);
-    expect(mockUseCase.execute).toHaveBeenCalledTimes(1);
-  });
-
-  it("should handle StationNotFoundError", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.reject(new StationNotFoundError("Unknwon"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Unknwon - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    expect(ctx.reply).toHaveBeenCalledWith("❌ Estación no encontrada: Unknwon");
-  });
-
-  it("should handle StationsNotConnectedError", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.reject(new StationsNotConnectedError("Xàtiva", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    expect(ctx.reply).toHaveBeenCalledWith("❌ No hay conexión entre Xàtiva y Colón");
-  });
-
-  it("should handle NoServiceError", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.reject(new NoServiceError("Xàtiva", "Colón"))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
-  });
-
-  it("should handle NoActiveServiceError", async () => {
-    const mockUseCase = {
-      execute: mock(() => Promise.reject(new NoActiveServiceError(new ServiceDate("2026-03-18")))),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    expect(ctx.reply).toHaveBeenCalledWith("❌ No hay servicio activo en este momento");
-  });
-
-  it("should show disambiguation keyboard when multiple matches (command path)", async () => {
-    const disambigResult: SearchResult = {
-      type: "disambiguation",
-      field: "origin",
-      candidates: [makeStation("Xàtiva"), makeStation("Xúquer")],
-      otherName: "Colón",
-    } as unknown as SearchResult;
-
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(disambigResult)),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida X - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    const callArgs = ctx.reply.mock.calls[0] as unknown[];
-    const response = callArgs[0] as string;
-    const opts = callArgs[1] as { parse_mode: string; reply_markup: unknown };
-    expect(response).toContain("Varias estaciones encontradas");
-    expect(opts.parse_mode).toBe("HTML");
-    expect(opts.reply_markup).toBeDefined();
-  });
-
-  it("should show no more trains today message with destination-only header", async () => {
-    const noMoreResult: SearchResult = {
-      type: "no_more_today",
-      origin: makeStation("Xàtiva"),
-      destination: makeStation("Colón"),
-      firstTomorrow: {
-        departureTime: { hours: 5, minutes: 42 },
-        lineName: "3",
-        headsign: "Colón",
-        minutesRemaining: 0,
-        lineColor: "DD052C",
-        durationMinutes: null,
-      },
-    } as unknown as SearchResult;
-
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(noMoreResult)),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    const callArgs = ctx.reply.mock.calls[0] as unknown[];
-    const response = callArgs[0] as string;
-    expect(response).toContain("🚇 <b>Xàtiva → Colón</b>");
-    expect(response).toContain("No hay más salidas hoy");
-    expect(response).toContain("05:42");
-    expect(response).toContain("Primera salida mañana");
-  });
-
-  it("should show no more trains message without tomorrow when no service", async () => {
-    const noMoreResult: SearchResult = {
-      type: "no_more_today",
-      origin: makeStation("Xàtiva"),
-      destination: makeStation("Colón"),
-      firstTomorrow: null,
-    } as unknown as SearchResult;
-
-    const mockUseCase = {
-      execute: mock(() => Promise.resolve(noMoreResult)),
-    };
-    const mockFindStation = { execute: mock(() => Promise.resolve(notFoundResult)) };
-
-    const ctx = makeCtx("/salida Xàtiva - Colón");
-    const handler = departureHandler(
-      mockUseCase as never,
-      mockFindStation as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
-    await handler(ctx as never);
-
-    const callArgs = ctx.reply.mock.calls[0] as unknown[];
-    const response = callArgs[0] as string;
-    expect(response).toContain("No hay más salidas hoy");
-    expect(response).not.toContain("Primera salida mañana");
-  });
   describe("refresh button and live retry", () => {
     function makeSpyScheduler(canStart: boolean) {
       return {
@@ -717,19 +555,14 @@ describe("departureHandler", () => {
     }
 
     async function search(scheduler: ReturnType<typeof makeSpyScheduler>, source?: string) {
-      const departure = { ...makeDeparture(14, 23, "3", 4), source };
-      const mockUseCase = {
-        execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón", [departure]))),
+      const departure = {
+        ...makeDeparture("14:23", "3", 4),
+        source: source as DepartureView["source"],
       };
+      const useCase = makeSearch(departuresResult("Xàtiva", "Colón", [departure]));
       const ctx = makeCtx("/salida Xàtiva - Colón");
       ctx.reply = mock(() => Promise.resolve({ message_id: 55 })) as never;
-      const handler = departureHandler(
-        mockUseCase as never,
-        {} as never,
-        scheduler as never,
-        asFavorites(makeFavorites()),
-      );
-      await handler(ctx as never);
+      await makeHandler(useCase, makeResolve(), scheduler)(ctx as never);
       return ctx.reply.mock.calls[0] as unknown as [
         string,
         { reply_markup: { inline_keyboard: { text: string; callback_data: string }[][] } },
@@ -741,7 +574,7 @@ describe("departureHandler", () => {
 
       expect(extra.reply_markup.inline_keyboard[0]![0]).toEqual({
         text: "🔄 Actualizar",
-        callback_data: "rf|xàtiva|colón",
+        callback_data: "rf|194|20",
       });
     });
 
@@ -750,7 +583,7 @@ describe("departureHandler", () => {
 
       await search(scheduler, "live");
 
-      expect(scheduler.cancel).toHaveBeenCalledTimes(1);
+      expect(scheduler.cancel).toHaveBeenCalled();
     });
 
     it("should show the waiting line and start a retry for a scheduled-only result", async () => {
@@ -770,20 +603,15 @@ describe("departureHandler", () => {
       originId: "20",
       destinationId: "194",
     });
-    const mockUseCase = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const search = makeSearch();
     const favorites = makeFavorites();
     const ctx = makeCtx("Casa");
     ctx.chat.id = chatId;
 
-    await departureHandler(
-      mockUseCase as never,
-      { execute: mock(() => Promise.resolve(notFoundResult)) } as never,
-      noRetry,
-      asFavorites(favorites),
-    )(ctx as never);
+    await makeHandler(search, makeResolve(), noRetry, favorites)(ctx as never);
 
     expect(favorites.rename.execute.mock.calls[0]!.slice(1)).toEqual(["20", "194", "Casa"]);
-    expect(mockUseCase.execute).not.toHaveBeenCalled();
+    expect(search.execute).not.toHaveBeenCalled();
     expect(getConversationState(chatId)).toBeUndefined();
   });
 });

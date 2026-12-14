@@ -1,25 +1,22 @@
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
-import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import { StationLocationRequested } from "@/core/application/analytics/StationLocationRequested";
-import { StationNotFoundError } from "@/core/domain/error/StationNotFoundError";
-import { StationsNotConnectedError } from "@/core/domain/error/StationsNotConnectedError";
-import { NoServiceError } from "@/core/domain/error/NoServiceError";
-import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
+import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import { getT } from "@/adapters/in/telegram/i18n";
 import {
+  getConversationState,
   setConversationState,
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
-import { formatNoMoreToday } from "./formatters";
-import { deliverDepartures, editSender, recordSearch } from "./departureMessage";
+import { buildWizardDestinationKeyboard, formatDisambiguation } from "./disambiguation";
+import { deliverOutcome, editOutcome } from "./searchOutcome";
 import {
   createRefreshDebounce,
   handleRefreshCallback,
   type RefreshSupport,
 } from "./refreshHandler";
-import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
 import { lineNumberToEmoji, lineNumberToHeaderEmoji } from "@/adapters/in/telegram/lineEmoji";
 import { logger } from "@/config/logger";
 import {
@@ -36,7 +33,7 @@ import type { EventBus } from "@/core/application/event/EventBus";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 
 export function callbackHandler(
-  useCase: SearchNextDepartures,
+  getNextDepartures: GetNextDepartures,
   getLineStations: GetLineStations,
   eventBus: EventBus,
   setCommandsForChat: (chatId: number, lang: Lang) => Promise<void>,
@@ -44,7 +41,7 @@ export function callbackHandler(
   refresh: RefreshSupport,
   favorites: FavoritesSupport,
 ) {
-  const deps = deliveryDeps(useCase, refresh.scheduler, favorites);
+  const deps = deliveryDeps(getNextDepartures, refresh.scheduler, favorites);
   const isDebounced = createRefreshDebounce();
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
@@ -57,7 +54,7 @@ export function callbackHandler(
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
 
     if (data.startsWith("rf|")) {
-      await handleRefreshCallback(ctx, data, deps, refresh, isDebounced);
+      await handleRefreshCallback(ctx, data, deps, isDebounced);
       return;
     }
 
@@ -74,7 +71,7 @@ export function callbackHandler(
       return;
     }
     if (data.startsWith("go|") || data.startsWith("rv|")) {
-      await handleGoCallback(ctx, data, deps, refresh);
+      await handleGoCallback(ctx, data, deps);
       return;
     }
 
@@ -154,79 +151,37 @@ export function callbackHandler(
       const subType = parts[1];
 
       if (subType === "o") {
-        // sw|o|StationName — origin resolved, ask for destination
-        const stationName = parts[2];
-        if (!stationName) {
+        // sw|o|<originId> — origin resolved, ask for destination
+        const originId = parts[2];
+        if (!originId) {
           await ctx.answerCallbackQuery({ text: t("errInvalidData") });
           return;
         }
-        setConversationState(chatId, { step: "awaiting_destination", originName: stationName });
+        const pending = getConversationState(chatId);
         await ctx.answerCallbackQuery();
+        if (pending?.step === "choosing_origin") {
+          clearConversationState(chatId);
+          await ctx.editMessageText(formatDisambiguation(t, "destination"), {
+            parse_mode: "HTML",
+            reply_markup: buildWizardDestinationKeyboard(pending.destinationCandidates, originId),
+          });
+          return;
+        }
+        setConversationState(chatId, { step: "awaiting_destination", originId });
         await ctx.editMessageText(t("askDestination"));
         return;
       }
 
       if (subType === "d") {
-        // sw|d|StationName|OriginName — destination resolved, execute search
-        const destinationName = parts[2];
-        const originName = parts[3];
-        if (!destinationName || !originName) {
+        // sw|d|<destinationId>|<originId> — destination resolved, execute search
+        const destinationId = parts[2];
+        const originId = parts[3];
+        if (!destinationId || !originId) {
           await ctx.answerCallbackQuery({ text: t("errInvalidData") });
           return;
         }
         clearConversationState(chatId);
-        refresh.scheduler.cancel(chatId);
-        try {
-          const result = await useCase.execute(originName, destinationName, new Date(), {
-            ...usageContext(ctx),
-            mode: "wizard",
-          });
-
-          if (result.type === "disambiguation") {
-            await ctx.answerCallbackQuery();
-            await ctx.editMessageText(formatDisambiguation(t, result.field), {
-              parse_mode: "HTML",
-              reply_markup: buildDisambiguationKeyboard(
-                result.field,
-                result.candidates,
-                result.otherName,
-              ),
-            });
-            return;
-          }
-
-          if (result.type === "no_more_today") {
-            await recordSearch(ctx, deps, result.origin.id.value, result.destination.id.value);
-            await ctx.answerCallbackQuery();
-            await ctx.editMessageText(
-              formatNoMoreToday(
-                t,
-                result.origin.name.value,
-                result.destination.name.value,
-                result.firstTomorrow,
-                result.routeLineName,
-              ),
-              { parse_mode: "HTML" },
-            );
-            return;
-          }
-
-          const saved = await recordSearch(
-            ctx,
-            deps,
-            result.data.origin.id.value,
-            result.data.destination.id.value,
-          );
-          await ctx.answerCallbackQuery();
-          await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), undefined, saved);
-          logger.info(
-            { userId, durationMs: Date.now() - start, results: result.data.departures.length },
-            "Wizard callback departure search — success",
-          );
-        } catch (err) {
-          logger.error({ userId, err }, "Wizard callback departure search — error");
-          await answerWithError(ctx, err, t, originName, destinationName);
-        }
+        await searchFromCallback(originId, destinationId, "wizard");
         return;
       }
 
@@ -240,100 +195,41 @@ export function callbackHandler(
       return;
     }
 
-    const { originName, destinationName } = parsed;
-    refresh.scheduler.cancel(chatId);
+    // The original mode is not in the callback data (64-byte limit); assume a /salida command.
+    await searchFromCallback(parsed.originId, parsed.destinationId, "command");
 
-    try {
-      const result = await useCase.execute(
-        originName,
-        destinationName,
-        new Date(),
-        // The original mode is not in the callback data (64-byte limit); assume a /salida command.
-        { ...usageContext(ctx), mode: "command" },
-      );
-
-      if (result.type === "disambiguation") {
-        await ctx.answerCallbackQuery();
-        await ctx.editMessageText(formatDisambiguation(t, result.field), {
-          parse_mode: "HTML",
-          reply_markup: buildDisambiguationKeyboard(
-            result.field,
-            result.candidates,
-            result.otherName,
-          ),
+    async function searchFromCallback(
+      originId: string,
+      destinationId: string,
+      mode: SearchMode,
+    ): Promise<void> {
+      refresh.scheduler.cancel(chatId);
+      try {
+        const result = await getNextDepartures.execute(originId, destinationId, new Date(), {
+          ...usageContext(ctx),
+          mode,
         });
-        return;
-      }
-
-      if (result.type === "no_more_today") {
-        await recordSearch(ctx, deps, result.origin.id.value, result.destination.id.value);
         await ctx.answerCallbackQuery();
-        await ctx.editMessageText(
-          formatNoMoreToday(
-            t,
-            result.origin.name.value,
-            result.destination.name.value,
-            result.firstTomorrow,
-            result.routeLineName,
-          ),
-          { parse_mode: "HTML" },
+        await deliverOutcome(ctx, deps, t, result, editOutcome(ctx), { record: true });
+        logger.info(
+          { userId, durationMs: Date.now() - start, outcome: result.type },
+          "Callback departure search — done",
         );
-        return;
+      } catch (err) {
+        logger.error({ userId, err }, "Callback departure search — error");
+        await ctx.answerCallbackQuery();
+        await ctx.editMessageText(t("errUnknown"));
       }
-
-      const saved = await recordSearch(
-        ctx,
-        deps,
-        result.data.origin.id.value,
-        result.data.destination.id.value,
-      );
-      await ctx.answerCallbackQuery();
-      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), undefined, saved);
-      logger.info(
-        { userId, durationMs: Date.now() - start, results: result.data.departures.length },
-        "Callback departure search — success",
-      );
-    } catch (err) {
-      logger.error({ userId, err }, "Callback departure search — error");
-      await answerWithError(ctx, err, t, originName, destinationName);
     }
   };
 }
 
-async function answerWithError(
-  ctx: ExtendedContext,
-  err: unknown,
-  t: ReturnType<typeof getT>,
-  originName: string,
-  destinationName: string,
-): Promise<void> {
-  let text: string;
-  if (err instanceof StationNotFoundError) {
-    const match = /^Station not found: "(.+)"$/.exec((err as Error).message);
-    const name = match ? match[1]! : "unknown";
-    text = t("errNotFound", { name });
-  } else if (err instanceof StationsNotConnectedError) {
-    text = t("errNoConn", { origin: originName, destination: destinationName });
-  } else if (err instanceof NoServiceError || err instanceof NoActiveServiceError) {
-    text = t("errNoService");
-  } else {
-    text = t("errUnknown");
-  }
-  await ctx.answerCallbackQuery();
-  await ctx.editMessageText(text);
-}
-
-function parseCallbackData(data: string): { originName: string; destinationName: string } | null {
-  // Format: d|o|StationName|OtherName or d|d|OtherName|StationName
+function parseCallbackData(data: string): { originId: string; destinationId: string } | null {
+  // Format: d|o|<candidateId>|<destinationId> or d|d|<candidateId>|<originId>
   const parts = data.split("|");
-  if (parts.length !== 4 || parts[0] !== "d") return null;
+  if (parts.length !== 4 || parts[0] !== "d" || !parts[2] || !parts[3]) return null;
 
-  const field = parts[1];
-  if (field === "o") {
-    return { originName: parts[2]!, destinationName: parts[3]! };
-  } else if (field === "d") {
-    return { originName: parts[3]!, destinationName: parts[2]! };
-  }
-
+  if (parts[1] === "o") return { originId: parts[2], destinationId: parts[3] };
+  if (parts[1] === "d") return { originId: parts[3], destinationId: parts[2] };
   return null;
 }

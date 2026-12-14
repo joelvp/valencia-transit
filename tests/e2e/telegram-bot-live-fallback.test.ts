@@ -4,14 +4,13 @@ import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
-import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import {
@@ -70,7 +69,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         50,
       ),
     );
-    const searchNextDepartures = new SearchNextDepartures(
+    const getNextDepartures = new GetNextDepartures(
       container.stationRepository,
       container.lineRepository,
       container.scheduleRepository,
@@ -92,8 +91,8 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
 
     bot = new TelegramBot(
       "fake-token-for-testing",
-      searchNextDepartures,
-      new FindStation(container.stationRepository),
+      new ResolveStation(container.stationRepository, container.eventBus),
+      getNextDepartures,
       new ListLines(container.lineRepository, container.stationRepository, container.eventBus),
       new GetLineStations(
         container.lineRepository,
@@ -106,8 +105,6 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
       container.publicConfig.contactEmail,
       {
         scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
-        stationNameOf: async (id) =>
-          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
       createFavorites(container),
       { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },

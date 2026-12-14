@@ -1,8 +1,8 @@
 import { Bot } from "grammy";
 import { limit } from "@grammyjs/ratelimiter";
 import type { Update, UserFromGetMe } from "grammy/types";
-import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import type { FindStation } from "@/core/application/query/FindStation";
+import type { ResolveStation } from "@/core/application/query/ResolveStation";
+import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { ListLines } from "@/core/application/query/ListLines";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
@@ -59,8 +59,8 @@ export class TelegramBot {
 
   constructor(
     private readonly token: string | undefined,
-    private readonly searchNextDepartures: SearchNextDepartures,
-    private readonly findStation: FindStation,
+    private readonly resolveStation: ResolveStation,
+    private readonly getNextDepartures: GetNextDepartures,
     private readonly listLines: ListLines,
     private readonly getLineStations: GetLineStations,
     private readonly eventBus: EventBus,
@@ -128,8 +128,8 @@ export class TelegramBot {
     this.bot.command(
       allDepartures,
       departureHandler(
-        this.searchNextDepartures,
-        this.findStation,
+        this.resolveStation,
+        this.getNextDepartures,
         this.refresh.scheduler,
         this.favorites,
       ),
@@ -137,8 +137,8 @@ export class TelegramBot {
     this.bot.command(
       allAliases,
       departureHandler(
-        this.searchNextDepartures,
-        this.findStation,
+        this.resolveStation,
+        this.getNextDepartures,
         this.refresh.scheduler,
         this.favorites,
       ),
@@ -177,7 +177,7 @@ export class TelegramBot {
     this.bot.on(
       "callback_query:data",
       callbackHandler(
-        this.searchNextDepartures,
+        this.getNextDepartures,
         this.getLineStations,
         this.eventBus,
         this.setCommandsForChat.bind(this),
@@ -189,8 +189,8 @@ export class TelegramBot {
     this.bot.on(
       "message:text",
       departureHandler(
-        this.searchNextDepartures,
-        this.findStation,
+        this.resolveStation,
+        this.getNextDepartures,
         this.refresh.scheduler,
         this.favorites,
       ),

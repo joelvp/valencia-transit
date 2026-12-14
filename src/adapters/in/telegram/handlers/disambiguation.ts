@@ -1,5 +1,5 @@
 import { InlineKeyboard } from "grammy";
-import type { Station } from "@/core/domain/station/Station";
+import type { StationView } from "@/core/application/query/StationView";
 import { getT } from "@/adapters/in/telegram/i18n";
 
 export function formatDisambiguation(
@@ -10,16 +10,30 @@ export function formatDisambiguation(
   return t(key);
 }
 
-export function buildDisambiguationKeyboard(
-  field: "origin" | "destination",
-  candidates: Station[],
-  otherName: string,
+function keyboardOf(
+  candidates: StationView[],
+  data: (stationId: string) => string,
 ): InlineKeyboard {
   const keyboard = new InlineKeyboard();
-  for (const candidate of candidates) {
-    const f = field === "origin" ? "o" : "d";
-    const data = `d|${f}|${candidate.name.value}|${otherName}`;
-    keyboard.text(candidate.name.value, data.slice(0, 64)).row();
-  }
+  for (const candidate of candidates) keyboard.text(candidate.name, data(candidate.id)).row();
   return keyboard;
 }
+
+/** `d|o|<candidateId>|<destinationId>` or `d|d|<candidateId>|<originId>`. */
+export function buildDisambiguationKeyboard(
+  field: "origin" | "destination",
+  candidates: StationView[],
+  otherId: string,
+): InlineKeyboard {
+  const f = field === "origin" ? "o" : "d";
+  return keyboardOf(candidates, (id) => `d|${f}|${id}|${otherId}`);
+}
+
+/** Origin picked in the conversational flow (or when the destination is still unresolved). */
+export const buildWizardOriginKeyboard = (candidates: StationView[]): InlineKeyboard =>
+  keyboardOf(candidates, (id) => `sw|o|${id}`);
+
+export const buildWizardDestinationKeyboard = (
+  candidates: StationView[],
+  originId: string,
+): InlineKeyboard => keyboardOf(candidates, (id) => `sw|d|${id}|${originId}`);

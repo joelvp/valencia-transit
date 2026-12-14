@@ -11,7 +11,7 @@ bun ./.claude/hooks/echo_skill_start.ts new-handler
 
 # New Handler
 
-Create an entry point handler (Primary Adapter) and wire it in the DI container. The handler name and type are provided via `$ARGUMENTS` (e.g., `/new-handler departures --type rest`).
+Create an entry point handler (Primary Adapter) and wire its use case in the entry point. The handler name and type are provided via `$ARGUMENTS` (e.g., `/new-handler departures --type rest`).
 
 ## Naming Convention
 
@@ -26,7 +26,9 @@ Determine the type of the adapter from the arguments (`--type <type>`). Supporte
 - **Dependency Rule:** Handlers receive use case(s) via factory function parameters — no global imports.
 - **Imports:** Only import types from `core/application/` — never from `core/domain/` directly.
 - **Parsing:** Parse and validate all user input at the boundary.
-- **Formatting:** Format output within the handler — use cases return domain data, handlers format it for the specific UI (JSON, text, etc.).
+- **Formatting:** Use cases return plain views (`StationView`, `DepartureView`) and a result union on `type`; the handler formats them for its UI (text, JSON…). No `try/catch instanceof` for business outcomes: `switch (result.type)`.
+- **One outcome mapping per adapter:** reuse the existing mapper instead of re-mapping in each handler (Telegram: `handlers/searchOutcome.ts` turns a `GetNextDeparturesResult` into a message).
+- **Ids, not names:** user-typed names go through `ResolveStation` once; everything after (buttons, callbacks, links, URLs) carries station ids. Telegram `callback_data` is capped at 64 bytes.
 - **Responsibility:** Keep handlers thin: parse → execute → format → reply.
 
 ## Files to Create
@@ -90,24 +92,15 @@ describe("<name>Handler", () => {
 });
 ```
 
-### 3. Register command in the App Router/Bot
+### 3. Register and wire
 
-Register the new handler in the corresponding entry point:
-- For Telegram: `src/adapters/in/telegram/bot.ts`
-- For REST: `src/adapters/in/rest/server.ts` OR respective router.
-
-Pass the use case from the container to the handler factory.
-
-### 4. Wire in `src/adapters/container.ts`
-
-The container uses a `createContainer()` factory function. Instantiate the use case inside it and add it to the `Container` interface:
+Register the handler in its entry point (Telegram: `src/adapters/in/telegram/TelegramBot.ts`).
+Use cases are **not** in the container: build them in `src/main.ts` from the container's ports
+and pass them to the primary adapter.
 
 ```typescript
-// In createContainer() — add after existing driven adapters and event bus:
-const <useCase> = new <UseCaseName>(/* repos, eventBus, etc. */);
-
-// Add to the return object:
-return { ..., <useCase> };
+// src/main.ts
+const <useCase> = new <UseCaseName>(container.someRepository, container.eventBus);
 ```
 
 ## Checklist
@@ -118,4 +111,5 @@ return { ..., <useCase> };
 - [ ] Input validated and output formatted directly in the handler
 - [ ] Co-located test verifies logic with mocked use case and mocked context/request
 - [ ] Handler wired to the corresponding router/bot
-- [ ] Use case instantiated and available in `container.ts`
+- [ ] Use case built in `src/main.ts` and passed to the adapter (not added to the container)
+- [ ] Outcome variants handled with `switch (result.type)`, reusing the adapter's outcome mapper

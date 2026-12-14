@@ -32,12 +32,12 @@
 | Entities           | PascalCase, noun               | `Station`, `Line`, `Schedule`                     |
 | Value Objects      | PascalCase, noun               | `StationId`, `TimeOfDay`, `LineStop`              |
 | Ports (interfaces) | PascalCase, noun               | `StationRepository`, `EventBus`                   |
-| Use cases          | PascalCase, verb phrase        | `SearchNextDepartures`, `ImportTransitData`       |
+| Use cases          | PascalCase, verb phrase        | `GetNextDepartures`, `ImportTransitData`          |
 | Adapters           | PascalCase, noun + tech suffix | `StationRepositoryDrizzle`, `InMemoryEventBus`    |
 | Events             | PascalCase, past tense         | `UserRegistered`, `TransitDataImported`, `DepartureSearched` |
-| Domain errors      | PascalCase, noun + "Error"     | `StationNotFoundError`, `InvalidArgumentError`    |
+| Domain errors      | PascalCase, noun + "Error"     | `InvalidJourneyError`, `InvalidArgumentError`     |
 | Handlers           | camelCase, noun + "Handler"    | `departureHandler`, `helpHandler`                 |
-| Test files         | Same name + `.test.ts`         | `Station.test.ts`, `SearchNextDepartures.test.ts` |
+| Test files         | Same name + `.test.ts`         | `Station.test.ts`, `GetNextDepartures.test.ts`    |
 | Mapper files       | PascalCase + "Mapper"          | `StationMapper.ts`, `TripMapper.ts`               |
 
 ## Readability & Comments
@@ -59,7 +59,10 @@
 
 - **One class per use case** with a single `execute()` method.
 - **Constructor injection** for all dependencies (ports).
-- **Return typed results**, never throw for expected business outcomes. Use discriminated unions or Result types if needed.
+- **Return typed results**, never throw for expected business outcomes: a discriminated union on `type`.
+- **Ids in, views out**: inputs are ids (name lookup is its own use case, `ResolveStation`); outputs are plain serialisable views (`StationView`, `DepartureView`), never entities.
+- **Lean orchestration**: business rules go in entities or pure domain services, not in private use-case methods.
+- **Interface-agnostic**: no Telegram/HTTP types or formatting in `core/`.
 - **No direct I/O**. Always through ports.
 
 ## Adapter Conventions
@@ -86,8 +89,8 @@ The container (`src/adapters/container.ts`) is a **manual factory function** tha
 ```ts
 // main.ts
 const container = createContainer();
-const searchDepartures = new SearchNextDepartures(container.stationRepository, ...);
-const bot = new TelegramBot(token, searchDepartures, listStations);
+const getNextDepartures = new GetNextDepartures(container.stationRepository, ...);
+const bot = new TelegramBot(token, getNextDepartures, resolveStation, ...);
 await bot.start();
 
 // scripts/import-gtfs.ts

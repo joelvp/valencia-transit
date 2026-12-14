@@ -8,24 +8,23 @@ beforeAll(async () => {
 
 afterEach(() => setSystemTime());
 
-const NAMES: Record<string, string> = { "20": "Colón", "194": "Xàtiva" };
-
 function makeData() {
   return {
-    origin: { id: { value: "20" }, name: { value: "Colón" } },
-    destination: { id: { value: "194" }, name: { value: "Xàtiva" } },
+    type: "departures" as const,
+    origin: { id: "20", name: "Colón" },
+    destination: { id: "194", name: "Xàtiva" },
     departures: [
       {
-        departureTime: { hours: 14, minutes: 23 },
-        lineName: "3",
+        time: "14:23",
         minutesRemaining: 4,
+        line: { id: "3", color: null },
         headsign: null,
         durationMinutes: null,
-        source: "live",
+        source: "live" as const,
       },
     ],
     firstTomorrow: null,
-    routeLineName: null,
+    lineId: null,
     searchedAt: new Date(),
   };
 }
@@ -50,7 +49,6 @@ function makeRefresh() {
       canStart: mock(() => Promise.resolve(false)),
       start: mock(() => undefined),
     },
-    stationNameOf: mock((id: string) => Promise.resolve(NAMES[id] ?? null)),
   };
 }
 
@@ -67,7 +65,6 @@ async function press(
     ctx as never,
     options.data ?? "rf|20|194",
     { useCase, scheduler: refresh.scheduler } as never,
-    refresh as never,
     options.debounce ?? noDebounce,
   );
   return { useCase, refresh };
@@ -77,9 +74,9 @@ describe("handleRefreshCallback", () => {
   it("should re-run the search with refresh mode and edit the same message with the button", async () => {
     const ctx = makeCtx();
 
-    const { useCase, refresh } = await press(ctx, { type: "departures", data: makeData() });
+    const { useCase, refresh } = await press(ctx, makeData());
 
-    expect(useCase.execute).toHaveBeenCalledWith("Colón", "Xàtiva", expect.any(Date), {
+    expect(useCase.execute).toHaveBeenCalledWith("20", "194", expect.any(Date), {
       channel: "telegram",
       userId: "u1",
       traceId: "r1",
@@ -99,7 +96,7 @@ describe("handleRefreshCallback", () => {
     const ctx = makeCtx();
     ctx.editMessageText = mock(() => Promise.reject(new Error("message is not modified")));
 
-    await press(ctx, { type: "departures", data: makeData() });
+    await press(ctx, makeData());
 
     expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
@@ -113,7 +110,7 @@ describe("handleRefreshCallback", () => {
       origin: makeData().origin,
       destination: makeData().destination,
       firstTomorrow: null,
-      routeLineName: null,
+      lineId: null,
     });
 
     const [text, extra] = ctx.editMessageText.mock.calls[0] as unknown as [string, object];
@@ -130,7 +127,6 @@ describe("handleRefreshCallback", () => {
       ctx as never,
       "rf|20|194",
       { useCase, scheduler: refresh.scheduler } as never,
-      refresh as never,
       noDebounce,
     );
 
@@ -138,6 +134,14 @@ describe("handleRefreshCallback", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({
       text: "❌ Error inesperado. Inténtalo de nuevo más tarde.",
     });
+  });
+
+  it("should edit to the invalid-data text when a station no longer exists", async () => {
+    const ctx = makeCtx();
+
+    await press(ctx, { type: "station_not_found", stationId: "999" }, { data: "rf|20|999" });
+
+    expect(ctx.editMessageText).toHaveBeenCalledWith("Datos inválidos");
   });
 
   it("should only answer when the refresh is debounced", async () => {
@@ -150,11 +154,10 @@ describe("handleRefreshCallback", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
   });
 
-  it("should reject malformed data, unknown stations and a missing message", async () => {
+  it("should reject malformed data and a missing message", async () => {
     for (const [data, messageId] of [
       ["rf|20", 9],
       ["rf|20|194", null],
-      ["rf|20|999", 9],
     ] as const) {
       const ctx = makeCtx(messageId);
       const { useCase } = await press(ctx, null, { data });

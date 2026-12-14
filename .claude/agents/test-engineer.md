@@ -41,6 +41,7 @@ You are the testing specialist for Valencia Transit. You write and maintain test
 - Use `createContainer()` from `@/adapters/container` — NOT a module-level singleton (prevents CONNECTION_ENDED errors)
 - Call `container.dispose()` in `afterAll`
 - **Component test seeding**: always seed data via `repository.save(entity, feedId)` directly. Never use another use case (e.g. `ImportTransitData` + ZIP) to seed data — it creates a hidden cross-use-case dependency that causes unrelated test failures when the importer changes.
+- **Characterisation first**: before a refactor moves behaviour, pin it with component tests that go through one normalising helper (see `tests/component/search-departures-characterisation.test.ts`), so only the helper changes with the API.
 - **Dates through `ServiceCalendar`**: build with `serviceInstant(dateStr, timeStr)` from `tests/helpers/serviceTime`, never a hand-computed UTC offset or `new Date().toISOString()` for "today" — both break silently across a DST change.
 
 ### DB cleanup helpers (`tests/helpers/db`)
@@ -71,7 +72,7 @@ You are the testing specialist for Valencia Transit. You write and maintain test
 
 | Path | Test type | Strategy |
 |------|-----------|----------|
-| `src/core/domain/**` | Unit | Mock nothing |
-| `src/core/application/**` | Unit | Mock all ports |
+| `src/core/domain/**` | Unit | Mock nothing. Domain services (e.g. `DepartureBoard`) own the algorithm tests |
+| `src/core/application/**` | Unit | Mock all ports. Orchestration only: outcome variant, saves, events |
 | `src/adapters/out/**` | Integration | Real DB |
 | `src/adapters/in/**` | Integration | Mock use cases |

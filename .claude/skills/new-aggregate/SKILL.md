@@ -38,7 +38,7 @@ Given aggregate name `<Aggregate>` (PascalCase), create:
   - Public constructor taking typed VOs as params (not primitives)
   - `equals()` comparing by ID
   - Meaningful behavior methods — entities should own logic, not just hold data
-  - `static create()` is useful when **data arrives from outside the system right now** — a Telegram command, an admin form, an external API. It wraps primitive → VO construction and acts as the validation barrier: invalid strings throw `InvalidArgumentError` before reaching the domain. Example: `/salida Xàtiva Colón` → `SearchNextDepartures` creates `StationId` from user-typed strings.
+  - `static create()` is useful when **data arrives from outside the system right now** — a Telegram command, an admin form, an external API. It wraps primitive → VO construction and acts as the validation barrier: invalid strings throw `InvalidArgumentError` before reaching the domain. Example: a `go|<originId>|<destinationId>` button → `GetNextDepartures` creates `StationId` from the ids in the callback.
   - When the entity is only ever reconstructed from the DB (mapper receives already-stored data), `new Aggregate(vo1, vo2)` is sufficient — `Line`, `Schedule`, and `Trip` work this way.
 
   ```typescript

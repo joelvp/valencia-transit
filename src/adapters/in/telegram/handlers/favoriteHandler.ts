@@ -6,7 +6,7 @@ import type { RecordJourneySearch } from "@/core/application/command/RecordJourn
 import type { RenameFavoriteJourney } from "@/core/application/command/RenameFavoriteJourney";
 import type { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
 import type { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
-import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import type {
   JourneyView,
@@ -14,23 +14,12 @@ import type {
   ListSavedJourneysResult,
 } from "@/core/application/query/ListSavedJourneys";
 import { UserId } from "@/core/domain/user/UserId";
-import { NoServiceError } from "@/core/domain/error/NoServiceError";
-import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
-import { formatNoMoreToday } from "./formatters";
-import {
-  deliverDepartures,
-  editIgnoringNotModified,
-  recordSearch,
-  replySender,
-  resultKeyboard,
-  type DeliveryDeps,
-} from "./departureMessage";
-import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
-import type { RefreshSupport } from "./refreshHandler";
+import { editIgnoringNotModified, resultKeyboard, type DeliveryDeps } from "./departureMessage";
+import { deliverOutcome, replyOutcome } from "./searchOutcome";
 
 type Translate = ReturnType<typeof getT>;
 
@@ -54,7 +43,7 @@ export const editCallbackData = (originId: string, destinationId: string): strin
   `fve|${originId}|${destinationId}`;
 
 export function deliveryDeps(
-  useCase: SearchNextDepartures,
+  useCase: GetNextDepartures,
   scheduler: LiveRetryScheduler,
   favorites: FavoritesSupport,
 ): DeliveryDeps {
@@ -225,7 +214,6 @@ export async function handleGoCallback(
   ctx: ExtendedContext,
   data: string,
   deps: DeliveryDeps,
-  refresh: RefreshSupport,
 ): Promise<void> {
   const t = getT(ctx.lang);
   const [kind, first, second, ...rest] = data.split("|");
@@ -241,49 +229,13 @@ export async function handleGoCallback(
   deps.scheduler.cancel(chatId);
 
   try {
-    const [originName, destinationName] = await Promise.all([
-      refresh.stationNameOf(originId),
-      refresh.stationNameOf(destinationId),
-    ]);
-    if (!originName || !destinationName) {
-      await ctx.reply(t("errInvalidData"));
-      return;
-    }
-    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
+    const result = await deps.useCase.execute(originId, destinationId, new Date(), {
       ...usageContext(ctx),
       mode: isReturn ? "return" : "favorite",
     });
-
-    if (result.type === "disambiguation") {
-      await ctx.reply(formatDisambiguation(t, result.field), {
-        parse_mode: "HTML",
-        reply_markup: buildDisambiguationKeyboard(
-          result.field,
-          result.candidates,
-          result.otherName,
-        ),
-      });
-      return;
-    }
-    if (result.type === "no_more_today") {
-      await recordSearch(ctx, deps, originId, destinationId);
-      await ctx.reply(
-        formatNoMoreToday(
-          t,
-          result.origin.name.value,
-          result.destination.name.value,
-          result.firstTomorrow,
-          result.routeLineName,
-        ),
-        { parse_mode: "HTML" },
-      );
-      return;
-    }
-    const saved = await recordSearch(ctx, deps, originId, destinationId);
-    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx), undefined, saved);
+    await deliverOutcome(ctx, deps, t, result, replyOutcome(ctx), { record: true });
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Favourite search — error");
-    const known = err instanceof NoServiceError || err instanceof NoActiveServiceError;
-    await ctx.reply(known ? t("errNoService") : t("errUnknown"));
+    await ctx.reply(t("errUnknown"));
   }
 }

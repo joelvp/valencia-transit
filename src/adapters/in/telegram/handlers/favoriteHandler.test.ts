@@ -190,31 +190,25 @@ describe("handleListRemoveCallback", () => {
 });
 
 describe("handleGoCallback", () => {
-  const refresh = {
-    scheduler: { cancel: mock(() => undefined) },
-    stationNameOf: async (id: string) => `N${id}`,
-  };
-  const station = (id: string) => ({ id: { value: id }, name: { value: `N${id}` } });
+  const scheduler = { cancel: mock(() => undefined) };
+  const station = (id: string) => ({ id, name: `N${id}` });
   const departuresResult = (o: string, d: string, source: "live" | "scheduled" = "live") => ({
     type: "departures",
-    data: {
-      origin: station(o),
-      destination: station(d),
-      departures: [
-        {
-          departureTime: { hours: 10, minutes: 0 },
-          lineName: "1",
-          minutesRemaining: 5,
-          headsign: null,
-          lineColor: null,
-          durationMinutes: null,
-          source,
-        },
-      ],
-      searchedAt: new Date(),
-      firstTomorrow: null,
-      routeLineName: null,
-    },
+    origin: station(o),
+    destination: station(d),
+    departures: [
+      {
+        time: "10:00",
+        minutesRemaining: 5,
+        line: { id: "1", color: null },
+        headsign: null,
+        durationMinutes: null,
+        source,
+      },
+    ],
+    searchedAt: new Date(),
+    firstTomorrow: null,
+    lineId: null,
   });
 
   it("should search with mode favorite and reply with a new message", async () => {
@@ -226,7 +220,7 @@ describe("handleGoCallback", () => {
           origin: station("20"),
           destination: station("194"),
           firstTomorrow: null,
-          routeLineName: null,
+          lineId: null,
         }),
       ),
     };
@@ -235,8 +229,7 @@ describe("handleGoCallback", () => {
     await handleGoCallback(
       ctx as never,
       "go|20|194",
-      deliveryDeps(useCase as never, refresh.scheduler as never, asFavorites(favorites)),
-      refresh as never,
+      deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
     );
 
     expect(useCase.execute.mock.calls[0]![3]).toMatchObject({ mode: "favorite" });
@@ -252,8 +245,7 @@ describe("handleGoCallback", () => {
     await handleGoCallback(
       ctx as never,
       "go|20|",
-      deliveryDeps(useCase as never, refresh.scheduler as never, asFavorites(makeFavorites())),
-      refresh as never,
+      deliveryDeps(useCase as never, scheduler as never, asFavorites(makeFavorites())),
     );
 
     expect(useCase.execute).not.toHaveBeenCalled();
@@ -270,11 +262,10 @@ describe("handleGoCallback", () => {
     await handleGoCallback(
       ctx as never,
       "rv|20|194",
-      deliveryDeps(useCase as never, refresh.scheduler as never, asFavorites(favorites)),
-      refresh as never,
+      deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
     );
 
-    expect(useCase.execute.mock.calls[0]!.slice(0, 2)).toEqual(["N194", "N20"]);
+    expect(useCase.execute.mock.calls[0]!.slice(0, 2)).toEqual(["194", "20"]);
     expect(useCase.execute.mock.calls[0]![3]).toMatchObject({ mode: "return" });
     expect(favorites.record.execute.mock.calls[0]!.slice(1)).toEqual(["194", "20"]);
     expect(ctx.reply).toHaveBeenCalledTimes(1);
@@ -294,8 +285,7 @@ describe("handleGoCallback", () => {
     await handleGoCallback(
       ctx as never,
       "go|20|194",
-      deliveryDeps(useCase as never, refresh.scheduler as never, asFavorites(favorites)),
-      refresh as never,
+      deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
     );
 
     const [text, extra] = ctx.reply.mock.calls[0] as [string, { reply_markup: Keyboard }];
@@ -314,8 +304,7 @@ describe("handleGoCallback", () => {
     await handleGoCallback(
       ctx as never,
       "go|20|194",
-      deliveryDeps(useCase as never, refresh.scheduler as never, asFavorites(favorites)),
-      refresh as never,
+      deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
     );
 
     const [text] = ctx.reply.mock.calls[0] as [string];

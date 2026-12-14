@@ -3,14 +3,13 @@ import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
-import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { clearDatabase } from "../helpers/db";
 
@@ -55,7 +54,8 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
 
     bot = new TelegramBot(
       "fake-token-smoke",
-      new SearchNextDepartures(
+      new ResolveStation(container.stationRepository, container.eventBus),
+      new GetNextDepartures(
         container.stationRepository,
         container.lineRepository,
         container.scheduleRepository,
@@ -64,7 +64,6 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
         container.eventBus,
         container.serviceCalendar,
       ),
-      new FindStation(container.stationRepository),
       new ListLines(container.lineRepository, container.stationRepository, container.eventBus),
       new GetLineStations(
         container.lineRepository,
@@ -77,8 +76,6 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
       container.publicConfig.contactEmail,
       {
         scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
-        stationNameOf: async (id) =>
-          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
       createFavorites(container),
       { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
