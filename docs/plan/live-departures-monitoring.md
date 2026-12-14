@@ -34,6 +34,9 @@ both will be needed again.
   `ADMIN_CHAT_ID` (already in the secrets) with the same bot. Message example:
   `⚠️ FGV en directo caído (proxy): proxy_refused 502 · 12 fallos desde 21:43 · directo: OK`.
 - Fail-safe: a notifier error is logged and swallowed; it never affects searches.
+- State survives restarts: on startup `restoreLiveHealth` reads each route's latest
+  unavailable/recovered event from `system_events` and re-enters a down route silently (no
+  repeated alert; `Recovered` still reports the full outage).
 - Shares its state with the circuit breaker planned in Phase 12 (item 1 of "Resilient live
   departures"): the breaker should read this monitor instead of keeping its own counters.
 

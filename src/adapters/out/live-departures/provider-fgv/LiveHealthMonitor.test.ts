@@ -225,4 +225,42 @@ describe("LiveHealthMonitor", () => {
       expect(snap.lastFailureReason).toBe("proxy_refused");
     });
   });
+
+  describe("restoreDown", () => {
+    const restored = (now: number) => ({
+      since: new Date(now - 30 * 60_000),
+      reason: "proxy_refused" as const,
+      lastFailureAt: new Date(now - 60_000),
+    });
+
+    it("should mark the route down without publishing", () => {
+      const { monitor, events } = setup();
+      monitor.restoreDown("proxy", restored(Date.parse("2026-12-13T20:43:00Z")));
+
+      expect(monitor.snapshot("proxy").state).toBe("down");
+      expect(monitor.snapshot("proxy").lastFailureReason).toBe("proxy_refused");
+      expect(events).toHaveLength(0);
+    });
+
+    it("should publish Recovered with downForMinutes counted from the restored since", () => {
+      const { monitor, events } = setup();
+      monitor.restoreDown("proxy", restored(Date.parse("2026-12-13T20:43:00Z")));
+
+      monitor.record("proxy", OK);
+
+      expect(events).toHaveLength(1);
+      expect((events[0] as LiveDeparturesRecovered).downForMinutes).toBe(30);
+      expect(monitor.snapshot("proxy").state).toBe("ok");
+    });
+
+    it("should not publish Unavailable again on further failures", () => {
+      const { monitor, events } = setup();
+      monitor.restoreDown("proxy", restored(Date.parse("2026-12-13T20:43:00Z")));
+
+      for (let i = 0; i < 6; i++) monitor.record("proxy", FAIL);
+
+      expect(events).toHaveLength(0);
+      expect(monitor.isDown("proxy")).toBe(true);
+    });
+  });
 });

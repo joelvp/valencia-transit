@@ -12,6 +12,7 @@ import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguag
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
+import { restoreLiveHealth } from "@/adapters/out/live-departures/provider-fgv/restoreLiveHealth";
 import { StationId } from "@/core/domain/station/StationId";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 
@@ -32,6 +33,13 @@ if (liveDepartureProvider) {
     () => logger.info("Live departures session ready"),
     (err: unknown) =>
       logger.warn({ err }, "Live departures warm-up failed, will retry on first search"),
+  );
+}
+if (liveDepartureProvider) {
+  await restoreLiveHealth(
+    container.liveHealthMonitor,
+    container.systemEventRepository,
+    container.liveRouter.routes,
   );
 }
 const liveRouteProbe = liveDepartureProvider
