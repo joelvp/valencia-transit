@@ -17,6 +17,7 @@ import { TripRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/reposi
 import { SystemEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/SystemEventRepositoryDrizzle";
 import { AnalyticsEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AnalyticsEventRepositoryDrizzle";
 import { UserRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/UserRepositoryDrizzle";
+import type { SystemEventRepository } from "@/core/application/event/SystemEventRepository";
 import { PersistSystemEventsSubscriber } from "@/core/application/event/PersistSystemEventsSubscriber";
 import { PersistAnalyticsEventsSubscriber } from "@/core/application/analytics/PersistAnalyticsEventsSubscriber";
 import { InMemoryEventBus } from "@/adapters/out/event-bus/InMemoryEventBus";
@@ -65,6 +66,7 @@ export interface Container {
   /** Route state and failover for live lookups; a future probe moves traffic back through it. */
   liveRouter: RoutedFgvClient;
   liveHealthMonitor: LiveHealthMonitor;
+  systemEventRepository: SystemEventRepository;
   db: AppDatabase;
   /** Opens the live provider's session ahead of the first search. */
   warmUpLiveDepartures(): Promise<void>;
@@ -152,6 +154,7 @@ export function createContainer(): Container {
     liveDepartureProvider,
     liveRouter,
     liveHealthMonitor,
+    systemEventRepository,
     db,
     warmUpLiveDepartures: () => liveRouter.primeSession(),
     dispose: () => sql.end(),

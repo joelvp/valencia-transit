@@ -4,6 +4,8 @@ import { clearDatabase, clearTables } from "tests/helpers/db";
 import { SystemEventRepositoryDrizzle } from "./SystemEventRepositoryDrizzle";
 import { TransitDataImported } from "@/core/application/event/TransitDataImported";
 import { LiveStationsSynced } from "@/core/application/event/LiveStationsSynced";
+import { LiveDeparturesUnavailable } from "@/core/application/event/LiveDeparturesUnavailable";
+import { LiveDeparturesRecovered } from "@/core/application/event/LiveDeparturesRecovered";
 import { ApplicationEventType } from "@/core/application/event/ApplicationEventType";
 
 describe("SystemEventRepositoryDrizzle", () => {
@@ -77,5 +79,29 @@ describe("SystemEventRepositoryDrizzle", () => {
 
   it("should return empty array when no events match the requested subject", async () => {
     expect(await repo.findBySubjectId("nonexistent")).toEqual([]);
+  });
+
+  describe("findLatestBySubjectId", () => {
+    const types = [
+      ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE,
+      ApplicationEventType.LIVE_DEPARTURES_RECOVERED,
+    ];
+
+    it("should return the most recent event of the subject among the given types", async () => {
+      await repo.save(new LiveDeparturesUnavailable("proxy", "proxy_refused", "2026-12-14T10:00:00Z", 3));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await repo.save(new LiveDeparturesRecovered("proxy", 20));
+      await repo.save(new LiveDeparturesUnavailable("direct", "timeout", "2026-12-14T11:00:00Z", 3));
+
+      const latest = await repo.findLatestBySubjectId("proxy", types);
+
+      expect(latest!.type).toBe(ApplicationEventType.LIVE_DEPARTURES_RECOVERED);
+    });
+
+    it("should ignore events of other types and return null when none match", async () => {
+      await repo.save(new TransitDataImported("proxy", 1, 1, 1, 1));
+
+      expect(await repo.findLatestBySubjectId("proxy", types)).toBeNull();
+    });
   });
 });

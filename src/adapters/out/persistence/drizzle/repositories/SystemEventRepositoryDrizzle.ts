@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { ApplicationEvent } from "@/core/application/event/ApplicationEvent";
 import type { ApplicationEventType } from "@/core/application/event/ApplicationEventType";
@@ -31,5 +31,19 @@ export class SystemEventRepositoryDrizzle implements SystemEventRepository {
       .from(systemEvents)
       .where(eq(systemEvents.subjectId, subjectId));
     return rows.map((row) => SystemEventMapper.toDomain(row));
+  }
+
+  async findLatestBySubjectId(
+    subjectId: string,
+    types: ApplicationEventType[],
+  ): Promise<StoredSystemEvent | null> {
+    if (types.length === 0) return null;
+    const [row] = await this.db
+      .select()
+      .from(systemEvents)
+      .where(and(eq(systemEvents.subjectId, subjectId), inArray(systemEvents.type, types)))
+      .orderBy(desc(systemEvents.occurredOn), desc(systemEvents.id))
+      .limit(1);
+    return row ? SystemEventMapper.toDomain(row) : null;
   }
 }
