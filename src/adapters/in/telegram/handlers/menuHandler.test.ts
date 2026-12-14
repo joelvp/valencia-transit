@@ -135,7 +135,7 @@ describe("settingsCallbackHandler", () => {
 
   it("should show the help text", async () => {
     const ctx = await run("set|help");
-    expect((ctx.reply.mock.calls[0] as [string])[0]).toContain("Valencia Transit Bot");
+    expect((ctx.reply.mock.calls[0] as [string])[0]).toContain("Valencia Transit");
   });
 
   it("should reject unknown settings", async () => {

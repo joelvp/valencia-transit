@@ -1,6 +1,6 @@
 {
   "usage": "⚠️ Uso: /salida &lt;origen&gt; - &lt;destino&gt;",
-  "helpText": "🤖 <b>Valencia Transit Bot</b>\n\nUsa los botones de abajo:\n🔎 <b>Buscar</b> — próximas salidas entre dos estaciones; tus favoritos y últimas búsquedas, a un toque\n⭐ <b>Favoritos</b> — tus trayectos guardados\n🚇 <b>Líneas</b> — líneas y paradas\n⚙️ <b>Ajustes</b> — idioma, privacidad y ayuda\n\nTambién puedes escribir directamente: &lt;origen&gt; - &lt;destino&gt; (por ejemplo: Xàtiva - Colón).\n\nDebajo de cada resultado: ⭐ guarda el trayecto y 🔄 actualiza los tiempos.",
+  "helpText": "🤖 <b>Valencia Transit</b> — próximos metros de Valencia\n\n✍️ <b>Lo más rápido: escríbeme el trayecto</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo hace falta poner mayúsculas ni acentos: <i>nou octubre a xativa</i> también vale.\n\n📱 <b>O usa los botones de abajo</b>\n🔎 <b>Buscar</b> — tus favoritos y últimas búsquedas a un toque, o escribe origen y destino paso a paso\n⭐ <b>Favoritos</b> — tus trayectos guardados\n🚇 <b>Líneas</b> — líneas y paradas\n⚙️ <b>Ajustes</b> — idioma, privacidad y ayuda\n\n<b>Debajo de cada resultado</b>\n🔄 actualiza los tiempos · ⭐ guarda el trayecto",
   "privacyText": "🔒 <b>Privacidad</b>\n\nPara funcionar y mejorar el bot guardamos:\n· Tu id de Telegram, para recordar tu idioma.\n· Las estaciones y líneas que consultas, con la fecha, para estadísticas de uso.\n· Tus trayectos favoritos y los 5 últimos que has buscado, para ofrecértelos de nuevo. Se borran junto con tus datos.\n\nNo guardamos tu nombre, tu usuario ni tu número de teléfono, y no compartimos nada con terceros. Los horarios en directo se piden a FGV sin enviar ningún dato tuyo.\n\nPara consultar o borrar tus datos, escribe a {{email}}",
   "privacyCode": "Incluye en el correo tu código de usuario:\n<code>{{code}}</code>",
   "nextDepartures": "Próximas salidas:",
@@ -57,5 +57,8 @@
   "settingsLanguage": "🌐 Idioma",
   "settingsPrivacy": "🔒 Privacidad",
   "settingsHelp": "❓ Ayuda",
-  "cmdStart": "Menú principal"
+  "cmdStart": "Menú principal",
+  "favoritesEditButton": "✏️ Editar",
+  "favoritesDoneButton": "✅ Hecho",
+  "favoritesEditTitle": "✏️ <b>Editar favoritos</b>\nPulsa un trayecto para quitarlo."
 }

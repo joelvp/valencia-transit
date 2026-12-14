@@ -383,7 +383,7 @@ describe("TelegramBot E2E", () => {
     expect(replies).toHaveLength(1);
     const reply = replies[0]!;
     expect(reply).toContain("Buscar");
-    expect(reply).toContain("Xàtiva - Colón");
+    expect(reply).toContain("Nou d'Octubre a Xàtiva");
   });
 
   it("should reply with same departures for free-text 'Xàtiva - Colón' as for /salida command", async () => {
@@ -405,14 +405,14 @@ describe("TelegramBot E2E", () => {
   it("should answer /help in English to a new user whose client language is en", async () => {
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "en"));
 
-    expect(replies[0]!).toContain("Use the buttons below");
+    expect(replies[0]!).toContain("Or use the buttons below");
   });
 
   it("should answer /help in Spanish to a new user with an unsupported client language", async () => {
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "fr"));
 
-    expect(replies[0]!).toContain("Usa los botones de abajo");
-    expect(replies[0]!).not.toContain("Use the buttons below");
+    expect(replies[0]!).toContain("O usa los botones de abajo");
+    expect(replies[0]!).not.toContain("Or use the buttons below");
   });
 
   it("should keep the language chosen via the picker for the next replies", async () => {
@@ -422,6 +422,6 @@ describe("TelegramBot E2E", () => {
 
     await bot.handleUpdate(makeCommandUpdate("/help", 1, "es"));
 
-    expect(replies[0]!).toContain("Use the buttons below");
+    expect(replies[0]!).toContain("Or use the buttons below");
   });
 });

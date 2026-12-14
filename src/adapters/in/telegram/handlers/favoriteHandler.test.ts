@@ -93,7 +93,7 @@ describe("handleFavoriteCallback", () => {
 });
 
 describe("favoritesHandler", () => {
-  it("should list one row per favourite with go and remove buttons", async () => {
+  it("should list one full-width go row per favourite plus an edit button", async () => {
     const ctx = makeCtx();
 
     await favoritesHandler(asFavorites(makeFavorites({ favorites: [view("20", "194")] })))(
@@ -101,9 +101,9 @@ describe("favoritesHandler", () => {
     );
 
     const keyboard = (ctx.reply.mock.calls[0]![1] as { reply_markup: Keyboard }).reply_markup;
-    expect(keyboard.inline_keyboard[0]).toEqual([
-      { text: "N20 → N194", callback_data: "go|20|194" },
-      { text: "✖️", callback_data: "fvl|r|20|194" },
+    expect(keyboard.inline_keyboard).toEqual([
+      [{ text: "N20 → N194", callback_data: "go|20|194" }],
+      [{ text: "✏️ Editar", callback_data: "fvl|e" }],
     ]);
   });
 
@@ -131,6 +131,46 @@ describe("handleListRemoveCallback", () => {
     expect(favorites.list.execute).toHaveBeenCalledTimes(1);
     expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
     expect(ctx.reply).not.toHaveBeenCalled();
+  });
+
+  it("should switch to edit mode with one remove row per favourite and a done button", async () => {
+    const ctx = makeCtx();
+    const favorites = makeFavorites({ favorites: [view("20", "194")] });
+
+    await handleListRemoveCallback(ctx as never, "fvl|e", asFavorites(favorites));
+
+    const [text, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
+    expect(text).toContain("Editar favoritos");
+    expect(extra.reply_markup.inline_keyboard).toEqual([
+      [{ text: "✖️ N20 → N194", callback_data: "fvl|r|20|194" }],
+      [{ text: "✅ Hecho", callback_data: "fvl|v" }],
+    ]);
+    expect(favorites.remove.execute).not.toHaveBeenCalled();
+  });
+
+  it("should stay in edit mode after removing a favourite", async () => {
+    const ctx = makeCtx();
+    const favorites = makeFavorites({ favorites: [view("1", "2")] });
+
+    await handleListRemoveCallback(ctx as never, "fvl|r|20|194", asFavorites(favorites));
+
+    const [, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
+    expect(extra.reply_markup.inline_keyboard[0]).toEqual([
+      { text: "✖️ N1 → N2", callback_data: "fvl|r|1|2" },
+    ]);
+  });
+
+  it("should go back to the normal list when done", async () => {
+    const ctx = makeCtx();
+    const favorites = makeFavorites({ favorites: [view("1", "2")] });
+
+    await handleListRemoveCallback(ctx as never, "fvl|v", asFavorites(favorites));
+
+    const [text, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
+    expect(text).toContain("Tus favoritos");
+    expect(extra.reply_markup.inline_keyboard[0]).toEqual([
+      { text: "N1 → N2", callback_data: "go|1|2" },
+    ]);
   });
 });
 

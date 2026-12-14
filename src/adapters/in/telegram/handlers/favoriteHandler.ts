@@ -116,17 +116,30 @@ export async function handleFavoriteCallback(
 
 const journeyLabel = (j: JourneyView): string => `${j.originName} → ${j.destinationName}`;
 
-function renderFavorites(t: Translate, { favorites, recents }: ListSavedJourneysResult) {
+export const LIST_EDIT_CALLBACK = "fvl|e";
+export const LIST_DONE_CALLBACK = "fvl|v";
+
+// Full-width rows: Telegram truncates button text when two buttons share a row.
+function renderFavorites(
+  t: Translate,
+  { favorites, recents }: ListSavedJourneysResult,
+  editing = false,
+) {
   const goButton = (j: JourneyView) =>
     InlineKeyboard.text(journeyLabel(j), goCallbackData(j.originId, j.destinationId));
-  if (favorites.length > 0) {
+  if (favorites.length > 0 && editing) {
     const rows = favorites.map((j) => [
-      goButton(j),
       InlineKeyboard.text(
-        t("removeFavoriteButton"),
+        `${t("removeFavoriteButton")} ${journeyLabel(j)}`,
         listRemoveCallbackData(j.originId, j.destinationId),
       ),
     ]);
+    rows.push([InlineKeyboard.text(t("favoritesDoneButton"), LIST_DONE_CALLBACK)]);
+    return { text: t("favoritesEditTitle"), reply_markup: new InlineKeyboard(rows) };
+  }
+  if (favorites.length > 0) {
+    const rows = favorites.map((j) => [goButton(j)]);
+    rows.push([InlineKeyboard.text(t("favoritesEditButton"), LIST_EDIT_CALLBACK)]);
     return { text: t("favoritesTitle"), reply_markup: new InlineKeyboard(rows) };
   }
   const parts = [t("favoritesEmpty")];
@@ -146,13 +159,17 @@ export function favoritesHandler(favorites: FavoritesSupport) {
   };
 }
 
-/** Callback data: fvl|r|<originId>|<destId>, from the favourites list; re-renders it in place. */
+/** Callback data from the favourites list: fvl|e (edit), fvl|v (done), fvl|r|<o>|<d> (remove). */
 export async function handleListRemoveCallback(
   ctx: ExtendedContext,
   data: string,
   favorites: FavoritesSupport,
 ): Promise<void> {
   const t = getT(ctx.lang);
+  if (data === LIST_EDIT_CALLBACK || data === LIST_DONE_CALLBACK) {
+    await rerenderList(ctx, t, favorites, data === LIST_EDIT_CALLBACK);
+    return;
+  }
   const parsed = parseJourneyData(data);
   if (!parsed || parsed.action !== "r") {
     await ctx.answerCallbackQuery({ text: t("errInvalidData") });
@@ -167,14 +184,37 @@ export async function handleListRemoveCallback(
       usageContext(ctx).traceId,
     );
     await ctx.answerCallbackQuery({ text: t("favoriteRemoved") });
-    const view = renderFavorites(t, await favorites.list.execute(userId));
-    await editIgnoringNotModified(() =>
-      ctx.editMessageText(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup }),
-    );
+    await editList(ctx, t, await favorites.list.execute(userId), true);
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Favourite list remove — error");
     await ctx.answerCallbackQuery({ text: t("errUnknown") }).catch(() => undefined);
   }
+}
+
+async function rerenderList(
+  ctx: ExtendedContext,
+  t: Translate,
+  favorites: FavoritesSupport,
+  editing: boolean,
+): Promise<void> {
+  try {
+    await ctx.answerCallbackQuery();
+    await editList(ctx, t, await favorites.list.execute(new UserId(ctx.userId)), editing);
+  } catch (err) {
+    logger.error({ userId: ctx.userId, err }, "Favourite list render — error");
+  }
+}
+
+async function editList(
+  ctx: ExtendedContext,
+  t: Translate,
+  saved: ListSavedJourneysResult,
+  editing: boolean,
+): Promise<void> {
+  const view = renderFavorites(t, saved, editing);
+  await editIgnoringNotModified(() =>
+    ctx.editMessageText(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup }),
+  );
 }
 
 /** Callback data: go|<originId>|<destId>; answers in a new message so the list stays. */
