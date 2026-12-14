@@ -36,7 +36,6 @@ import { mainKeyboard, menuActionOf } from "./mainMenu";
 import { menuHandler, settingsCallbackHandler } from "@/adapters/in/telegram/handlers/menuHandler";
 import {
   CANCEL_CALLBACK,
-  NOOP_CALLBACK,
   handleCancelCallback,
 } from "@/adapters/in/telegram/handlers/searchPrompt";
 import { logger } from "@/config/logger";
@@ -174,7 +173,6 @@ export class TelegramBot {
       }),
     );
     this.bot.callbackQuery(CANCEL_CALLBACK, handleCancelCallback);
-    this.bot.callbackQuery(NOOP_CALLBACK, (ctx) => ctx.answerCallbackQuery());
     this.bot.callbackQuery(/^set\|/, settingsCallbackHandler(this.eventBus, contactEmail));
     this.bot.on(
       "callback_query:data",

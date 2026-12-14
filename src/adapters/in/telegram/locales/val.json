@@ -68,7 +68,5 @@
   "backButton": "↩️ Tornar",
   "askFavoriteName": "✏️ Escriu el nom (màx. 30 caràcters).",
   "favoriteNameInvalid": "El nom ha de tindre entre 1 i 30 caràcters. Prova-ho de nou.",
-  "favoriteRenamed": "✅ Nom guardat",
-  "sectionFavorites": "── ⭐ Preferits ──",
-  "sectionRecents": "── 🕘 Recents ──"
+  "favoriteRenamed": "✅ Nom guardat"
 }

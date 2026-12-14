@@ -12,8 +12,6 @@ import { logger } from "@/config/logger";
 import { goCallbackData, journeyLabel, type FavoritesSupport } from "./favoriteHandler";
 
 export const CANCEL_CALLBACK = "cx";
-/** Section title rows: buttons that do nothing when tapped. */
-export const NOOP_CALLBACK = "nop";
 
 async function savedJourneys(ctx: ExtendedContext, favorites: FavoritesSupport) {
   try {
@@ -35,15 +33,11 @@ export async function startSearchFlow(
   setConversationState(chatId, { step: "awaiting_origin" });
 
   const saved = await savedJourneys(ctx, favorites);
-  const button = (j: JourneyView) =>
-    InlineKeyboard.text(journeyLabel(j), goCallbackData(j.originId, j.destinationId));
-  const section = (title: string, journeys: JourneyView[]) =>
-    journeys.length === 0
-      ? []
-      : [[InlineKeyboard.text(title, NOOP_CALLBACK)], ...journeys.map((j) => [button(j)])];
+  const button = (icon: string, j: JourneyView) =>
+    InlineKeyboard.text(`${icon} ${journeyLabel(j)}`, goCallbackData(j.originId, j.destinationId));
   const rows = [
-    ...section(t("sectionFavorites"), saved.favorites),
-    ...section(t("sectionRecents"), saved.recents),
+    ...saved.favorites.map((j) => [button("⭐", j)]),
+    ...saved.recents.map((j) => [button("🕘", j)]),
     [InlineKeyboard.text(t("cancelButton"), CANCEL_CALLBACK)],
   ];
   const hasSaved = rows.length > 1;
