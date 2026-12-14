@@ -115,9 +115,9 @@ describe("TelegramBot", () => {
 
       await bot.setDefaultCommands();
 
-      expect(calls).toContainEqual({ command: "salida", language_code: undefined });
-      expect(calls).toContainEqual({ command: "departure", language_code: "en" });
-      expect(calls).toContainEqual({ command: "eixida", language_code: "ca" });
+      expect(calls.length).toBe(3);
+      for (const c of calls) expect(c.command).toBe("start");
+      expect(calls.map((c) => c.language_code).sort()).toEqual(["ca", "en", undefined]);
     });
   });
 
@@ -182,20 +182,40 @@ describe("TelegramBot", () => {
       expect(names(sets[1]!.commands)).not.toContain("fgv");
     });
 
-    it("should append fgv to an existing admin menu keeping its language", async () => {
+    it("should replace an old admin menu with start + fgv keeping its language", async () => {
       const bot = makeBot();
-      const sets = fakeApi(bot, [{ command: "departure", description: "x" }]);
+      const sets = fakeApi(bot, [
+        { command: "departure", description: "x" },
+        { command: "fgv", description: "y" },
+      ]);
       await bot.ensureAdminCommands();
-      expect(names(sets[0]!.commands)).toEqual(["departure", "fgv"]);
+      expect(names(sets[0]!.commands)).toEqual(["start", "fgv"]);
+      expect(sets[0]!.commands[0]!.description).toBe("Main menu");
       expect(sets[0]!.scope?.chat_id).toBe(999);
     });
 
-    it("should create the es menu plus fgv when the admin has none", async () => {
+    it("should create start + fgv when the admin has no menu", async () => {
       const bot = makeBot();
       const sets = fakeApi(bot, []);
       await bot.ensureAdminCommands();
-      expect(names(sets[0]!.commands)).toContain("salida");
-      expect(names(sets[0]!.commands).at(-1)).toBe("fgv");
+      expect(names(sets[0]!.commands)).toEqual(["start", "fgv"]);
+    });
+
+    it("should leave an admin menu that is already start + fgv untouched", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, [
+        { command: "start", description: "Main menu" },
+        { command: "fgv", description: "y" },
+      ]);
+      await bot.ensureAdminCommands();
+      expect(sets).toEqual([]);
+    });
+
+    it("should only offer /start to regular chats", async () => {
+      const bot = makeBot();
+      const sets = fakeApi(bot, []);
+      await bot.setCommandsForChat(42, "val");
+      expect(sets[0]!.commands).toEqual([{ command: "start", description: "Menú principal" }]);
     });
 
     it("should not fail when Telegram rejects the admin chat", async () => {

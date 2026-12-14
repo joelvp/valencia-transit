@@ -14,6 +14,8 @@ import {
   setConversationState,
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
+import { mainKeyboard } from "@/adapters/in/telegram/mainMenu";
+import { CANCEL_CALLBACK, startSearchFlow } from "./searchPrompt";
 import { formatNoMoreToday } from "./formatters";
 import { deliverDepartures, replySender, type DeliveryDeps } from "./departureMessage";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
@@ -37,9 +39,7 @@ export function departureHandler(
 
     // No-args command invocation → start conversational flow
     if (isCommand && !args) {
-      clearConversationState(chatId);
-      setConversationState(chatId, { step: "awaiting_origin" });
-      await ctx.reply(`${t("askOrigin")}\n\n${t("cancelHint")}`);
+      await startSearchFlow(ctx, favorites);
       return;
     }
 
@@ -52,7 +52,9 @@ export function departureHandler(
         const result = await findStation.execute(input);
 
         if (result.type === "not_found") {
-          await ctx.reply(t("stationNotFoundInFlow", { name: input }));
+          await ctx.reply(t("stationNotFoundInFlow", { name: input }), {
+            reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+          });
           return;
         }
 
@@ -79,7 +81,9 @@ export function departureHandler(
         const result = await findStation.execute(input);
 
         if (result.type === "not_found") {
-          await ctx.reply(t("stationNotFoundInFlow", { name: input }));
+          await ctx.reply(t("stationNotFoundInFlow", { name: input }), {
+            reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+          });
           return;
         }
 
@@ -111,7 +115,10 @@ export function departureHandler(
       const separators = t("separators", { returnObjects: true }) as string[];
       const parsed = parseStations(text, separators);
       if (!parsed) {
-        await ctx.reply(t("helpText"), { parse_mode: "HTML" });
+        await ctx.reply(t("helpText"), {
+          parse_mode: "HTML",
+          reply_markup: mainKeyboard(ctx.lang),
+        });
         return;
       }
 
@@ -131,7 +138,7 @@ export function departureHandler(
     const separators = t("separators", { returnObjects: true }) as string[];
     const parsed = parseStations(args, separators);
     if (!parsed) {
-      await ctx.reply(t("helpText"), { parse_mode: "HTML" });
+      await ctx.reply(t("helpText"), { parse_mode: "HTML", reply_markup: mainKeyboard(ctx.lang) });
       return;
     }
 

@@ -317,7 +317,13 @@ describe("departureHandler", () => {
     expect(mockUseCase.execute).not.toHaveBeenCalled();
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
     expect(response).toContain("Desde dónde");
-    expect(response).toContain("cancelar");
+    const markup = (ctx.reply.mock.calls[0] as unknown[])[1] as {
+      reply_markup: { inline_keyboard: { callback_data: string }[][] };
+    };
+    expect(markup.reply_markup.inline_keyboard).toEqual([
+      [expect.objectContaining({ callback_data: "cx" })],
+    ]);
+    expect(getConversationState(ctx.chat.id)?.step).toBe("awaiting_origin");
   });
 
   it("should reply with usage hint when only one word provided (command with single arg)", async () => {
@@ -356,7 +362,10 @@ describe("departureHandler", () => {
     expect(mockUseCase.execute).not.toHaveBeenCalled();
     const response = (ctx.reply.mock.calls[0] as unknown[])[0] as string;
     expect(response).toContain("No conozco ninguna estación");
-    expect(response).toContain("cancelar");
+    const options = (ctx.reply.mock.calls[0] as unknown[])[1] as {
+      reply_markup: { inline_keyboard: { callback_data: string }[][] };
+    };
+    expect(options.reply_markup.inline_keyboard[0]?.[0]?.callback_data).toBe("cx");
     // State should still be awaiting_origin
     expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
   });

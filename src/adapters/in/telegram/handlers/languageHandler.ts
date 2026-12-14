@@ -1,6 +1,7 @@
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import type { Lang } from "@/adapters/in/telegram/i18n";
 import { getT } from "@/adapters/in/telegram/i18n";
+import { mainKeyboard } from "@/adapters/in/telegram/mainMenu";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { UserId } from "@/core/domain/user/UserId";
 import { Language } from "@/core/domain/user/Language";
@@ -47,4 +48,6 @@ export async function handleLanguageCallback(
     ctx.editMessageText(getT(lang)("langChanged")),
     setCommandsForChat(chatId, lang),
   ]);
+  // An edited inline message can't carry a reply keyboard, so the new labels need a new message.
+  await ctx.reply(getT(lang)("menuHint"), { reply_markup: mainKeyboard(lang) });
 }

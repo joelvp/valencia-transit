@@ -12,6 +12,7 @@ import { UserId } from "@/core/domain/user/UserId";
 import { NoServiceError } from "@/core/domain/error/NoServiceError";
 import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
 import { getT } from "@/adapters/in/telegram/i18n";
+import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
 import { formatNoMoreToday } from "./formatters";
@@ -191,7 +192,9 @@ export async function handleGoCallback(
     return;
   }
   await ctx.answerCallbackQuery();
-  deps.scheduler.cancel(ctx.chat?.id ?? 0);
+  const chatId = ctx.chat?.id ?? 0;
+  clearConversationState(chatId);
+  deps.scheduler.cancel(chatId);
 
   try {
     const [originName, destinationName] = await Promise.all([

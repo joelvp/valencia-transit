@@ -10,7 +10,7 @@ import type { EventBus } from "@/core/application/event/EventBus";
 import { Language } from "@/core/domain/user/Language";
 import type { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { departureHandler } from "@/adapters/in/telegram/handlers/departureHandler";
-import { helpHandler } from "@/adapters/in/telegram/handlers/helpHandler";
+import { startHandler, helpHandler } from "@/adapters/in/telegram/handlers/helpHandler";
 import { callbackHandler } from "@/adapters/in/telegram/handlers/callbackHandler";
 import { languageHandler } from "@/adapters/in/telegram/handlers/languageHandler";
 import { privacyHandler } from "@/adapters/in/telegram/handlers/privacyHandler";
@@ -32,6 +32,12 @@ import {
   favoritesHandler,
   type FavoritesSupport,
 } from "@/adapters/in/telegram/handlers/favoriteHandler";
+import { mainKeyboard, menuActionOf } from "./mainMenu";
+import { menuHandler, settingsCallbackHandler } from "@/adapters/in/telegram/handlers/menuHandler";
+import {
+  CANCEL_CALLBACK,
+  handleCancelCallback,
+} from "@/adapters/in/telegram/handlers/searchPrompt";
 import { logger } from "@/config/logger";
 
 export interface AdminOptions {
@@ -145,7 +151,7 @@ export class TelegramBot {
         return;
       }
       clearConvState(chatId);
-      await ctx.reply(t("cancelledSearch"));
+      await ctx.reply(t("cancelledSearch"), { reply_markup: mainKeyboard(ctx.lang) });
     });
     // Admin-only and unlisted in menus; handled here so it never reaches the text handler.
     this.bot.command("fgv", fgvHandler(admin.liveRoute, admin.chatId, admin.timezone));
@@ -154,8 +160,20 @@ export class TelegramBot {
     this.bot.command(allLines, lineHandler(this.listLines));
     this.bot.command(allHelps, helpHandler(this.eventBus));
     this.bot.command(allPrivacies, privacyHandler(contactEmail, this.eventBus));
-    this.bot.command("start", helpHandler(this.eventBus));
+    this.bot.command("start", startHandler(this.eventBus, this.setCommandsForChat.bind(this)));
     this.bot.command(allLanguages, languageHandler());
+    this.bot.filter(
+      (ctx) => menuActionOf(ctx.message?.text) !== undefined,
+      menuHandler({
+        scheduler: this.refresh.scheduler,
+        favorites: this.favorites,
+        listLines: this.listLines,
+        eventBus: this.eventBus,
+        contactEmail,
+      }),
+    );
+    this.bot.callbackQuery(CANCEL_CALLBACK, handleCancelCallback);
+    this.bot.callbackQuery(/^set\|/, settingsCallbackHandler(this.eventBus, contactEmail));
     this.bot.on(
       "callback_query:data",
       callbackHandler(
@@ -218,7 +236,7 @@ export class TelegramBot {
     await this.bot.api.setMyCommands(commands, { scope: { type: "chat", chat_id: chatId } });
   }
 
-  // Adds /fgv to the admin chat's menu, keeping the language they already chose.
+  // Makes the admin chat's menu start + fgv, keeping the language they already chose.
   async ensureAdminCommands(): Promise<void> {
     const raw = this.admin.chatId;
     if (raw === undefined || String(raw).trim() === "") return;
@@ -226,14 +244,26 @@ export class TelegramBot {
     try {
       const scope = { type: "chat", chat_id: chatId } as const;
       const current = await this.bot.api.getMyCommands({ scope });
-      if (current.some((c) => c.command === "fgv")) return;
-      const commands =
-        current.length > 0 ? [...current] : [...this.buildCommands("es"), this.fgvCommand("es")];
-      if (current.length > 0) commands.push(this.fgvCommand("es"));
-      await this.bot.api.setMyCommands(commands, { scope });
+      const lang = this.langOfMenu(current);
+      const commands = [...this.buildCommands(lang), this.fgvCommand(lang)];
+      const unchanged =
+        current.length === commands.length &&
+        current.every((c, i) => c.command === commands[i]!.command);
+      if (!unchanged) await this.bot.api.setMyCommands(commands, { scope });
     } catch (err) {
-      logger.warn({ err }, "Could not add /fgv to the admin chat menu");
+      logger.warn({ err }, "Could not set the admin chat menu");
     }
+  }
+
+  private langOfMenu(current: { command: string; description: string }[]): Lang {
+    const langs = Object.keys(LANG_COMMANDS) as Lang[];
+    const byOldCommand = langs.find((l) =>
+      current.some((c) => c.command === LANG_COMMANDS[l].departure),
+    );
+    const byStartText = langs.find((l) =>
+      current.some((c) => c.command === "start" && c.description === getT(l)("cmdStart")),
+    );
+    return byOldCommand ?? byStartText ?? "es";
   }
 
   private isAdminChat(chatId: number): boolean {
@@ -246,15 +276,6 @@ export class TelegramBot {
   }
 
   private buildCommands(lang: Lang) {
-    const t = getT(lang);
-    const cmd = LANG_COMMANDS[lang];
-    return [
-      { command: cmd.departure, description: t("cmdSalida") },
-      { command: cmd.lines, description: t("cmdLineas") },
-      { command: cmd.language, description: t("cmdIdioma") },
-      { command: cmd.privacy, description: t("cmdPrivacy") },
-      { command: cmd.help, description: t("cmdHelp") },
-      { command: cmd.cancel, description: t("cmdCancelar") },
-    ];
+    return [{ command: "start", description: getT(lang)("cmdStart") }];
   }
 }

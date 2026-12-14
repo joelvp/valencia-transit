@@ -1,5 +1,5 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
-import { helpHandler } from "./helpHandler";
+import { helpHandler, startHandler } from "./helpHandler";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 
 const mockEventBus = { publish: mock(() => Promise.resolve()) };
@@ -17,17 +17,26 @@ describe("helpHandler", () => {
     await initI18n();
   });
 
-  it("should reply with help text listing all commands", async () => {
+  it("should reply with help text explaining the buttons", async () => {
     const ctx = makeCtx();
     const handler = helpHandler(mockEventBus);
     await handler(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledTimes(1);
     const response = (ctx.reply.mock.calls[0] as unknown as [string])[0];
-    expect(response).toContain("/salida");
-    expect(response).toContain("/s");
-    expect(response).toContain("/lineas");
-    expect(response).toContain("/ayuda");
+    for (const label of ["Buscar", "Favoritos", "Líneas", "Ajustes"]) {
+      expect(response).toContain(label);
+    }
+    expect(response).toContain("&lt;origen&gt; - &lt;destino&gt;");
+    expect(response).not.toContain("/salida");
+  });
+
+  it("should attach the main keyboard", async () => {
+    const ctx = makeCtx();
+    await helpHandler(mockEventBus)(ctx as never);
+
+    const opts = (ctx.reply.mock.calls[0] as unknown as [string, { reply_markup: unknown }])[1];
+    expect(opts.reply_markup).toBeDefined();
   });
 
   it("should work when called for /start command", async () => {
@@ -35,6 +44,16 @@ describe("helpHandler", () => {
     const handler = helpHandler(mockEventBus);
     await handler(ctx as never);
 
+    expect(ctx.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("should refresh the chat menu on /start and ignore a failure doing so", async () => {
+    const ctx = { ...makeCtx(), chat: { id: 7 } };
+    const setCommands = mock(() => Promise.reject(new Error("boom")));
+
+    await startHandler(mockEventBus, setCommands)(ctx as never);
+
+    expect(setCommands).toHaveBeenCalledWith(7, "es");
     expect(ctx.reply).toHaveBeenCalledTimes(1);
   });
 });
