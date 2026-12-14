@@ -22,6 +22,14 @@ import {
 import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
 import { lineNumberToEmoji, lineNumberToHeaderEmoji } from "@/adapters/in/telegram/lineEmoji";
 import { logger } from "@/config/logger";
+import {
+  handleFavoriteCallback,
+  handleGoCallback,
+  handleListRemoveCallback,
+  isFavoriteLookup,
+  rememberSearch,
+  type FavoritesSupport,
+} from "./favoriteHandler";
 import { handleLanguageCallback } from "./languageHandler";
 import type { Lang } from "@/adapters/in/telegram/i18n";
 import type { EventBus } from "@/core/application/event/EventBus";
@@ -34,8 +42,9 @@ export function callbackHandler(
   setCommandsForChat: (chatId: number, lang: Lang) => Promise<void>,
   changeUserLanguage: ChangeUserLanguage,
   refresh: RefreshSupport,
+  favorites: FavoritesSupport,
 ) {
-  const deps = { useCase, scheduler: refresh.scheduler };
+  const deps = { useCase, scheduler: refresh.scheduler, isFavorite: isFavoriteLookup(favorites) };
   const isDebounced = createRefreshDebounce();
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
@@ -48,7 +57,20 @@ export function callbackHandler(
     logger.info({ userId, callback: data.split("|")[0] }, "Callback received");
 
     if (data.startsWith("rf|")) {
-      await handleRefreshCallback(ctx, data, useCase, refresh, isDebounced);
+      await handleRefreshCallback(ctx, data, deps, refresh, isDebounced);
+      return;
+    }
+
+    if (data.startsWith("fv|")) {
+      await handleFavoriteCallback(ctx, data, favorites);
+      return;
+    }
+    if (data.startsWith("fvl|")) {
+      await handleListRemoveCallback(ctx, data, favorites);
+      return;
+    }
+    if (data.startsWith("go|")) {
+      await handleGoCallback(ctx, data, deps, refresh, favorites);
       return;
     }
 
@@ -170,6 +192,12 @@ export function callbackHandler(
           }
 
           if (result.type === "no_more_today") {
+            rememberSearch(
+              favorites,
+              ctx.userId,
+              result.origin.id.value,
+              result.destination.id.value,
+            );
             await ctx.answerCallbackQuery();
             await ctx.editMessageText(
               formatNoMoreToday(
@@ -184,6 +212,12 @@ export function callbackHandler(
             return;
           }
 
+          rememberSearch(
+            favorites,
+            ctx.userId,
+            result.data.origin.id.value,
+            result.data.destination.id.value,
+          );
           await ctx.answerCallbackQuery();
           await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
           logger.info(
@@ -233,6 +267,7 @@ export function callbackHandler(
       }
 
       if (result.type === "no_more_today") {
+        rememberSearch(favorites, ctx.userId, result.origin.id.value, result.destination.id.value);
         await ctx.answerCallbackQuery();
         await ctx.editMessageText(
           formatNoMoreToday(
@@ -247,6 +282,12 @@ export function callbackHandler(
         return;
       }
 
+      rememberSearch(
+        favorites,
+        ctx.userId,
+        result.data.origin.id.value,
+        result.data.destination.id.value,
+      );
       await ctx.answerCallbackQuery();
       await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
       logger.info(

@@ -17,6 +17,8 @@ import { TripRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/reposi
 import { SystemEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/SystemEventRepositoryDrizzle";
 import { AnalyticsEventRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/AnalyticsEventRepositoryDrizzle";
 import { UserRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/UserRepositoryDrizzle";
+import { SavedJourneysRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/SavedJourneysRepositoryDrizzle";
+import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
 import type { SystemEventRepository } from "@/core/application/event/SystemEventRepository";
 import { PersistSystemEventsSubscriber } from "@/core/application/event/PersistSystemEventsSubscriber";
 import { PersistAnalyticsEventsSubscriber } from "@/core/application/analytics/PersistAnalyticsEventsSubscriber";
@@ -58,6 +60,7 @@ export interface Container {
   scheduleRepository: ScheduleRepository;
   tripRepository: TripRepository;
   userRepository: UserRepository;
+  savedJourneysRepository: SavedJourneysRepository;
   eventBus: EventBus;
   transactionManager: TransactionManager;
   liveStationCatalog: LiveStationCatalog;
@@ -89,6 +92,7 @@ export function createContainer(): Container {
   const systemEventRepository = new SystemEventRepositoryDrizzle(db);
   const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
   const userRepository = new UserRepositoryDrizzle(db);
+  const savedJourneysRepository = new SavedJourneysRepositoryDrizzle(db);
 
   const persistSystemEvents = new PersistSystemEventsSubscriber(systemEventRepository);
   const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepository);
@@ -147,6 +151,7 @@ export function createContainer(): Container {
     scheduleRepository,
     tripRepository,
     userRepository,
+    savedJourneysRepository,
     eventBus,
     transactionManager,
     liveStationCatalog,

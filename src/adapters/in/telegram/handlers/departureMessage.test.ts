@@ -103,6 +103,58 @@ describe("deliverDepartures", () => {
     });
   });
 
+  it("should show Guardar for a journey that is not a favourite", async () => {
+    const ctx = makeCtx();
+
+    await deliver(ctx, makeData(["live"]), makeScheduler().scheduler);
+
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toEqual({
+      text: "⭐ Guardar",
+      callback_data: "fv|s|20|194",
+    });
+  });
+
+  it("should show Guardado with a remove action for a favourite", async () => {
+    const ctx = makeCtx();
+
+    await deliverDepartures(
+      ctx as never,
+      {
+        useCase: makeUseCase(null) as never,
+        scheduler: makeScheduler().scheduler as never,
+        isFavorite: async () => true,
+      },
+      t,
+      makeData(["live"]),
+      replySender(ctx as never),
+    );
+
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toEqual({
+      text: "✅ Guardado",
+      callback_data: "fv|r|20|194",
+    });
+  });
+
+  it("should fall back to Guardar when the favourite lookup fails", async () => {
+    const ctx = makeCtx();
+
+    await deliverDepartures(
+      ctx as never,
+      {
+        useCase: makeUseCase(null) as never,
+        scheduler: makeScheduler().scheduler as never,
+        isFavorite: () => Promise.reject(new Error("db")),
+      },
+      t,
+      makeData(["live"]),
+      replySender(ctx as never),
+    );
+
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toMatchObject({
+      text: "⭐ Guardar",
+    });
+  });
+
   it("should keep refresh callback data within 64 bytes for the longest real ids", () => {
     expect(Buffer.byteLength(refreshCallbackData("999", "999"))).toBeLessThanOrEqual(64);
   });

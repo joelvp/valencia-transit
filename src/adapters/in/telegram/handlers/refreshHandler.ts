@@ -1,10 +1,14 @@
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
-import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
-import { deliverDepartures, editIgnoringNotModified, editSender } from "./departureMessage";
+import {
+  deliverDepartures,
+  editIgnoringNotModified,
+  editSender,
+  type DeliveryDeps,
+} from "./departureMessage";
 import { formatNoMoreToday } from "./formatters";
 
 export interface RefreshSupport {
@@ -30,7 +34,7 @@ export function createRefreshDebounce(): (key: string) => boolean {
 export async function handleRefreshCallback(
   ctx: ExtendedContext,
   data: string,
-  useCase: SearchNextDepartures,
+  deps: DeliveryDeps,
   refresh: RefreshSupport,
   isDebounced: (key: string) => boolean,
 ): Promise<void> {
@@ -47,7 +51,7 @@ export async function handleRefreshCallback(
     return;
   }
 
-  refresh.scheduler.cancel(chatId);
+  deps.scheduler.cancel(chatId);
   try {
     const [originName, destinationName] = await Promise.all([
       refresh.stationNameOf(originId),
@@ -58,21 +62,14 @@ export async function handleRefreshCallback(
       return;
     }
 
-    const result = await useCase.execute(originName, destinationName, new Date(), {
+    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
       ...usageContext(ctx),
       mode: "refresh",
     });
     await ctx.answerCallbackQuery();
 
     if (result.type === "departures") {
-      await deliverDepartures(
-        ctx,
-        { useCase, scheduler: refresh.scheduler },
-        t,
-        result.data,
-        editSender(ctx),
-        new Date(),
-      );
+      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), new Date());
     } else if (result.type === "no_more_today") {
       const text = formatNoMoreToday(
         t,

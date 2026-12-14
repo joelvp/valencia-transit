@@ -1,0 +1,69 @@
+import { describe, it, expect, mock } from "bun:test";
+import { AddFavoriteJourney } from "./AddFavoriteJourney";
+import { makeSavedRepo, makeStationRepo } from "./journeyTestSupport";
+import type { EventBus } from "@/core/application/event/EventBus";
+import { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
+import { Journey } from "@/core/domain/journey/Journey";
+import { FavoriteJourneyAdded } from "@/core/domain/journey/FavoriteJourneyAdded";
+import { StationId } from "@/core/domain/station/StationId";
+import { UserId } from "@/core/domain/user/UserId";
+
+const userId = new UserId("550e8400-e29b-41d4-a716-446655440000");
+const stations = { A: "Alpha", B: "Beta" };
+
+function setup(saved = SavedJourneys.empty(userId), known: Record<string, string> = stations) {
+  const repo = makeSavedRepo(saved);
+  const eventBus: EventBus = { publish: mock(() => Promise.resolve()) };
+  const useCase = new AddFavoriteJourney(repo, makeStationRepo(known), eventBus);
+  return { repo, eventBus, useCase, saved };
+}
+
+describe("AddFavoriteJourney", () => {
+  it("should add, save and publish a correlated event", async () => {
+    const { repo, eventBus, useCase, saved } = setup();
+
+    const result = await useCase.execute(userId, "A", "B", "trace-1");
+
+    expect(result).toEqual({ status: "added" });
+    expect(repo.save).toHaveBeenCalledWith(saved);
+    const published = (eventBus.publish as ReturnType<typeof mock>).mock
+      .calls[0]![0] as FavoriteJourneyAdded;
+    expect(published).toBeInstanceOf(FavoriteJourneyAdded);
+    expect(published.traceId).toBe("trace-1");
+  });
+
+  it("should return already_saved without saving or publishing", async () => {
+    const saved = new SavedJourneys(userId, [new Journey(new StationId("A"), new StationId("B"))]);
+    const { repo, eventBus, useCase } = setup(saved);
+
+    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "already_saved" });
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(eventBus.publish).not.toHaveBeenCalled();
+  });
+
+  it("should return limit_reached when the list is full", async () => {
+    const full = Array.from(
+      { length: SavedJourneys.MAX_FAVORITES },
+      (_, i) => new Journey(new StationId(`O${i}`), new StationId("Z")),
+    );
+    const { repo, useCase } = setup(new SavedJourneys(userId, full));
+
+    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "limit_reached" });
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it("should return station_not_found when a station is unknown", async () => {
+    const { repo, eventBus, useCase } = setup(undefined, { A: "Alpha" });
+
+    expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "station_not_found" });
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(eventBus.publish).not.toHaveBeenCalled();
+  });
+
+  it("should return invalid_journey when origin equals destination", async () => {
+    const { repo, useCase } = setup();
+
+    expect(await useCase.execute(userId, "A", "A")).toEqual({ status: "invalid_journey" });
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+});

@@ -66,7 +66,7 @@ async function press(
   await handleRefreshCallback(
     ctx as never,
     options.data ?? "rf|20|194",
-    useCase as never,
+    { useCase, scheduler: refresh.scheduler } as never,
     refresh as never,
     options.debounce ?? noDebounce,
   );
@@ -125,11 +125,12 @@ describe("handleRefreshCallback", () => {
     const ctx = makeCtx();
     const useCase = { execute: mock(() => Promise.reject(new Error("db down"))) };
 
+    const refresh = makeRefresh();
     await handleRefreshCallback(
       ctx as never,
       "rf|20|194",
-      useCase as never,
-      makeRefresh() as never,
+      { useCase, scheduler: refresh.scheduler } as never,
+      refresh as never,
       noDebounce,
     );
 

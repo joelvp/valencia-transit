@@ -1,6 +1,7 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
 import { callbackHandler } from "./callbackHandler";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { makeFavorites, asFavorites } from "./favoritesTestSupport";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { SearchResult } from "@/core/application/query/SearchNextDepartures";
 import type { GetLineStationsResult } from "@/core/application/query/GetLineStations";
@@ -118,6 +119,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -142,6 +144,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -166,6 +169,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -190,6 +194,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -217,6 +222,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -243,6 +249,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -268,6 +275,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -288,6 +296,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -309,6 +318,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -332,6 +342,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -363,6 +374,7 @@ describe("callbackHandler", () => {
       mock(() => Promise.resolve()),
       mockChangeUserLanguage as never,
       noRetry,
+      asFavorites(makeFavorites()),
     );
     await handler(ctx as never);
 
@@ -396,6 +408,7 @@ describe("callbackHandler", () => {
         mock(() => Promise.resolve()),
         mockChangeUserLanguage as never,
         noRetry,
+        asFavorites(makeFavorites()),
       );
 
       await handler(ctx as never);
@@ -420,6 +433,7 @@ describe("callbackHandler", () => {
         mock(() => Promise.resolve()),
         mockChangeUserLanguage as never,
         noRetry,
+        asFavorites(makeFavorites()),
       );
       const first = makeRefreshCtx("rf|xàtiva|colón");
       const second = makeRefreshCtx("rf|xàtiva|colón");
@@ -444,6 +458,7 @@ describe("callbackHandler", () => {
         mock(() => Promise.resolve()),
         mockChangeUserLanguage as never,
         noRetry,
+        asFavorites(makeFavorites()),
       );
 
       await handler(ctx as never);

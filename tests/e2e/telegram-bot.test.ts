@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test"
 import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
+import { createFavorites, settlePendingFavoriteWrites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import { FindStation } from "@/core/application/query/FindStation";
@@ -130,6 +131,7 @@ describe("TelegramBot E2E", () => {
         stationNameOf: async (id) =>
           (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
+      createFavorites(container),
       { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
@@ -308,6 +310,43 @@ describe("TelegramBot E2E", () => {
     const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as { text: string };
     expect(edit.text).toContain("Xàtiva → Colón");
     expect(edit.text).toMatch(/🔄 Actualizado \d{2}:\d{2}/);
+  });
+
+  it("should save a searched journey as favourite, list it in /favoritos and reopen it", async () => {
+    type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
+    await bot.handleUpdate(makeCommandUpdate("/salida Xàtiva - Colón"));
+    const sent = apiCalls.find((c) => c.method === "sendMessage")!.payload as {
+      reply_markup: Markup;
+    };
+    const save = sent.reply_markup.inline_keyboard[0]![1]!;
+    expect(save.text).toContain("⭐");
+    expect(save.callback_data).toBe("fv|s|ST2|ST1");
+
+    await bot.handleUpdate(makeCallbackUpdate(save.callback_data));
+    const edit = apiCalls.find((c) => c.method === "editMessageReplyMarkup")!.payload as {
+      reply_markup: Markup;
+    };
+    const saved = edit.reply_markup.inline_keyboard[0]![1]!;
+    expect(saved.text).toContain("✅");
+    expect(saved.callback_data).toBe("fv|r|ST2|ST1");
+
+    apiCalls = [];
+    await bot.handleUpdate(makeCommandUpdate("/favoritos"));
+    const list = apiCalls.find((c) => c.method === "sendMessage")!.payload as {
+      text: string;
+      reply_markup: Markup;
+    };
+    expect(list.text).toContain("Tus favoritos");
+    const go = list.reply_markup.inline_keyboard[0]![0]!;
+    expect(go.text).toBe("Xàtiva → Colón");
+    expect(go.callback_data).toBe("go|ST2|ST1");
+
+    apiCalls = [];
+    await bot.handleUpdate(makeCallbackUpdate(go.callback_data));
+    const reply = apiCalls.find((c) => c.method === "sendMessage")!.payload as { text: string };
+    expect(reply.text).toContain("🚇 <b>Xàtiva → Colón</b>");
+    expect(reply.text).toContain("01:00");
+    await settlePendingFavoriteWrites();
   });
 
   it("should reply with station not found for /salida Desconocida Colón", async () => {
