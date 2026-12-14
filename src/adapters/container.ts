@@ -3,6 +3,8 @@ import type { Secrets } from "@/config/env";
 import { loadPublicConfig } from "@/config/environments";
 import type { PublicConfig } from "@/config/environments";
 import { createSqlConnection } from "@/config/database";
+import { logger } from "@/config/logger";
+import type { LiveRoute } from "@/config/environments";
 import { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
 import { createDatabase } from "@/adapters/out/persistence/drizzle/db";
 import type { AppDatabase } from "@/adapters/out/persistence/drizzle/db";
@@ -26,10 +28,16 @@ import type { TripRepository } from "@/core/domain/trip/TripRepository";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
 import {
   FgvApiClient,
+  type FgvFetch,
   FGV_BASE_URL,
 } from "@/adapters/out/live-departures/provider-fgv/FgvApiClient";
 import { proxiedFetch } from "@/adapters/out/live-departures/provider-fgv/proxiedFetch";
 import { hedgedFetch } from "@/adapters/out/live-departures/provider-fgv/hedgedFetch";
+import { RoutedFgvClient } from "@/adapters/out/live-departures/provider-fgv/RoutedFgvClient";
+import { LiveHealthMonitor } from "@/adapters/out/live-departures/provider-fgv/LiveHealthMonitor";
+import { TelegramAdminNotifier } from "@/adapters/out/notification/TelegramAdminNotifier";
+import { LoggingAdminNotifier } from "@/adapters/out/notification/LoggingAdminNotifier";
+import { NotifyAdminOfLiveHealthSubscriber } from "@/core/application/event/NotifyAdminOfLiveHealthSubscriber";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import { FgvLiveStationCatalog } from "@/adapters/out/live-departures/provider-fgv/FgvLiveStationCatalog";
 import { FgvStationIdRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/FgvStationIdRepositoryDrizzle";
@@ -54,6 +62,9 @@ export interface Container {
   liveStationCatalog: LiveStationCatalog;
   liveStationLinkRepository: LiveStationLinkRepository;
   liveDepartureProvider: LiveDepartureProvider;
+  /** Route state and failover for live lookups; a future probe moves traffic back through it. */
+  liveRouter: RoutedFgvClient;
+  liveHealthMonitor: LiveHealthMonitor;
   db: AppDatabase;
   /** Opens the live provider's session ahead of the first search. */
   warmUpLiveDepartures(): Promise<void>;
@@ -79,17 +90,50 @@ export function createContainer(): Container {
 
   const persistSystemEvents = new PersistSystemEventsSubscriber(systemEventRepository);
   const persistAnalyticsEvents = new PersistAnalyticsEventsSubscriber(analyticsEventRepository);
-  const eventBus = new InMemoryEventBus([persistSystemEvents, persistAnalyticsEvents]);
+  const adminNotifier =
+    "BOT_TOKEN" in secrets
+      ? new TelegramAdminNotifier(secrets.BOT_TOKEN, secrets.ADMIN_CHAT_ID)
+      : new LoggingAdminNotifier();
+  const notifyAdmin = new NotifyAdminOfLiveHealthSubscriber(
+    adminNotifier,
+    secrets.APP_ENV,
+    publicConfig.timezone,
+  );
+  const eventBus = new InMemoryEventBus([persistSystemEvents, persistAnalyticsEvents, notifyAdmin]);
 
-  const fgvFetch = secrets.FGV_PROXY_URL ? proxiedFetch(fetch, secrets.FGV_PROXY_URL) : fetch;
+  const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
+  const proxyUrl = secrets.FGV_PROXY_URL;
+  if (route !== "direct" && !proxyUrl) {
+    logger.warn({ route }, "FGV_PROXY_URL is not set: live departures use the direct route");
+  }
+  const fetchers: Partial<Record<LiveRoute, FgvFetch>> = {};
+  if (route !== "proxy" || !proxyUrl) fetchers.direct = fetch;
+  if (route !== "direct" && proxyUrl) fetchers.proxy = proxiedFetch(fetch, proxyUrl);
+  const startRoute: LiveRoute = fetchers[preferredRoute]
+    ? preferredRoute
+    : fetchers.direct
+      ? "direct"
+      : "proxy";
+
   const liveStationCatalog = new FgvLiveStationCatalog(
-    new FgvApiClient(fgvFetch, FGV_BASE_URL, 30_000),
+    new FgvApiClient(fetchers[startRoute]!, FGV_BASE_URL, 30_000),
   );
   const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, "metrovalencia");
-  const { timeoutMs, hedgeAfterMs } = publicConfig.liveDepartures;
-  const liveFetch = hedgedFetch(fgvFetch, hedgeAfterMs);
-  const liveClient = new FgvApiClient(liveFetch, FGV_BASE_URL, timeoutMs);
-  const liveDepartureProvider = new LiveDepartureProviderFgv(liveStationLinkRepository, liveClient);
+  const clients: Partial<Record<LiveRoute, FgvApiClient>> = {};
+  for (const [name, routeFetch] of Object.entries(fetchers) as [LiveRoute, FgvFetch][]) {
+    clients[name] = new FgvApiClient(
+      hedgedFetch(routeFetch, hedgeAfterMs),
+      FGV_BASE_URL,
+      timeoutMs,
+    );
+  }
+  const liveHealthMonitor = new LiveHealthMonitor(eventBus, health);
+  const liveRouter = new RoutedFgvClient(
+    { clients, startRoute, preferredRoute, timeoutMs },
+    liveHealthMonitor,
+    eventBus,
+  );
+  const liveDepartureProvider = new LiveDepartureProviderFgv(liveStationLinkRepository, liveRouter);
 
   return {
     secrets,
@@ -106,8 +150,10 @@ export function createContainer(): Container {
     liveStationCatalog,
     liveStationLinkRepository,
     liveDepartureProvider,
+    liveRouter,
+    liveHealthMonitor,
     db,
-    warmUpLiveDepartures: () => liveClient.primeSession(),
+    warmUpLiveDepartures: () => liveRouter.primeSession(),
     dispose: () => sql.end(),
   };
 }

@@ -3,6 +3,9 @@ import localConfig from "./local";
 import devConfig from "./dev";
 import prodConfig from "./prod";
 
+export type LiveRoute = "direct" | "proxy";
+export type LiveRouteSetting = LiveRoute | "auto";
+
 export interface PublicConfig {
   /**
    * IANA timezone the transit feed's service days and times are expressed in.
@@ -20,6 +23,14 @@ export interface PublicConfig {
     timeoutMs: number;
     /** Resend an unanswered FGV request after this long (see provider-fgv/NOTES.md). */
     hedgeAfterMs: number;
+    /** Egress for FGV: `auto` fails over between direct and proxy; needs FGV_PROXY_URL to use the proxy. */
+    route: LiveRouteSetting;
+    /** Route `auto` starts on and returns to. */
+    preferredRoute: LiveRoute;
+    /** A route is down when `minLookups`+ lookups in the last `windowMinutes` all failed. */
+    health: { windowMinutes: number; minLookups: number };
+    /** Periodic lookup on every route: detects outages without users and returns to the preferred route. */
+    probe: { intervalMinutes: number; fgvStationId: number };
   };
   /** Background re-checks of a scheduled-only result until live data shows up (Telegram). */
   liveRetry: {
@@ -41,6 +52,8 @@ function assertPositiveIntegers(section: string, values: Record<string, number>)
 export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   const config = selectConfig(appEnv);
   assertPositiveIntegers("liveRetry", config.liveRetry);
+  assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
+  assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);
   return config;
 }
 

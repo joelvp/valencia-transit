@@ -41,6 +41,7 @@
   "cmdIdioma": "Canviar idioma",
   "cmdPrivacy": "Privacitat i les teues dades",
   "cmdHelp": "Ajuda",
+  "cmdFgv": "Estat FGV en directe (admin)",
   "cmdCancelar": "Cancel·lar cerca en curs",
   "separators": [" - ", " a "]
 }

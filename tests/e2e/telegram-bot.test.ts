@@ -130,6 +130,7 @@ describe("TelegramBot E2E", () => {
         stationNameOf: async (id) =>
           (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
+      { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );
 

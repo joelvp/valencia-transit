@@ -11,6 +11,7 @@ import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
 import { StationId } from "@/core/domain/station/StationId";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 
@@ -33,6 +34,10 @@ if (liveDepartureProvider) {
       logger.warn({ err }, "Live departures warm-up failed, will retry on first search"),
   );
 }
+const liveRouteProbe = liveDepartureProvider
+  ? new LiveRouteProbe(container.liveRouter, container.publicConfig.liveDepartures.probe)
+  : undefined;
+liveRouteProbe?.start();
 const searchNextDepartures = new SearchNextDepartures(
   container.stationRepository,
   container.lineRepository,
@@ -78,6 +83,11 @@ const bot = new TelegramBot(
   changeUserLanguage,
   container.publicConfig.contactEmail,
   { scheduler: liveRetryScheduler, stationNameOf },
+  {
+    chatId: "ADMIN_CHAT_ID" in container.secrets ? container.secrets.ADMIN_CHAT_ID : undefined,
+    liveRoute: liveDepartureProvider ? container.liveRouter : undefined,
+    timezone: container.publicConfig.timezone,
+  },
 );
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;
@@ -97,6 +107,7 @@ const healthServer = serve({
 logger.info({ port }, "Health check server listening");
 
 registerGracefulShutdown([
+  { name: "live-route-probe", run: () => liveRouteProbe?.stop() },
   { name: "telegram-bot", run: () => bot.stop() },
   { name: "health-server", run: () => healthServer.stop() },
   { name: "container", run: () => container.dispose() },

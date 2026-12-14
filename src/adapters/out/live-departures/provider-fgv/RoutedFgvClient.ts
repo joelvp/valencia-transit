@@ -1,0 +1,145 @@
+import type { EventBus } from "@/core/application/event/EventBus";
+import { LiveRouteSwitched } from "@/core/application/event/LiveRouteSwitched";
+import type { LiveRoute } from "@/config/environments";
+import type {
+  LiveRouteControl,
+  LiveRouteMode,
+  LiveRouteStatus,
+  SetLiveRouteModeResult,
+} from "@/core/application/live/LiveRouteControl";
+import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
+import { classifyFgvFailure, isConnectionFailure } from "./FgvFailure";
+import type { LiveHealthMonitor } from "./LiveHealthMonitor";
+
+type RouteClient = Pick<FgvApiClient, "fetchPrevisiones" | "primeSession">;
+
+export interface RoutedFgvClientOptions {
+  /** One client per usable route, each with its own FGV session. Two clients enable failover. */
+  clients: Partial<Record<LiveRoute, RouteClient>>;
+  startRoute: LiveRoute;
+  preferredRoute: LiveRoute;
+  /** Single deadline for one lookup, shared by every route tried. */
+  timeoutMs: number;
+}
+
+/** Sends lookups through the current route; if it can't connect, retries on the other one within
+ *  the same deadline and sticks to whichever answers. Every outcome goes to the health monitor. */
+export class RoutedFgvClient implements RouteClient, LiveRouteControl {
+  private current: LiveRoute;
+  /** Runtime override from `setMode`; null = automatic. Lost on restart. */
+  private forced: LiveRoute | null = null;
+
+  constructor(
+    private readonly options: RoutedFgvClientOptions,
+    private readonly monitor: Pick<LiveHealthMonitor, "record" | "snapshot">,
+    private readonly eventBus: EventBus,
+  ) {
+    this.current = options.startRoute;
+  }
+
+  get currentRoute(): LiveRoute {
+    return this.current;
+  }
+
+  primeSession(): Promise<void> {
+    return this.run((client, deadline) => client.primeSession(deadline));
+  }
+
+  fetchPrevisiones(fgvStationId: number): Promise<FgvPrevisionResponse> {
+    return this.run((client, deadline) => client.fetchPrevisiones(fgvStationId, deadline));
+  }
+
+  get preferredRoute(): LiveRoute {
+    return this.options.preferredRoute;
+  }
+
+  get routes(): LiveRoute[] {
+    return (Object.keys(this.options.clients) as LiveRoute[]).filter(
+      (route) => this.options.clients[route],
+    );
+  }
+
+  /** One lookup on that route only: no failover, own deadline, outcome recorded. Never throws. */
+  async probe(route: LiveRoute, fgvStationId: number): Promise<boolean> {
+    const deadline = AbortSignal.timeout(this.options.timeoutMs);
+    try {
+      await this.attempt(
+        route,
+        (client, signal) => client.fetchPrevisiones(fgvStationId, signal),
+        deadline,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Move traffic back once the preferred route works again. No-op while a route is forced. */
+  restorePreferredRoute(): void {
+    if (this.forced) return;
+    this.switchTo(this.options.preferredRoute, "preferred_restored");
+  }
+
+  status(): LiveRouteStatus {
+    return {
+      current: this.current,
+      preferred: this.options.preferredRoute,
+      mode: this.forced ?? "auto",
+      routes: this.routes.map((route) => ({ route, ...this.monitor.snapshot(route) })),
+    };
+  }
+
+  setMode(mode: LiveRouteMode): SetLiveRouteModeResult {
+    if (mode === "auto") {
+      this.forced = null;
+      return { ok: true };
+    }
+    if (!this.options.clients[mode]) return { ok: false, reason: "route_unavailable" };
+    this.forced = mode;
+    this.switchTo(mode, "manual");
+    return { ok: true };
+  }
+
+  private async run<T>(op: (client: RouteClient, deadline: AbortSignal) => Promise<T>): Promise<T> {
+    const deadline = AbortSignal.timeout(this.options.timeoutMs);
+    const route = this.current;
+    try {
+      return await this.attempt(route, op, deadline);
+    } catch (error) {
+      const reason = classifyFgvFailure(error);
+      const other = this.otherRoute(route);
+      if (this.forced || !other || !isConnectionFailure(reason) || deadline.aborted) throw error;
+
+      const result = await this.attempt(other, op, deadline);
+      this.switchTo(other, reason);
+      return result;
+    }
+  }
+
+  private async attempt<T>(
+    route: LiveRoute,
+    op: (client: RouteClient, deadline: AbortSignal) => Promise<T>,
+    deadline: AbortSignal,
+  ): Promise<T> {
+    try {
+      const result = await op(this.options.clients[route]!, deadline);
+      this.monitor.record(route, { ok: true });
+      return result;
+    } catch (error) {
+      this.monitor.record(route, { ok: false, reason: classifyFgvFailure(error) });
+      throw error;
+    }
+  }
+
+  private otherRoute(route: LiveRoute): LiveRoute | null {
+    const other: LiveRoute = route === "direct" ? "proxy" : "direct";
+    return this.options.clients[other] ? other : null;
+  }
+
+  private switchTo(route: LiveRoute, reason: string): void {
+    if (route === this.current || !this.options.clients[route]) return;
+    const from = this.current;
+    this.current = route;
+    void this.eventBus.publish(new LiveRouteSwitched(from, route, reason));
+  }
+}

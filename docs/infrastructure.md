@@ -37,8 +37,9 @@ flowchart LR
   internet([Internet]) -- 80/443 only --> fw --> traefik
 ```
 
-Everything outbound from the server leaves directly with `<SERVER_IP>` **except** FGV calls, which
-go through WARP because FGV drops HTTPS from that IP range.
+Everything outbound from the server leaves directly with `<SERVER_IP>`. FGV calls also go direct
+by default; WARP is a fallback route the bot switches to on its own if FGV refuses the direct one
+(section 4).
 
 ## 1. Hetzner Cloud
 
@@ -55,14 +56,14 @@ go through WARP because FGV drops HTTPS from that IP range.
 
 **Availability:** Cost-Optimized (CX/CAX) types have been "Limited availability" since mid-2026 and
 restock for minutes at a time. If the server must be recreated and no CX is offered, check other EU
-locations; any location works now that FGV goes through WARP.
+locations; any location works as long as FGV accepts either the server IP or WARP.
 
 **FGV blocks recently transferred IP ranges.** FGV drops TCP 443 from hosting ranges that changed
 owner recently (stale GeoIP/reputation): Hetzner `46.224.x`, `2.31.x` (Nuremberg) and `5.222.x`
 (Helsinki, Hetzner since 2026-11-15) are all blocked; older ranges such as `142.132.x` work. Range age
 can be checked with RIPEstat:
 `https://stat.ripe.net/data/routing-history/data.json?resource=<ip>`. We don't chase IPs any more —
-WARP (section 4) makes the server IP irrelevant.
+WARP (section 4) is the fallback when the server IP is blocked.
 
 **Reused IP:** Hetzner gave the production server the same IPv4 as a deleted test server, so SSH
 warned "REMOTE HOST IDENTIFICATION HAS CHANGED". Expected after recreating a server: compare the
@@ -129,11 +130,20 @@ kept locking us out.
   a configured server changes nothing. Run it from the laptop:
   `ssh root@<SERVER_TS_IP> 'bash -s' < ops/server-setup.sh`.
 
-## 4. WARP egress proxy (FGV only)
+## 4. WARP egress proxy (FGV only, fallback route)
 
-**Why:** FGV blocks the server's IP range. Cloudflare WARP tunnels the request so FGV sees a
+**Why:** FGV blocked the server's IP range. Cloudflare WARP tunnels the request so FGV sees a
 Cloudflare IP. Decided 2026-11-30 instead of changing provider. Only FGV calls use it; Telegram,
 GitHub, Postgres etc. go direct.
+
+**2026-12-14: FGV flipped.** It now refuses WARP egress (`CONNECT` → 502,
+`Cloudflare-Proxy;error=connection_refused`; reconnecting WARP didn't help) while the server IP
+reaches FGV directly. Live departures had silently fallen back to scheduled times. Since then the
+bot uses `liveDepartures.route: "auto"` (`dev`/`prod`): direct first, WARP only if direct can't
+connect, a probe every 5 min that moves traffic back, and a Telegram alert to `ADMIN_CHAT_ID` on
+every outage, recovery and route switch (plan:
+[live-departures-monitoring.md](./plan/live-departures-monitoring.md)). `FGV_PROXY_URL` is what
+enables the fallback; without it the bot goes direct only.
 
 **How it is wired:**
 
@@ -148,7 +158,7 @@ GitHub, Postgres etc. go direct.
    `socat TCP-LISTEN:40000,bind=10.0.1.1,fork,reuseaddr TCP:127.0.0.1:40000`. It listens **only** on
    the `coolify` Docker network gateway, not on the public interface (also closed in the firewall).
 4. The app gets `FGV_PROXY_URL=http://10.0.1.1:40000`; `proxiedFetch` adds Bun's `proxy` option to
-   the FGV clients only (see [provider-fgv/NOTES.md](../src/adapters/out/live-departures/provider-fgv/NOTES.md)).
+   the proxy-route FGV client only (see [provider-fgv/NOTES.md](../src/adapters/out/live-departures/provider-fgv/NOTES.md)).
 
 **Measured:** FGV answers 0.6–1.1 s through WARP vs 0.45–0.6 s direct. FGV's own ~1/10 hangs happen
 either way. Hence `dev`/`prod` use `timeoutMs: 2500`, `hedgeAfterMs: 1000` (`local`: 1500/600);
@@ -166,6 +176,9 @@ systemctl status warp-svc warp-proxy-bridge
 # from a container on the coolify network (what the bot does):
 docker run --rm --network coolify curlimages/curl:8.11.1 -sS -o /dev/null -w "%{http_code}\n" \
   -x http://10.0.1.1:40000 https://www.fgv.es/fgv/app/ca/api/v1/V/estaciones
+# compare with direct (if direct is 200 and WARP fails, FGV is refusing WARP):
+docker run --rm --network coolify curlimages/curl:8.11.1 -sS -o /dev/null -w "%{http_code}\n" \
+  https://www.fgv.es/fgv/app/ca/api/v1/V/estaciones
 # if WARP misbehaves:
 warp-cli --accept-tos disconnect && warp-cli --accept-tos connect
 ```
@@ -211,7 +224,8 @@ Project valencia-transit
 - **No domain:** Coolify auto-assigns an `sslip.io` domain; it was removed so Traefik doesn't publish
   the bot. The bot needs no inbound traffic (Telegram long polling).
 - **Env vars** (runtime-only, not passed to the Docker build): `APP_ENV=dev`, `DATABASE_URL`
-  (postgres-dev internal URL), `FGV_PROXY_URL=http://10.0.1.1:40000`, `BOT_TOKEN` (dev bot),
+  (postgres-dev internal URL), `FGV_PROXY_URL=http://10.0.1.1:40000` (removed 2026-12-14 while
+  WARP is refused; set it to enable the WARP fallback route), `BOT_TOKEN` (dev bot),
   `ADMIN_CHAT_ID`, `NAP_USERNAME`, `NAP_PASSWORD` (⚠️ placeholders in `dev`, real ones still needed).
 - Migrations run at app start (`main.ts`), so each deploy migrates `postgres-dev`.
 
@@ -259,7 +273,7 @@ Project valencia-transit
 | ------------------ | --------------------------- | ---------------------------------------- | --------------------------------------- |
 | bot-dev            | Telegram API                | HTTPS long polling, outbound             | One process per token, or Telegram 409s |
 | bot-dev            | postgres-dev                | `coolify` network, internal hostname     | Never exposed                           |
-| bot-dev            | FGV                         | HTTP proxy `10.0.1.1:40000` → WARP       | Only FGV                                |
+| bot-dev            | FGV                         | Direct; fallback HTTP proxy `10.0.1.1:40000` → WARP | Route `auto`, see section 4 |
 | Coolify            | GitHub                      | GitHub App token, HTTPS clone            | Works (outbound)                        |
 | GitHub Actions     | Coolify API                 | Tailscale `tag:ci` → `POST /api/v1/deploy` | CD only, after CI; webhooks unused    |
 | Laptop             | Server                      | Tailscale → SSH 22 (key), panel/API 8000 | Not reachable from the internet         |

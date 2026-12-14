@@ -57,16 +57,19 @@ export class FgvApiClient {
   }
 
   /** Opens the session ahead of the first lookup. */
-  async primeSession(): Promise<void> {
+  async primeSession(deadline: AbortSignal = AbortSignal.timeout(this.timeoutMs)): Promise<void> {
     if (this.sessionPrimed) return;
-    await this.bootstrap(AbortSignal.timeout(this.timeoutMs));
+    await this.bootstrap(deadline);
   }
 
   /** Primes the session on first use, reuses the cookie afterwards, and resets + retries exactly
    *  once if the request comes back non-OK (treated as a possibly-expired session).
-   *  One deadline covers every request of the call, so the worst-case wait is `timeoutMs`. */
-  async fetchPrevisiones(fgvStationId: number): Promise<FgvPrevisionResponse> {
-    const deadline = AbortSignal.timeout(this.timeoutMs);
+   *  One deadline covers every request of the call, so the worst-case wait is `timeoutMs`
+   *  (or the caller's own `deadline`, shared across routes by `RoutedFgvClient`). */
+  async fetchPrevisiones(
+    fgvStationId: number,
+    deadline: AbortSignal = AbortSignal.timeout(this.timeoutMs),
+  ): Promise<FgvPrevisionResponse> {
     if (!this.sessionPrimed) {
       await this.bootstrap(deadline);
     }
