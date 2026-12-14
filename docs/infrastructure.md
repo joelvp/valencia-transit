@@ -186,6 +186,51 @@ warp-cli --accept-tos disconnect && warp-cli --accept-tos connect
 If Coolify ever recreates the `coolify` network with another gateway, update the `bind=` in the
 unit and `FGV_PROXY_URL`.
 
+## 4b. Plan B candidate: home egress over Tailscale (not set up)
+
+**Status:** a candidate, not a decision. FGV's IP behaviour is still to be investigated (see
+[Open items](#9-open-items)) before picking a plan B. As of 2026-12-14 the direct route works and
+only WARP is refused, so nothing is built.
+
+**When:** FGV blocks the server IP **and** keeps refusing WARP (both `/fgv` routes `CAÍDA`).
+
+**Idea:** FGV calls leave from a home connection, a Spanish residential IP that FGV is very
+unlikely to block. A small always-on device at home (Raspberry Pi, NAS, old laptop) joins the
+tailnet and runs an HTTP proxy. The bot needs no code change: the proxy is just another
+`FGV_PROXY_URL`, used as the `proxy` route in `auto` mode.
+
+```mermaid
+flowchart LR
+  bot[bot container] -- FGV_PROXY_URL --> bridge[socat 10.0.1.1:40001<br/>on the server]
+  bridge -- tailnet --> home[home device<br/>tinyproxy :8888]
+  home -- home IP --> fgv[FGV API]
+```
+
+**Not an exit node:** a Tailscale exit node would route all of the server's traffic (Telegram,
+GitHub, Coolify) through home. A plain proxy keeps it to FGV only, like WARP.
+
+**Steps:**
+
+1. Home device: install Tailscale, join the tailnet with key expiry disabled, then install
+   `tinyproxy` listening only on its Tailscale IP (`Listen <HOME_TS_IP>`, `Port 8888`,
+   `Allow <SERVER_TS_IP>`, and `ConnectPort 443` so it only tunnels HTTPS).
+2. Tailscale ACL: allow only `valencia-transit` → home device port 8888.
+3. Server: a second bridge unit like `warp-proxy-bridge`, e.g. `home-proxy-bridge.service` running
+   `socat TCP-LISTEN:40001,bind=10.0.1.1,fork,reuseaddr TCP:<HOME_TS_IP>:8888`. Containers can't use
+   the host's `tailscale0` reliably, and the bridge keeps the same pattern as WARP. Add it to
+   `ops/server-setup.sh`.
+4. Check from a container, as in section 4:
+   `docker run --rm --network coolify curlimages/curl:8.11.1 -sS -o /dev/null -w "%{http_code}\n" -x http://10.0.1.1:40001 https://www.fgv.es/fgv/app/ca/api/v1/V/estaciones`
+   should print `200`.
+5. Coolify: set `FGV_PROXY_URL=http://10.0.1.1:40001` (runtime only, literal) and restart.
+   `/fgv` should show `proxy: OK` after the next probe.
+
+**Trade-offs:** free and the most likely to get through, but live times now depend on the home
+device and connection being up (`auto` still tries direct first, and a home outage triggers the
+usual `proxy` alert). It adds ~home-upload latency; check `timeoutMs` still fits. Other options if
+home isn't possible: a Hetzner IP from an older range (e.g. `142.132.x`, a lottery, see section
+1), or a paid proxy with a fixed IP.
+
 ## 5. Coolify
 
 | Item              | Value                                                                    |
@@ -224,8 +269,8 @@ Project valencia-transit
 - **No domain:** Coolify auto-assigns an `sslip.io` domain; it was removed so Traefik doesn't publish
   the bot. The bot needs no inbound traffic (Telegram long polling).
 - **Env vars** (runtime-only, not passed to the Docker build): `APP_ENV=dev`, `DATABASE_URL`
-  (postgres-dev internal URL), `FGV_PROXY_URL=http://10.0.1.1:40000` (removed 2026-12-14 while
-  WARP is refused; set it to enable the WARP fallback route), `BOT_TOKEN` (dev bot),
+  (postgres-dev internal URL), `FGV_PROXY_URL=http://10.0.1.1:40000` (enables the WARP fallback
+  route; WARP refused by FGV since 2026-12-14, kept so it is probed), `BOT_TOKEN` (dev bot),
   `ADMIN_CHAT_ID`, `NAP_USERNAME`, `NAP_PASSWORD` (⚠️ placeholders in `dev`, real ones still needed).
 - Migrations run at app start (`main.ts`), so each deploy migrates `postgres-dev`.
 
@@ -335,6 +380,24 @@ ssh root@<SERVER_TS_IP> "c=\$(docker ps --format '{{.Names}}' -f name=<BOT_DEV_U
 `docker exec <app> bun run scripts/test-departures.ts Xàtiva Benimaclet` — "Live departures failed"
 in the output means it fell back to the timetable.
 
+**FGV live routes: check and switch.** Current choice (2026-12-14): trust the **direct** route;
+`FGV_PROXY_URL` stays set in `dev` so WARP is probed and reported (down, alert sent once).
+
+| I want to…                         | Do this                                                         | Needs deploy? |
+| ---------------------------------- | --------------------------------------------------------------- | ------------- |
+| See each route's state             | `/fgv` in the admin chat (`sin datos` / `OK` / `FALLANDO (n/3)` / `CAÍDA`) | No |
+| Force a route right now            | `/fgv route direct` or `/fgv route proxy` (in memory)           | No            |
+| Go back to automatic               | `/fgv route auto` (also what a restart does)                    | No            |
+| Add / remove the proxy route       | Set / delete `FGV_PROXY_URL` in Coolify (runtime, literal)      | Restart       |
+| Point the proxy elsewhere (plan B) | Change `FGV_PROXY_URL` to the other proxy's bridge              | Restart       |
+| Change the default strategy        | `liveDepartures.route` / `preferredRoute` in `src/config/environments/<env>.ts` | Commit + deploy |
+
+- `auto` = direct first; proxy only when direct can't connect; the 5-min probe moves traffic back.
+- Alerts go to `ADMIN_CHAT_ID` once per transition (down, recovered, route switched) and survive
+  restarts (state restored from `system_events`).
+- Compare both routes from the server with the two `curl` commands in section 4.
+- Design: [live-departures-monitoring.md](plan/live-departures-monitoring.md).
+
 **Update an env var:** `PATCH $API/applications/<uuid>/envs/bulk` with
 `{"data":[{"key":…,"value":…,"is_literal":true,"is_buildtime":false,"is_runtime":true}]}`, then
 redeploy.
@@ -405,3 +468,10 @@ Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migrati
 - Optional: Tailscale on the phone for emergencies.
 - Enable 2FA on the Hetzner account.
 - Real NAP credentials in `dev`.
+- **Investigate FGV's IP blocking, then choose a plan B.** Known so far: it dropped HTTPS from
+  recently transferred Hetzner ranges (`46.224.x`, `2.31.x`, `5.222.x`, 2026-11), later accepted
+  `5.222.x` again, and on 2026-12-14 started refusing Cloudflare WARP egress. To find out: which
+  ranges/ASNs it blocks (RIPEstat age, GeoIP country, reputation lists), whether it is a
+  firewall drop or an explicit refusal, and how often it changes (the `/fgv` probe history in
+  `system_events` helps). Candidates: home egress over Tailscale (section 4b), a Hetzner IP from
+  an older range, a paid fixed-IP proxy, asking FGV for an allow-listed access.
