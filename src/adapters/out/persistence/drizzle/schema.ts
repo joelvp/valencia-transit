@@ -264,3 +264,22 @@ export const analyticsEvents = pgTable("analytics_events", {
   userId: text("user_id"),
   traceId: text("trace_id"),
 });
+
+// Favourite and recent journeys per user. No FK to stations: the GTFS import truncates them.
+export const savedJourneys = pgTable(
+  "saved_journeys",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // 'favorite', 'recent'
+    originStationId: text("origin_station_id").notNull(),
+    destinationStationId: text("destination_station_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({
+      columns: [t.userId, t.kind, t.originStationId, t.destinationStationId],
+    }),
+  }),
+);

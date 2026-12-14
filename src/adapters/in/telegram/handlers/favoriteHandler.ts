@@ -1,0 +1,241 @@
+import { InlineKeyboard } from "grammy";
+import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
+import type { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
+import type { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
+import type { RememberJourney } from "@/core/application/command/RememberJourney";
+import type {
+  JourneyView,
+  ListSavedJourneys,
+  ListSavedJourneysResult,
+} from "@/core/application/query/ListSavedJourneys";
+import { UserId } from "@/core/domain/user/UserId";
+import { NoServiceError } from "@/core/domain/error/NoServiceError";
+import { NoActiveServiceError } from "@/core/domain/error/NoActiveServiceError";
+import { getT } from "@/adapters/in/telegram/i18n";
+import { usageContext } from "@/adapters/in/telegram/usageContext";
+import { logger } from "@/config/logger";
+import { formatNoMoreToday } from "./formatters";
+import {
+  deliverDepartures,
+  editIgnoringNotModified,
+  replySender,
+  resultKeyboard,
+  type DeliveryDeps,
+} from "./departureMessage";
+import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
+import type { RefreshSupport } from "./refreshHandler";
+
+type Translate = ReturnType<typeof getT>;
+
+export interface FavoritesSupport {
+  add: AddFavoriteJourney;
+  remove: RemoveFavoriteJourney;
+  remember: RememberJourney;
+  list: ListSavedJourneys;
+}
+
+export const goCallbackData = (originId: string, destinationId: string): string =>
+  `go|${originId}|${destinationId}`;
+
+export const listRemoveCallbackData = (originId: string, destinationId: string): string =>
+  `fvl|r|${originId}|${destinationId}`;
+
+export function isFavoriteLookup(
+  favorites: FavoritesSupport,
+): NonNullable<DeliveryDeps["isFavorite"]> {
+  return async (userId, originId, destinationId) => {
+    const { favorites: saved } = await favorites.list.execute(new UserId(userId));
+    return saved.some((f) => f.originId === originId && f.destinationId === destinationId);
+  };
+}
+
+/** Fire-and-forget: remembering a search must never break the answer. */
+export function rememberSearch(
+  favorites: FavoritesSupport,
+  userId: string,
+  originId: string,
+  destinationId: string,
+): void {
+  favorites.remember.execute(new UserId(userId), originId, destinationId).catch((err: unknown) => {
+    logger.warn({ userId, err }, "Could not remember the journey");
+  });
+}
+
+/** Parses `<prefix>|<action>|<originId>|<destId>`; null when any id is missing. */
+function parseJourneyData(
+  data: string,
+): { action: string; originId: string; destinationId: string } | null {
+  const [, action, originId, destinationId, ...rest] = data.split("|");
+  if (!action || !originId || !destinationId || rest.length > 0) return null;
+  return { action, originId, destinationId };
+}
+
+/** Callback data: fv|s|<originId>|<destId> (save) or fv|r|... (remove), from a result message. */
+export async function handleFavoriteCallback(
+  ctx: ExtendedContext,
+  data: string,
+  favorites: FavoritesSupport,
+): Promise<void> {
+  const t = getT(ctx.lang);
+  const parsed = parseJourneyData(data);
+  if (!parsed || (parsed.action !== "s" && parsed.action !== "r")) {
+    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
+    return;
+  }
+  const { action, originId, destinationId } = parsed;
+  const userId = new UserId(ctx.userId);
+  const traceId = usageContext(ctx).traceId;
+
+  try {
+    if (action === "s") {
+      const { status } = await favorites.add.execute(userId, originId, destinationId, traceId);
+      if (status === "limit_reached") {
+        await ctx.answerCallbackQuery({ text: t("favoriteLimit"), show_alert: true });
+        return;
+      }
+      if (status === "station_not_found" || status === "invalid_journey") {
+        await ctx.answerCallbackQuery({ text: t("errInvalidData") });
+        return;
+      }
+      await ctx.answerCallbackQuery({ text: t("favoriteSaved") });
+    } else {
+      await favorites.remove.execute(userId, originId, destinationId, traceId);
+      await ctx.answerCallbackQuery({ text: t("favoriteRemoved") });
+    }
+    await editIgnoringNotModified(() =>
+      ctx.editMessageReplyMarkup({
+        reply_markup: resultKeyboard(t, originId, destinationId, action === "s"),
+      }),
+    );
+  } catch (err) {
+    logger.error({ userId: ctx.userId, err }, "Favourite toggle — error");
+    await ctx.answerCallbackQuery({ text: t("errUnknown") }).catch(() => undefined);
+  }
+}
+
+const journeyLabel = (j: JourneyView): string => `${j.originName} → ${j.destinationName}`;
+
+function renderFavorites(t: Translate, { favorites, recents }: ListSavedJourneysResult) {
+  const goButton = (j: JourneyView) =>
+    InlineKeyboard.text(journeyLabel(j), goCallbackData(j.originId, j.destinationId));
+  if (favorites.length > 0) {
+    const rows = favorites.map((j) => [
+      goButton(j),
+      InlineKeyboard.text(
+        t("removeFavoriteButton"),
+        listRemoveCallbackData(j.originId, j.destinationId),
+      ),
+    ]);
+    return { text: t("favoritesTitle"), reply_markup: new InlineKeyboard(rows) };
+  }
+  const parts = [t("favoritesEmpty")];
+  if (recents.length > 0) parts.push(t("recentsTitle"));
+  return {
+    text: parts.join("\n\n"),
+    reply_markup: new InlineKeyboard(recents.map((j) => [goButton(j)])),
+  };
+}
+
+/** Hidden `/favoritos` command: lists favourites (or a hint plus recents). */
+export function favoritesHandler(favorites: FavoritesSupport) {
+  return async (ctx: ExtendedContext): Promise<void> => {
+    const t = getT(ctx.lang);
+    const view = renderFavorites(t, await favorites.list.execute(new UserId(ctx.userId)));
+    await ctx.reply(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup });
+  };
+}
+
+/** Callback data: fvl|r|<originId>|<destId>, from the favourites list; re-renders it in place. */
+export async function handleListRemoveCallback(
+  ctx: ExtendedContext,
+  data: string,
+  favorites: FavoritesSupport,
+): Promise<void> {
+  const t = getT(ctx.lang);
+  const parsed = parseJourneyData(data);
+  if (!parsed || parsed.action !== "r") {
+    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
+    return;
+  }
+  const userId = new UserId(ctx.userId);
+  try {
+    await favorites.remove.execute(
+      userId,
+      parsed.originId,
+      parsed.destinationId,
+      usageContext(ctx).traceId,
+    );
+    await ctx.answerCallbackQuery({ text: t("favoriteRemoved") });
+    const view = renderFavorites(t, await favorites.list.execute(userId));
+    await editIgnoringNotModified(() =>
+      ctx.editMessageText(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup }),
+    );
+  } catch (err) {
+    logger.error({ userId: ctx.userId, err }, "Favourite list remove — error");
+    await ctx.answerCallbackQuery({ text: t("errUnknown") }).catch(() => undefined);
+  }
+}
+
+/** Callback data: go|<originId>|<destId>; answers in a new message so the list stays. */
+export async function handleGoCallback(
+  ctx: ExtendedContext,
+  data: string,
+  deps: DeliveryDeps,
+  refresh: RefreshSupport,
+  favorites: FavoritesSupport,
+): Promise<void> {
+  const t = getT(ctx.lang);
+  const [, originId, destinationId, ...rest] = data.split("|");
+  if (!originId || !destinationId || rest.length > 0) {
+    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  deps.scheduler.cancel(ctx.chat?.id ?? 0);
+
+  try {
+    const [originName, destinationName] = await Promise.all([
+      refresh.stationNameOf(originId),
+      refresh.stationNameOf(destinationId),
+    ]);
+    if (!originName || !destinationName) {
+      await ctx.reply(t("errInvalidData"));
+      return;
+    }
+    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
+      ...usageContext(ctx),
+      mode: "favorite",
+    });
+
+    if (result.type === "disambiguation") {
+      await ctx.reply(formatDisambiguation(t, result.field), {
+        parse_mode: "HTML",
+        reply_markup: buildDisambiguationKeyboard(
+          result.field,
+          result.candidates,
+          result.otherName,
+        ),
+      });
+      return;
+    }
+    rememberSearch(favorites, ctx.userId, originId, destinationId);
+    if (result.type === "no_more_today") {
+      await ctx.reply(
+        formatNoMoreToday(
+          t,
+          result.origin.name.value,
+          result.destination.name.value,
+          result.firstTomorrow,
+          result.routeLineName,
+        ),
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
+    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx));
+  } catch (err) {
+    logger.error({ userId: ctx.userId, err }, "Favourite search — error");
+    const known = err instanceof NoServiceError || err instanceof NoActiveServiceError;
+    await ctx.reply(known ? t("errNoService") : t("errUnknown"));
+  }
+}

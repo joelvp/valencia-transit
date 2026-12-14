@@ -127,6 +127,13 @@
       "when": 1797194038965,
       "tag": "0017_ancient_mariko_yashida",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797251552850,
+      "tag": "0018_exotic_gauntlet",
+      "breakpoints": true
     }
   ]
 }

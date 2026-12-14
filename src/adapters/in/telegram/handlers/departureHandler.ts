@@ -17,6 +17,7 @@ import {
 import { formatNoMoreToday } from "./formatters";
 import { deliverDepartures, replySender, type DeliveryDeps } from "./departureMessage";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { isFavoriteLookup, rememberSearch, type FavoritesSupport } from "./favoriteHandler";
 import { logger } from "@/config/logger";
 import { formatDisambiguation, buildDisambiguationKeyboard } from "./disambiguation";
 
@@ -24,8 +25,9 @@ export function departureHandler(
   useCase: SearchNextDepartures,
   findStation: FindStation,
   scheduler: LiveRetryScheduler,
+  favorites: FavoritesSupport,
 ) {
-  const deps = { useCase, scheduler };
+  const deps = { useCase, scheduler, isFavorite: isFavoriteLookup(favorites) };
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
     const t = getT(ctx.lang);
@@ -93,7 +95,15 @@ export function departureHandler(
 
         // unique
         clearConversationState(chatId);
-        await executeSearch(ctx, deps, t, state.originName, result.stationName, "wizard");
+        await executeSearch(
+          ctx,
+          deps,
+          favorites,
+          t,
+          state.originName,
+          result.stationName,
+          "wizard",
+        );
         return;
       }
 
@@ -105,7 +115,15 @@ export function departureHandler(
         return;
       }
 
-      await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "text");
+      await executeSearch(
+        ctx,
+        deps,
+        favorites,
+        t,
+        parsed.originName,
+        parsed.destinationName,
+        "text",
+      );
       return;
     }
 
@@ -117,13 +135,22 @@ export function departureHandler(
       return;
     }
 
-    await executeSearch(ctx, deps, t, parsed.originName, parsed.destinationName, "command");
+    await executeSearch(
+      ctx,
+      deps,
+      favorites,
+      t,
+      parsed.originName,
+      parsed.destinationName,
+      "command",
+    );
   };
 }
 
 async function executeSearch(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
+  favorites: FavoritesSupport,
   t: ReturnType<typeof getT>,
   originName: string,
   destinationName: string,
@@ -154,6 +181,7 @@ async function executeSearch(
     }
 
     if (result.type === "no_more_today") {
+      rememberSearch(favorites, userId, result.origin.id.value, result.destination.id.value);
       logger.info({ userId, durationMs: Date.now() - start }, "Departure search — no more today");
       await ctx.reply(
         formatNoMoreToday(
@@ -168,6 +196,12 @@ async function executeSearch(
       return;
     }
 
+    rememberSearch(
+      favorites,
+      userId,
+      result.data.origin.id.value,
+      result.data.destination.id.value,
+    );
     logger.info(
       { userId, durationMs: Date.now() - start, results: result.data.departures.length },
       "Departure search — success",

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { settlePendingFavoriteWrites } from "./favorites";
 import type { AppDatabase } from "@/adapters/out/persistence/drizzle/db";
 
 type TableName =
@@ -15,7 +16,8 @@ type TableName =
   | "dataset_versions"
   | "system_events"
   | "analytics_events"
-  | "users";
+  | "users"
+  | "saved_journeys";
 
 const ALL_TABLES: TableName[] = [
   "passing_times",
@@ -35,6 +37,7 @@ const ALL_TABLES: TableName[] = [
 ];
 
 export async function clearDatabase(db: AppDatabase): Promise<void> {
+  await settlePendingFavoriteWrites();
   await clearTables(db, ...ALL_TABLES);
 }
 

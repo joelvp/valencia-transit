@@ -1,5 +1,6 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
 import type { UserFromGetMe } from "grammy/types";
+import { makeFavorites, asFavorites } from "./handlers/favoritesTestSupport";
 import { LiveRetryScheduler } from "./LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
@@ -47,6 +48,7 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
       ),
       stationNameOf: async () => null,
     },
+    asFavorites(makeFavorites()),
     { chatId: adminChatId, liveRoute: undefined, timezone: "Europe/Madrid" },
     { botInfo: FAKE_BOT_INFO, disableRateLimit },
   );

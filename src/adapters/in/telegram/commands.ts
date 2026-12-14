@@ -8,6 +8,7 @@ interface LangCommands {
   language: string;
   help: string;
   privacy: string;
+  favorites: string;
 }
 
 export const LANG_COMMANDS: Record<Lang, LangCommands> = {
@@ -19,6 +20,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     language: "idioma",
     help: "ayuda",
     privacy: "privacidad",
+    favorites: "favoritos",
   },
   val: {
     departure: "eixida",
@@ -28,6 +30,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     language: "idioma",
     help: "ajuda",
     privacy: "privacitat",
+    favorites: "preferits",
   },
   en: {
     departure: "departure",
@@ -37,6 +40,7 @@ export const LANG_COMMANDS: Record<Lang, LangCommands> = {
     language: "language",
     help: "help",
     privacy: "privacy",
+    favorites: "favorites",
   },
 };
 

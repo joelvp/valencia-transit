@@ -9,6 +9,10 @@ import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
+import { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
+import { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
+import { RememberJourney } from "@/core/application/command/RememberJourney";
+import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
@@ -70,6 +74,17 @@ const getLineStations = new GetLineStations(
 const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
 const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
 
+const favorites = {
+  add: new AddFavoriteJourney(
+    container.savedJourneysRepository,
+    container.stationRepository,
+    container.eventBus,
+  ),
+  remove: new RemoveFavoriteJourney(container.savedJourneysRepository, container.eventBus),
+  remember: new RememberJourney(container.savedJourneysRepository),
+  list: new ListSavedJourneys(container.savedJourneysRepository, container.stationRepository),
+};
+
 const liveRetryScheduler = new LiveRetryScheduler(
   container.publicConfig.liveRetry,
   async (stationId) =>
@@ -91,6 +106,7 @@ const bot = new TelegramBot(
   changeUserLanguage,
   container.publicConfig.contactEmail,
   { scheduler: liveRetryScheduler, stationNameOf },
+  favorites,
   {
     chatId: "ADMIN_CHAT_ID" in container.secrets ? container.secrets.ADMIN_CHAT_ID : undefined,
     liveRoute: liveDepartureProvider ? container.liveRouter : undefined,

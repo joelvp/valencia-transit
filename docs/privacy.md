@@ -10,6 +10,7 @@ What the bot stores about people, and how to delete it when someone asks. Users 
 | Telegram chat id → internal UUID                     | `user_identities`   | The only link to a Telegram account      |
 | Internal UUID, language, first and last seen        | `users`             |                                          |
 | Searches: station/line ids, date, internal UUID      | `analytics_events`  | No free text, no names                   |
+| Favourite journeys and the last 5 searched: station ids, internal UUID | `saved_journeys` | Removed with the user by the cascade |
 | Text users type, with the internal UUID              | Container logs      | Rotated (3 × 10 MB), gone on redeploy    |
 
 Not stored: names, usernames, phone numbers (dropped in migration `0016`). Groups are disabled in
@@ -36,7 +37,7 @@ SELECT id, first_seen_at, last_seen_at FROM users WHERE id = '<UUID>';
 -- The UUID is also copied into each event's JSON body
 UPDATE analytics_events SET user_id = NULL, body = body - 'userId' WHERE user_id = '<UUID>';
 
--- The identity goes with it (ON DELETE CASCADE)
+-- The identity and saved_journeys go with it (ON DELETE CASCADE)
 DELETE FROM users WHERE id = '<UUID>';
 
 COMMIT;

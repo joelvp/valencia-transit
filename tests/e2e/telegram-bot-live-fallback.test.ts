@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test"
 import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
+import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import { FindStation } from "@/core/application/query/FindStation";
@@ -108,6 +109,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         stationNameOf: async (id) =>
           (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
       },
+      createFavorites(container),
       { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
       { botInfo: fakeBotInfo, disableRateLimit: true },
     );

@@ -28,6 +28,10 @@ import {
 import { fgvHandler } from "@/adapters/in/telegram/handlers/fgvHandler";
 import type { LiveRouteControl } from "@/core/application/live/LiveRouteControl";
 import type { RefreshSupport } from "@/adapters/in/telegram/handlers/refreshHandler";
+import {
+  favoritesHandler,
+  type FavoritesSupport,
+} from "@/adapters/in/telegram/handlers/favoriteHandler";
 import { logger } from "@/config/logger";
 
 export interface AdminOptions {
@@ -58,6 +62,7 @@ export class TelegramBot {
     private readonly changeUserLanguage: ChangeUserLanguage,
     contactEmail: string,
     private readonly refresh: RefreshSupport,
+    private readonly favorites: FavoritesSupport,
     private readonly admin: AdminOptions,
     options: TelegramBotOptions = {},
   ) {
@@ -108,6 +113,7 @@ export class TelegramBot {
     const allDepartures = Object.values(LANG_COMMANDS).map((c) => c.departure);
     const allAliases = Object.values(LANG_COMMANDS).map((c) => c.alias);
     const allLines = Object.values(LANG_COMMANDS).map((c) => c.lines);
+    const allFavorites = Object.values(LANG_COMMANDS).map((c) => c.favorites);
     const allCancels = Object.values(LANG_COMMANDS).map((c) => c.cancel);
     const allLanguages = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.language))];
     const allPrivacies = [...new Set(Object.values(LANG_COMMANDS).map((c) => c.privacy))];
@@ -115,11 +121,21 @@ export class TelegramBot {
 
     this.bot.command(
       allDepartures,
-      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+      departureHandler(
+        this.searchNextDepartures,
+        this.findStation,
+        this.refresh.scheduler,
+        this.favorites,
+      ),
     );
     this.bot.command(
       allAliases,
-      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+      departureHandler(
+        this.searchNextDepartures,
+        this.findStation,
+        this.refresh.scheduler,
+        this.favorites,
+      ),
     );
     this.bot.command(allCancels, async (ctx) => {
       const chatId = ctx.chat?.id ?? 0;
@@ -133,6 +149,8 @@ export class TelegramBot {
     });
     // Admin-only and unlisted in menus; handled here so it never reaches the text handler.
     this.bot.command("fgv", fgvHandler(admin.liveRoute, admin.chatId, admin.timezone));
+    // Hidden alias: deliberately left out of buildCommands (menu).
+    this.bot.command(allFavorites, favoritesHandler(this.favorites));
     this.bot.command(allLines, lineHandler(this.listLines));
     this.bot.command(allHelps, helpHandler(this.eventBus));
     this.bot.command(allPrivacies, privacyHandler(contactEmail, this.eventBus));
@@ -147,11 +165,17 @@ export class TelegramBot {
         this.setCommandsForChat.bind(this),
         this.changeUserLanguage,
         this.refresh,
+        this.favorites,
       ),
     );
     this.bot.on(
       "message:text",
-      departureHandler(this.searchNextDepartures, this.findStation, this.refresh.scheduler),
+      departureHandler(
+        this.searchNextDepartures,
+        this.findStation,
+        this.refresh.scheduler,
+        this.favorites,
+      ),
     );
   }
 
