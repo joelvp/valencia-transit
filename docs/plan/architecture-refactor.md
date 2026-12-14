@@ -11,7 +11,7 @@ Stacked local branches, one per phase, not pushed yet:
 | ----- | ----------------------------------- | ----------------------------- |
 | 0     | `feature/arch-0-characterisation`   | done (commit `b3fed3a`)       |
 | 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
-| 2     | `feature/arch-2-networks`           | done (see commit below)       |
+| 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
 | 3–5   | —                                   | not started                   |
 
 Phase 2 notes for whoever continues:
