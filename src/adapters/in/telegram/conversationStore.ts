@@ -1,6 +1,7 @@
 type ConversationState =
   | { step: "awaiting_origin" }
-  | { step: "awaiting_destination"; originName: string };
+  | { step: "awaiting_destination"; originName: string }
+  | { step: "awaiting_favorite_name"; originId: string; destinationId: string };
 
 const store = new Map<number, ConversationState>();
 

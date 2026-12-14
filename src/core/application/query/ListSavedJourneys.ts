@@ -2,6 +2,7 @@ import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourney
 import type { StationRepository } from "@/core/domain/station/StationRepository";
 import type { UserId } from "@/core/domain/user/UserId";
 import type { Journey } from "@/core/domain/journey/Journey";
+import type { FavoriteName } from "@/core/domain/journey/FavoriteName";
 import { StationId } from "@/core/domain/station/StationId";
 
 export type JourneyView = {
@@ -9,6 +10,7 @@ export type JourneyView = {
   originName: string;
   destinationId: string;
   destinationName: string;
+  name: string | null;
 };
 
 export type ListSavedJourneysResult = { favorites: JourneyView[]; recents: JourneyView[] };
@@ -21,10 +23,10 @@ export class ListSavedJourneys {
 
   async execute(userId: UserId): Promise<ListSavedJourneysResult> {
     const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const recents = saved.recents.filter((j) => !saved.isFavorite(j));
+    const recents = saved.recents.filter((r) => !saved.isFavorite(r.journey));
 
     const ids = new Set<string>();
-    for (const j of [...saved.favorites, ...recents]) {
+    for (const { journey: j } of [...saved.favorites, ...recents]) {
       ids.add(j.originId.value);
       ids.add(j.destinationId.value);
     }
@@ -36,8 +38,10 @@ export class ListSavedJourneys {
       }),
     );
 
-    const toViews = (journeys: readonly Journey[]): JourneyView[] =>
-      journeys.flatMap((j) => {
+    const toViews = (
+      entries: readonly { journey: Journey; name?: FavoriteName | null }[],
+    ): JourneyView[] =>
+      entries.flatMap(({ journey: j, name }) => {
         const originName = names.get(j.originId.value);
         const destinationName = names.get(j.destinationId.value);
         if (!originName || !destinationName) return [];
@@ -47,6 +51,7 @@ export class ListSavedJourneys {
             originName,
             destinationId: j.destinationId.value,
             destinationName,
+            name: name?.value ?? null,
           },
         ];
       });

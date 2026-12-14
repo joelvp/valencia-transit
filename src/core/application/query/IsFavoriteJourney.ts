@@ -3,14 +3,13 @@ import type { UserId } from "@/core/domain/user/UserId";
 import { StationId } from "@/core/domain/station/StationId";
 import { Journey } from "@/core/domain/journey/Journey";
 
-export class RememberJourney {
+export class IsFavoriteJourney {
   constructor(private readonly savedJourneysRepository: SavedJourneysRepository) {}
 
-  async execute(userId: UserId, originId: string, destinationId: string): Promise<void> {
-    if (originId === destinationId) return;
+  async execute(userId: UserId, originId: string, destinationId: string): Promise<boolean> {
+    if (originId === destinationId) return false;
 
     const saved = await this.savedJourneysRepository.findByUserId(userId);
-    saved.remember(new Journey(new StationId(originId), new StationId(destinationId)));
-    await this.savedJourneysRepository.save(saved);
+    return saved.isFavorite(new Journey(new StationId(originId), new StationId(destinationId)));
   }
 }

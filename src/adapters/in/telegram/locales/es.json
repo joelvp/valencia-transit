@@ -1,7 +1,7 @@
 {
   "usage": "⚠️ Uso: /salida &lt;origen&gt; - &lt;destino&gt;",
   "helpText": "🤖 <b>Valencia Transit</b> — próximos metros de Valencia\n\n✍️ <b>Lo más rápido: escríbeme el trayecto</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo hace falta poner mayúsculas ni acentos: <i>nou octubre a xativa</i> también vale.\n\n📱 <b>O usa los botones de abajo</b>\n🔎 <b>Buscar</b> — tus favoritos y últimas búsquedas a un toque, o escribe origen y destino paso a paso\n⭐ <b>Favoritos</b> — tus trayectos guardados\n🚇 <b>Líneas</b> — líneas y paradas\n⚙️ <b>Ajustes</b> — idioma, privacidad y ayuda\n\n<b>Debajo de cada resultado</b>\n🔄 actualiza los tiempos · ⭐ guarda el trayecto",
-  "privacyText": "🔒 <b>Privacidad</b>\n\nPara funcionar y mejorar el bot guardamos:\n· Tu id de Telegram, para recordar tu idioma.\n· Las estaciones y líneas que consultas, con la fecha, para estadísticas de uso.\n· Tus trayectos favoritos y los 5 últimos que has buscado, para ofrecértelos de nuevo. Se borran junto con tus datos.\n\nNo guardamos tu nombre, tu usuario ni tu número de teléfono, y no compartimos nada con terceros. Los horarios en directo se piden a FGV sin enviar ningún dato tuyo.\n\nPara consultar o borrar tus datos, escribe a {{email}}",
+  "privacyText": "🔒 <b>Privacidad</b>\n\nPara funcionar y mejorar el bot guardamos:\n· Tu id de Telegram, para recordar tu idioma.\n· Las estaciones y líneas que consultas, con la fecha, para estadísticas de uso.\n· Tus trayectos favoritos y los 5 últimos que has buscado, para ofrecértelos de nuevo, con los nombres que les pongas. Se borran junto con tus datos.\n\nNo guardamos tu nombre, tu usuario ni tu número de teléfono, y no compartimos nada con terceros. Los horarios en directo se piden a FGV sin enviar ningún dato tuyo.\n\nPara consultar o borrar tus datos, escribe a {{email}}",
   "privacyCode": "Incluye en el correo tu código de usuario:\n<code>{{code}}</code>",
   "nextDepartures": "Próximas salidas:",
   "legendLive": "📡 Tiempos en directo de FGV",
@@ -45,7 +45,7 @@
   "favoritesTitle": "⭐ <b>Tus favoritos</b>",
   "favoritesEmpty": "Aún no tienes favoritos. Pulsa ⭐ debajo de un resultado para guardarlo.",
   "recentsTitle": "🕘 <b>Últimas búsquedas</b>",
-  "removeFavoriteButton": "✖️",
+  "removeFavoriteButton": "✖️ Quitar",
   "menuSearch": "🔎 Buscar",
   "menuFavorites": "⭐ Favoritos",
   "menuLines": "🚇 Líneas",
@@ -60,5 +60,13 @@
   "cmdStart": "Menú principal",
   "favoritesEditButton": "✏️ Editar",
   "favoritesDoneButton": "✅ Hecho",
-  "favoritesEditTitle": "✏️ <b>Editar favoritos</b>\nPulsa un trayecto para quitarlo."
+  "favoritesEditTitle": "✏️ <b>Editar favoritos</b>\nPulsa un trayecto para editarlo.",
+  "returnButton": "🔁 Vuelta",
+  "suggestFavorite": "💡 Lo buscas a menudo: pulsa ⭐ Guardar para tenerlo a un toque.",
+  "renameButton": "✏️ Renombrar",
+  "moveUpButton": "⬆️ Subir",
+  "backButton": "↩️ Volver",
+  "askFavoriteName": "✏️ Escribe el nombre (máx. 30 caracteres).",
+  "favoriteNameInvalid": "El nombre debe tener entre 1 y 30 caracteres. Prueba de nuevo.",
+  "favoriteRenamed": "✅ Nombre guardado"
 }

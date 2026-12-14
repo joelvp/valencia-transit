@@ -11,7 +11,10 @@ import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
 import { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
-import { RememberJourney } from "@/core/application/command/RememberJourney";
+import { RecordJourneySearch } from "@/core/application/command/RecordJourneySearch";
+import { RenameFavoriteJourney } from "@/core/application/command/RenameFavoriteJourney";
+import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
+import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
@@ -81,7 +84,10 @@ const favorites = {
     container.eventBus,
   ),
   remove: new RemoveFavoriteJourney(container.savedJourneysRepository, container.eventBus),
-  remember: new RememberJourney(container.savedJourneysRepository),
+  record: new RecordJourneySearch(container.savedJourneysRepository),
+  isFavorite: new IsFavoriteJourney(container.savedJourneysRepository),
+  rename: new RenameFavoriteJourney(container.savedJourneysRepository),
+  moveUp: new MoveFavoriteJourneyUp(container.savedJourneysRepository),
   list: new ListSavedJourneys(container.savedJourneysRepository, container.stationRepository),
 };
 

@@ -110,6 +110,36 @@ Two PRs to `dev`, the second stacked on the first:
 Agents: `domain-expert` (domain + use cases) → `adapters` (migration, repository, container,
 Telegram) → `test-engineer` (component/E2E coverage, `/verify`).
 
+## Favourites v2 (agreed 2026-12-14)
+
+After #60–#62 were tried on the dev bot.
+
+| Topic             | Decision                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| Edit favourites   | **Submenu per journey**: in ✏️ Editar, tapping a journey opens ✏️ Renombrar · ⬆️ Subir · ✖️ Quitar · ↩️ Volver. Rows stay full width. |
+| Names             | Optional free name (1–30 chars, e.g. "Casa → Trabajo"), typed after ✏️ Renombrar; shown instead of the station names in lists and Buscar. Empty name not allowed; renaming again replaces it. |
+| Return journey    | **🔁 Vuelta button under every result**: searches destination → origin in a new message (search mode `return`). |
+| Suggest saving    | On the **3rd search** of a journey that is not a favourite, one line in the result: "💡 Lo buscas a menudo: pulsa ⭐ Guardar para tenerlo a un toque". **Once per journey**, any user. |
+| Lighter lookup    | Result rendering no longer loads every favourite with station names. |
+
+### Domain
+
+- Favourites carry an optional `FavoriteName` VO (trimmed, 1–30 chars). `SavedJourneys.rename(journey, name)`, `moveUp(journey)` (no-op at the top), typed outcomes, no events (not business-relevant yet).
+- Recents carry `searchCount` and `suggested`. `remember(journey)` increments the count (it survives while the journey stays in the last 5; dropping out resets it) and returns whether to suggest: count ≥ 3, not a favourite, not suggested before → marks `suggested`.
+- `RememberJourney` becomes `RecordJourneySearch`: loads the aggregate once, remembers, saves, returns `{ isFavorite, suggestFavorite }`. Awaited before the result is sent (one read + one write); on failure the result is sent without them.
+- New query `IsFavoriteJourney` (repository only, no station lookups) for refresh and live retry.
+- `ListSavedJourneys` views gain `name`.
+
+### Persistence
+
+Migration on `saved_journeys`: `name text NULL`, `search_count integer NOT NULL DEFAULT 0`, `suggested boolean NOT NULL DEFAULT false`. Covered by the existing cascade and privacy notice (the notice gets "names you give them").
+
+### Telegram
+
+- Result keyboard: `[🔄 Actualizar] [🔁 Vuelta]` / `[⭐ Guardar]` (or `✅ Guardado`). Callback `rv|<o>|<d>`.
+- Edit list: `fvl|e` shows one full-width row per favourite → `fve|<o>|<d>` opens its submenu (header: name + "Origin → Destination"): `fvn|…` rename (asks for the name with inline ✖️ Cancelar; conversation state `awaiting_favorite_name`; a menu button cancels it), `fvu|…` move up (re-renders the edit list), `fvl|r|…` remove, `fvl|e` back.
+- Suggestion line appended to the result text only for user searches (not refresh / auto-refresh).
+
 ## Later
 
-- Rename / reorder favourites; nearest station from a shared location; line → station picker.
+- Nearest station from a shared location; line → station picker.

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test"
 import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
-import { createFavorites, settlePendingFavoriteWrites } from "tests/helpers/favorites";
+import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
 import { FindStation } from "@/core/application/query/FindStation";
@@ -318,7 +318,7 @@ describe("TelegramBot E2E", () => {
     const sent = apiCalls.find((c) => c.method === "sendMessage")!.payload as {
       reply_markup: Markup;
     };
-    const save = sent.reply_markup.inline_keyboard[0]![1]!;
+    const save = sent.reply_markup.inline_keyboard[1]![0]!;
     expect(save.text).toContain("⭐");
     expect(save.callback_data).toBe("fv|s|ST2|ST1");
 
@@ -326,7 +326,7 @@ describe("TelegramBot E2E", () => {
     const edit = apiCalls.find((c) => c.method === "editMessageReplyMarkup")!.payload as {
       reply_markup: Markup;
     };
-    const saved = edit.reply_markup.inline_keyboard[0]![1]!;
+    const saved = edit.reply_markup.inline_keyboard[1]![0]!;
     expect(saved.text).toContain("✅");
     expect(saved.callback_data).toBe("fv|r|ST2|ST1");
 
@@ -346,7 +346,80 @@ describe("TelegramBot E2E", () => {
     const reply = apiCalls.find((c) => c.method === "sendMessage")!.payload as { text: string };
     expect(reply.text).toContain("🚇 <b>Xàtiva → Colón</b>");
     expect(reply.text).toContain("01:00");
-    await settlePendingFavoriteWrites();
+  });
+
+  describe("favourites v2", () => {
+    type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
+    type Sent = { text: string; reply_markup?: Markup };
+
+    const sentMessages = (): Sent[] =>
+      apiCalls.filter((c) => c.method === "sendMessage").map((c) => c.payload as Sent);
+    const lastEdit = (): Sent =>
+      apiCalls.filter((c) => c.method === "editMessageText").at(-1)!.payload as Sent;
+    const buttons = (m: Sent) => m.reply_markup!.inline_keyboard.flat();
+
+    async function saveFavorite(origin: string, destination: string, text: string) {
+      await bot.handleUpdate(makeTextUpdate(text));
+      await bot.handleUpdate(makeCallbackUpdate(`fv|s|${origin}|${destination}`));
+    }
+
+    it("should suggest saving on the 3rd search of the same journey, once", async () => {
+      for (let i = 0; i < 4; i++) await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+
+      const msgs = sentMessages();
+      expect(msgs).toHaveLength(4);
+      expect(msgs[1]!.text).not.toContain("💡");
+      expect(msgs[2]!.text).toContain("💡");
+      expect(msgs[3]!.text).not.toContain("💡");
+    });
+
+    it("should answer the return button with the reverse journey in a new message", async () => {
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+      const back = buttons(sentMessages()[0]!).find((b) => b.callback_data.startsWith("rv|"))!;
+      expect(back.callback_data).toBe("rv|ST2|ST1");
+
+      apiCalls = [];
+      await bot.handleUpdate(makeCallbackUpdate(back.callback_data));
+
+      const msgs = sentMessages();
+      expect(msgs).toHaveLength(1);
+      expect(msgs[0]!.text).toContain("🚇 <b>Colón → Xàtiva</b>");
+    });
+
+    it("should rename a favourite via the edit submenu and show it in the list and Buscar", async () => {
+      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
+
+      await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
+      await bot.handleUpdate(makeCallbackUpdate("fve|ST2|ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fvn|ST2|ST1"));
+      apiCalls = [];
+      await bot.handleUpdate(makeTextUpdate("Casa"));
+
+      await bot.handleUpdate(makeCommandUpdate("/favoritos"));
+      const list = sentMessages().at(-1)!;
+      expect(buttons(list).map((b) => b.text)).toContain("Casa");
+
+      apiCalls = [];
+      await bot.handleUpdate(makeTextUpdate("🔎 Buscar"));
+      const search = sentMessages().at(-1)!;
+      const go = buttons(search).find((b) => b.text === "⭐ Casa")!;
+      expect(go.callback_data).toBe("go|ST2|ST1");
+    });
+
+    it("should move the second favourite first with the move-up button", async () => {
+      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
+      await saveFavorite("ST1", "ST2", "Colón - Xàtiva");
+
+      await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
+      const before = buttons(lastEdit()).map((b) => b.text);
+      expect(before[0]).toContain("Xàtiva → Colón");
+
+      await bot.handleUpdate(makeCallbackUpdate("fvu|ST1|ST2"));
+
+      const after = buttons(lastEdit()).map((b) => b.text);
+      expect(after[0]).toContain("Colón → Xàtiva");
+      expect(after[1]).toContain("Xàtiva → Colón");
+    });
   });
 
   it("should reply with station not found for /salida Desconocida Colón", async () => {

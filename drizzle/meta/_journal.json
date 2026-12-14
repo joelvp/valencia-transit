@@ -134,6 +134,13 @@
       "when": 1797251552850,
       "tag": "0018_exotic_gauntlet",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797262102932,
+      "tag": "0019_burly_stellaris",
+      "breakpoints": true
     }
   ]
 }

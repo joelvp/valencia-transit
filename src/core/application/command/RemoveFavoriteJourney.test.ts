@@ -19,7 +19,9 @@ function setup(saved: SavedJourneys) {
 
 describe("RemoveFavoriteJourney", () => {
   it("should remove, save and publish a correlated event", async () => {
-    const { repo, eventBus, useCase, saved } = setup(new SavedJourneys(userId, [journey]));
+    const { repo, eventBus, useCase, saved } = setup(
+      new SavedJourneys(userId, [{ journey, name: null }]),
+    );
 
     expect(await useCase.execute(userId, "A", "B", "trace-1")).toEqual({ status: "removed" });
     expect(repo.save).toHaveBeenCalledWith(saved);

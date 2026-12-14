@@ -13,7 +13,7 @@ import {
   clearConversationState,
 } from "@/adapters/in/telegram/conversationStore";
 import { formatNoMoreToday } from "./formatters";
-import { deliverDepartures, editSender } from "./departureMessage";
+import { deliverDepartures, editSender, recordSearch } from "./departureMessage";
 import {
   createRefreshDebounce,
   handleRefreshCallback,
@@ -26,10 +26,10 @@ import {
   handleFavoriteCallback,
   handleGoCallback,
   handleListRemoveCallback,
-  isFavoriteLookup,
-  rememberSearch,
+  deliveryDeps,
   type FavoritesSupport,
 } from "./favoriteHandler";
+import { handleFavoriteEditCallback } from "./favoriteEditHandler";
 import { handleLanguageCallback } from "./languageHandler";
 import type { Lang } from "@/adapters/in/telegram/i18n";
 import type { EventBus } from "@/core/application/event/EventBus";
@@ -44,7 +44,7 @@ export function callbackHandler(
   refresh: RefreshSupport,
   favorites: FavoritesSupport,
 ) {
-  const deps = { useCase, scheduler: refresh.scheduler, isFavorite: isFavoriteLookup(favorites) };
+  const deps = deliveryDeps(useCase, refresh.scheduler, favorites);
   const isDebounced = createRefreshDebounce();
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
@@ -65,12 +65,16 @@ export function callbackHandler(
       await handleFavoriteCallback(ctx, data, favorites);
       return;
     }
+    if (data.startsWith("fve|") || data.startsWith("fvu|") || data.startsWith("fvn|")) {
+      await handleFavoriteEditCallback(ctx, data, favorites);
+      return;
+    }
     if (data.startsWith("fvl|")) {
       await handleListRemoveCallback(ctx, data, favorites);
       return;
     }
-    if (data.startsWith("go|")) {
-      await handleGoCallback(ctx, data, deps, refresh, favorites);
+    if (data.startsWith("go|") || data.startsWith("rv|")) {
+      await handleGoCallback(ctx, data, deps, refresh);
       return;
     }
 
@@ -192,12 +196,7 @@ export function callbackHandler(
           }
 
           if (result.type === "no_more_today") {
-            rememberSearch(
-              favorites,
-              ctx.userId,
-              result.origin.id.value,
-              result.destination.id.value,
-            );
+            await recordSearch(ctx, deps, result.origin.id.value, result.destination.id.value);
             await ctx.answerCallbackQuery();
             await ctx.editMessageText(
               formatNoMoreToday(
@@ -212,14 +211,14 @@ export function callbackHandler(
             return;
           }
 
-          rememberSearch(
-            favorites,
-            ctx.userId,
+          const saved = await recordSearch(
+            ctx,
+            deps,
             result.data.origin.id.value,
             result.data.destination.id.value,
           );
           await ctx.answerCallbackQuery();
-          await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
+          await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), undefined, saved);
           logger.info(
             { userId, durationMs: Date.now() - start, results: result.data.departures.length },
             "Wizard callback departure search — success",
@@ -267,7 +266,7 @@ export function callbackHandler(
       }
 
       if (result.type === "no_more_today") {
-        rememberSearch(favorites, ctx.userId, result.origin.id.value, result.destination.id.value);
+        await recordSearch(ctx, deps, result.origin.id.value, result.destination.id.value);
         await ctx.answerCallbackQuery();
         await ctx.editMessageText(
           formatNoMoreToday(
@@ -282,14 +281,14 @@ export function callbackHandler(
         return;
       }
 
-      rememberSearch(
-        favorites,
-        ctx.userId,
+      const saved = await recordSearch(
+        ctx,
+        deps,
         result.data.origin.id.value,
         result.data.destination.id.value,
       );
       await ctx.answerCallbackQuery();
-      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx));
+      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), undefined, saved);
       logger.info(
         { userId, durationMs: Date.now() - start, results: result.data.departures.length },
         "Callback departure search — success",
