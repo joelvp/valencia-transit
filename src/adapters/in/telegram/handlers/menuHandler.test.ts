@@ -68,9 +68,9 @@ describe("menuHandler", () => {
     const [text, opts] = ctx.reply.mock.calls[0] as [string, { reply_markup: Keyboard }];
     expect(text).toContain("escribe la estación de origen");
     const rows = opts.reply_markup.inline_keyboard.map((r) => r[0]!);
-    expect(rows.map((b) => b.callback_data)).toEqual(["go|1|2", "go|3|4", "cx"]);
-    expect(rows[0]!.text).toStartWith("⭐");
-    expect(rows[1]!.text).toStartWith("🕘");
+    expect(rows.map((b) => b.callback_data)).toEqual(["nop", "go|1|2", "nop", "go|3|4", "cx"]);
+    expect(rows[0]!.text).toContain("⭐ Favoritos");
+    expect(rows[2]!.text).toContain("🕘 Recientes");
     expect(getConversationState(51)?.step).toBe("awaiting_origin");
   });
 
