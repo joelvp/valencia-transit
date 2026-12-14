@@ -4,7 +4,9 @@ import { createContainer, type Container } from "@/adapters/container";
 import { clearDatabase } from "../helpers/db";
 import { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
 import { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
-import { RememberJourney } from "@/core/application/command/RememberJourney";
+import { RecordJourneySearch } from "@/core/application/command/RecordJourneySearch";
+import { RenameFavoriteJourney } from "@/core/application/command/RenameFavoriteJourney";
+import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { User } from "@/core/domain/user/User";
@@ -20,7 +22,9 @@ describe("Saved journeys Component Test", () => {
   let container: Container;
   let add: AddFavoriteJourney;
   let remove: RemoveFavoriteJourney;
-  let remember: RememberJourney;
+  let remember: RecordJourneySearch;
+  let rename: RenameFavoriteJourney;
+  let moveUp: MoveFavoriteJourneyUp;
   let list: ListSavedJourneys;
 
   beforeAll(() => {
@@ -48,7 +52,9 @@ describe("Saved journeys Component Test", () => {
     const repo = container.savedJourneysRepository;
     add = new AddFavoriteJourney(repo, container.stationRepository, eventBus);
     remove = new RemoveFavoriteJourney(repo, eventBus);
-    remember = new RememberJourney(repo);
+    remember = new RecordJourneySearch(repo);
+    rename = new RenameFavoriteJourney(repo);
+    moveUp = new MoveFavoriteJourneyUp(repo);
     list = new ListSavedJourneys(repo, container.stationRepository);
   });
 
@@ -68,6 +74,7 @@ describe("Saved journeys Component Test", () => {
         originName: "Station S1",
         destinationId: "S2",
         destinationName: "Station S2",
+        name: null,
       },
     ]);
   });
@@ -128,5 +135,26 @@ describe("Saved journeys Component Test", () => {
     await container.db.delete(users).where(eq(users.id, userId.value));
 
     expect(await container.db.select().from(savedJourneys)).toHaveLength(0);
+  });
+
+  it("should persist a favourite name and its order across reloads", async () => {
+    await add.execute(userId, "S1", "S2");
+    await add.execute(userId, "S1", "S3");
+
+    expect((await rename.execute(userId, "S1", "S3", "  Trabajo ")).status).toBe("renamed");
+    expect((await moveUp.execute(userId, "S1", "S3")).status).toBe("moved");
+
+    const { favorites } = await list.execute(userId);
+    expect(favorites.map((j) => [j.destinationId, j.name])).toEqual([
+      ["S3", "Trabajo"],
+      ["S2", null],
+    ]);
+  });
+
+  it("should suggest saving after repeated searches, only once", async () => {
+    const outcomes = [];
+    for (let i = 0; i < 6; i++) outcomes.push(await remember.execute(userId, "S1", "S2"));
+
+    expect(outcomes.filter((o) => o.suggestFavorite)).toHaveLength(1);
   });
 });

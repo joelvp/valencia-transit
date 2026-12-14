@@ -108,7 +108,7 @@ describe("deliverDepartures", () => {
 
     await deliver(ctx, makeData(["live"]), makeScheduler().scheduler);
 
-    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toEqual({
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[1] as unknown[])[0]).toEqual({
       text: "⭐ Guardar",
       callback_data: "fv|s|20|194",
     });
@@ -129,7 +129,7 @@ describe("deliverDepartures", () => {
       replySender(ctx as never),
     );
 
-    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toEqual({
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[1] as unknown[])[0]).toEqual({
       text: "✅ Guardado",
       callback_data: "fv|r|20|194",
     });
@@ -150,9 +150,36 @@ describe("deliverDepartures", () => {
       replySender(ctx as never),
     );
 
-    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[])[1]).toMatchObject({
+    expect((replyArgs(ctx)[1].reply_markup.inline_keyboard[1] as unknown[])[0]).toMatchObject({
       text: "⭐ Guardar",
     });
+  });
+
+  it("should lay out refresh and return on the first row", async () => {
+    const ctx = makeCtx();
+
+    await deliver(ctx, makeData(["live"]), makeScheduler().scheduler);
+
+    expect(replyArgs(ctx)[1].reply_markup.inline_keyboard[0] as unknown[]).toEqual([
+      { text: "🔄 Actualizar", callback_data: "rf|20|194" },
+      { text: "🔁 Vuelta", callback_data: "rv|20|194" },
+    ]);
+  });
+
+  it("should append the suggestion line only when asked to", async () => {
+    const ctx = makeCtx();
+    const deps = {
+      useCase: makeUseCase(null) as never,
+      scheduler: makeScheduler().scheduler as never,
+    };
+    const send = replySender(ctx as never);
+    const saved = { isFavorite: false, suggestFavorite: true };
+
+    await deliverDepartures(ctx as never, deps, t, makeData(["live"]), send, undefined, saved);
+    await deliverDepartures(ctx as never, deps, t, makeData(["live"]), send);
+
+    expect(replyArgs(ctx)[0]).toContain("💡 Lo buscas a menudo");
+    expect((ctx.reply.mock.calls[1] as unknown as [string])[0]).not.toContain("💡");
   });
 
   it("should keep refresh callback data within 64 bytes for the longest real ids", () => {

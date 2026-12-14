@@ -33,7 +33,9 @@ describe("AddFavoriteJourney", () => {
   });
 
   it("should return already_saved without saving or publishing", async () => {
-    const saved = new SavedJourneys(userId, [new Journey(new StationId("A"), new StationId("B"))]);
+    const saved = new SavedJourneys(userId, [
+      { journey: new Journey(new StationId("A"), new StationId("B")), name: null },
+    ]);
     const { repo, eventBus, useCase } = setup(saved);
 
     expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "already_saved" });
@@ -42,10 +44,10 @@ describe("AddFavoriteJourney", () => {
   });
 
   it("should return limit_reached when the list is full", async () => {
-    const full = Array.from(
-      { length: SavedJourneys.MAX_FAVORITES },
-      (_, i) => new Journey(new StationId(`O${i}`), new StationId("Z")),
-    );
+    const full = Array.from({ length: SavedJourneys.MAX_FAVORITES }, (_, i) => ({
+      journey: new Journey(new StationId(`O${i}`), new StationId("Z")),
+      name: null,
+    }));
     const { repo, useCase } = setup(new SavedJourneys(userId, full));
 
     expect(await useCase.execute(userId, "A", "B")).toEqual({ status: "limit_reached" });

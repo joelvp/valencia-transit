@@ -762,4 +762,28 @@ describe("departureHandler", () => {
       expect(scheduler.start).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("should take the next text as the favourite name while awaiting it", async () => {
+    const chatId = 1500;
+    setConversationState(chatId, {
+      step: "awaiting_favorite_name",
+      originId: "20",
+      destinationId: "194",
+    });
+    const mockUseCase = { execute: mock(() => Promise.resolve(notFoundResult)) };
+    const favorites = makeFavorites();
+    const ctx = makeCtx("Casa");
+    ctx.chat.id = chatId;
+
+    await departureHandler(
+      mockUseCase as never,
+      { execute: mock(() => Promise.resolve(notFoundResult)) } as never,
+      noRetry,
+      asFavorites(favorites),
+    )(ctx as never);
+
+    expect(favorites.rename.execute.mock.calls[0]!.slice(1)).toEqual(["20", "194", "Casa"]);
+    expect(mockUseCase.execute).not.toHaveBeenCalled();
+    expect(getConversationState(chatId)).toBeUndefined();
+  });
 });

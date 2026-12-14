@@ -2,7 +2,12 @@ import { InlineKeyboard } from "grammy";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
 import type { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
-import type { RememberJourney } from "@/core/application/command/RememberJourney";
+import type { RecordJourneySearch } from "@/core/application/command/RecordJourneySearch";
+import type { RenameFavoriteJourney } from "@/core/application/command/RenameFavoriteJourney";
+import type { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
+import type { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
+import type { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
+import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import type {
   JourneyView,
   ListSavedJourneys,
@@ -19,6 +24,7 @@ import { formatNoMoreToday } from "./formatters";
 import {
   deliverDepartures,
   editIgnoringNotModified,
+  recordSearch,
   replySender,
   resultKeyboard,
   type DeliveryDeps,
@@ -31,7 +37,10 @@ type Translate = ReturnType<typeof getT>;
 export interface FavoritesSupport {
   add: AddFavoriteJourney;
   remove: RemoveFavoriteJourney;
-  remember: RememberJourney;
+  record: RecordJourneySearch;
+  isFavorite: IsFavoriteJourney;
+  rename: RenameFavoriteJourney;
+  moveUp: MoveFavoriteJourneyUp;
   list: ListSavedJourneys;
 }
 
@@ -41,25 +50,20 @@ export const goCallbackData = (originId: string, destinationId: string): string 
 export const listRemoveCallbackData = (originId: string, destinationId: string): string =>
   `fvl|r|${originId}|${destinationId}`;
 
-export function isFavoriteLookup(
-  favorites: FavoritesSupport,
-): NonNullable<DeliveryDeps["isFavorite"]> {
-  return async (userId, originId, destinationId) => {
-    const { favorites: saved } = await favorites.list.execute(new UserId(userId));
-    return saved.some((f) => f.originId === originId && f.destinationId === destinationId);
-  };
-}
+export const editCallbackData = (originId: string, destinationId: string): string =>
+  `fve|${originId}|${destinationId}`;
 
-/** Fire-and-forget: remembering a search must never break the answer. */
-export function rememberSearch(
+export function deliveryDeps(
+  useCase: SearchNextDepartures,
+  scheduler: LiveRetryScheduler,
   favorites: FavoritesSupport,
-  userId: string,
-  originId: string,
-  destinationId: string,
-): void {
-  favorites.remember.execute(new UserId(userId), originId, destinationId).catch((err: unknown) => {
-    logger.warn({ userId, err }, "Could not remember the journey");
-  });
+): DeliveryDeps {
+  return {
+    useCase,
+    scheduler,
+    isFavorite: (userId, o, d) => favorites.isFavorite.execute(new UserId(userId), o, d),
+    record: (userId, o, d) => favorites.record.execute(new UserId(userId), o, d),
+  };
 }
 
 /** Parses `<prefix>|<action>|<originId>|<destId>`; null when any id is missing. */
@@ -114,13 +118,15 @@ export async function handleFavoriteCallback(
   }
 }
 
-const journeyLabel = (j: JourneyView): string => `${j.originName} → ${j.destinationName}`;
+export const routeLabel = (j: JourneyView): string => `${j.originName} → ${j.destinationName}`;
+/** What a favourite shows on buttons: its name when it has one. */
+export const journeyLabel = (j: JourneyView): string => j.name ?? routeLabel(j);
 
 export const LIST_EDIT_CALLBACK = "fvl|e";
 export const LIST_DONE_CALLBACK = "fvl|v";
 
 // Full-width rows: Telegram truncates button text when two buttons share a row.
-function renderFavorites(
+export function renderFavorites(
   t: Translate,
   { favorites, recents }: ListSavedJourneysResult,
   editing = false,
@@ -129,10 +135,7 @@ function renderFavorites(
     InlineKeyboard.text(journeyLabel(j), goCallbackData(j.originId, j.destinationId));
   if (favorites.length > 0 && editing) {
     const rows = favorites.map((j) => [
-      InlineKeyboard.text(
-        `${t("removeFavoriteButton")} ${journeyLabel(j)}`,
-        listRemoveCallbackData(j.originId, j.destinationId),
-      ),
+      InlineKeyboard.text(`✏️ ${journeyLabel(j)}`, editCallbackData(j.originId, j.destinationId)),
     ]);
     rows.push([InlineKeyboard.text(t("favoritesDoneButton"), LIST_DONE_CALLBACK)]);
     return { text: t("favoritesEditTitle"), reply_markup: new InlineKeyboard(rows) };
@@ -205,7 +208,7 @@ async function rerenderList(
   }
 }
 
-async function editList(
+export async function editList(
   ctx: ExtendedContext,
   t: Translate,
   saved: ListSavedJourneysResult,
@@ -217,16 +220,17 @@ async function editList(
   );
 }
 
-/** Callback data: go|<originId>|<destId>; answers in a new message so the list stays. */
+/** Callback data: go|<o>|<d> (favourite) or rv|<o>|<d> (reverse); answers in a new message. */
 export async function handleGoCallback(
   ctx: ExtendedContext,
   data: string,
   deps: DeliveryDeps,
   refresh: RefreshSupport,
-  favorites: FavoritesSupport,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const [, originId, destinationId, ...rest] = data.split("|");
+  const [kind, first, second, ...rest] = data.split("|");
+  const isReturn = kind === "rv";
+  const [originId, destinationId] = isReturn ? [second, first] : [first, second];
   if (!originId || !destinationId || rest.length > 0) {
     await ctx.answerCallbackQuery({ text: t("errInvalidData") });
     return;
@@ -247,7 +251,7 @@ export async function handleGoCallback(
     }
     const result = await deps.useCase.execute(originName, destinationName, new Date(), {
       ...usageContext(ctx),
-      mode: "favorite",
+      mode: isReturn ? "return" : "favorite",
     });
 
     if (result.type === "disambiguation") {
@@ -261,8 +265,8 @@ export async function handleGoCallback(
       });
       return;
     }
-    rememberSearch(favorites, ctx.userId, originId, destinationId);
     if (result.type === "no_more_today") {
+      await recordSearch(ctx, deps, originId, destinationId);
       await ctx.reply(
         formatNoMoreToday(
           t,
@@ -275,7 +279,8 @@ export async function handleGoCallback(
       );
       return;
     }
-    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx));
+    const saved = await recordSearch(ctx, deps, originId, destinationId);
+    await deliverDepartures(ctx, deps, t, result.data, replySender(ctx), undefined, saved);
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Favourite search — error");
     const known = err instanceof NoServiceError || err instanceof NoActiveServiceError;

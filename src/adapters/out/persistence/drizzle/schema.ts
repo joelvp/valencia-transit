@@ -276,6 +276,9 @@ export const savedJourneys = pgTable(
     originStationId: text("origin_station_id").notNull(),
     destinationStationId: text("destination_station_id").notNull(),
     position: integer("position").notNull(),
+    name: text("name"),
+    searchCount: integer("search_count").notNull().default(0),
+    suggested: boolean("suggested").notNull().default(false),
   },
   (t) => ({
     pk: primaryKey({

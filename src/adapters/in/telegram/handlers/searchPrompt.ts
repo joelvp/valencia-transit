@@ -9,7 +9,7 @@ import {
   setConversationState,
 } from "@/adapters/in/telegram/conversationStore";
 import { logger } from "@/config/logger";
-import { goCallbackData, type FavoritesSupport } from "./favoriteHandler";
+import { goCallbackData, journeyLabel, type FavoritesSupport } from "./favoriteHandler";
 
 export const CANCEL_CALLBACK = "cx";
 
@@ -34,10 +34,7 @@ export async function startSearchFlow(
 
   const saved = await savedJourneys(ctx, favorites);
   const button = (icon: string, j: JourneyView) =>
-    InlineKeyboard.text(
-      `${icon} ${j.originName} → ${j.destinationName}`,
-      goCallbackData(j.originId, j.destinationId),
-    );
+    InlineKeyboard.text(`${icon} ${journeyLabel(j)}`, goCallbackData(j.originId, j.destinationId));
   const rows = [
     ...saved.favorites.map((j) => [button("⭐", j)]),
     ...saved.recents.map((j) => [button("🕘", j)]),

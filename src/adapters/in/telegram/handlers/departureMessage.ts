@@ -27,7 +27,17 @@ export interface DeliveryDeps {
   scheduler: LiveRetryScheduler;
   /** Whether the user saved this journey; absent means never. */
   isFavorite?: (userId: string, originId: string, destinationId: string) => Promise<boolean>;
+  /** Records a user search in their history; absent means never. */
+  record?: (userId: string, originId: string, destinationId: string) => Promise<SavedState>;
 }
+
+export interface SavedState {
+  isFavorite: boolean;
+  suggestFavorite: boolean;
+}
+
+export const returnCallbackData = (originId: string, destinationId: string): string =>
+  `rv|${originId}|${destinationId}`;
 
 export const refreshCallbackData = (originId: string, destinationId: string): string =>
   `rf|${originId}|${destinationId}`;
@@ -38,7 +48,7 @@ export const favoriteCallbackData = (
   destinationId: string,
 ): string => `fv|${action}|${originId}|${destinationId}`;
 
-/** Refresh plus save/saved; tapping the favourite button toggles it. */
+/** Refresh + return, then save/saved; tapping the favourite button toggles it. */
 export function resultKeyboard(
   t: Translate,
   originId: string,
@@ -47,6 +57,8 @@ export function resultKeyboard(
 ): InlineKeyboard {
   return new InlineKeyboard()
     .text(t("refreshButton"), refreshCallbackData(originId, destinationId))
+    .text(t("returnButton"), returnCallbackData(originId, destinationId))
+    .row()
     .text(
       isFavorite ? t("savedButton") : t("saveButton"),
       favoriteCallbackData(isFavorite ? "r" : "s", originId, destinationId),
@@ -65,7 +77,7 @@ function formatClock(date: Date): string {
 function buildView(
   t: Translate,
   data: DepartureResult,
-  options: { updatedAt?: Date; waiting: boolean; isFavorite: boolean },
+  options: { updatedAt?: Date; waiting: boolean; isFavorite: boolean; suggestFavorite?: boolean },
 ): DepartureView {
   const parts = [
     formatDepartures(
@@ -79,6 +91,7 @@ function buildView(
   ];
   if (options.updatedAt) parts.push(t("updatedAt", { time: formatClock(options.updatedAt) }));
   if (options.waiting) parts.push(t("waitingLive"));
+  if (options.suggestFavorite) parts.push(t("suggestFavorite"));
   return {
     text: parts.join("\n\n"),
     reply_markup: resultKeyboard(
@@ -130,17 +143,37 @@ export async function deliverDepartures(
   data: DepartureResult,
   send: ViewSender,
   updatedAt?: Date,
+  saved?: SavedState,
 ): Promise<void> {
   const chatId = ctx.chat?.id ?? 0;
   const scheduledOnly =
     data.departures.length > 0 && data.departures.every((d) => d.source === "scheduled");
   const waiting = scheduledOnly && (await deps.scheduler.canStart(data.origin.id.value));
 
-  const isFavorite = await lookUpFavorite(ctx, deps, data);
-  const messageId = await send(buildView(t, data, { updatedAt, waiting, isFavorite }));
+  const state = saved ?? {
+    isFavorite: await lookUpFavorite(ctx, deps, data),
+    suggestFavorite: false,
+  };
+  const messageId = await send(buildView(t, data, { updatedAt, waiting, ...state }));
 
   if (waiting && messageId !== undefined) {
     deps.scheduler.start(chatId, (info) => retryOnce(ctx, deps, t, data, messageId, info));
+  }
+}
+
+/** Awaited so the result shows the saved state; a failure only drops the star and the hint. */
+export async function recordSearch(
+  ctx: ExtendedContext,
+  deps: DeliveryDeps,
+  originId: string,
+  destinationId: string,
+): Promise<SavedState> {
+  if (!deps.record) return { isFavorite: false, suggestFavorite: false };
+  try {
+    return await deps.record(ctx.userId, originId, destinationId);
+  } catch (err) {
+    logger.warn({ userId: ctx.userId, err }, "Could not record the journey search");
+    return { isFavorite: false, suggestFavorite: false };
   }
 }
 
