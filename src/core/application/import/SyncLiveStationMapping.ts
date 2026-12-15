@@ -2,6 +2,7 @@ import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { LiveStationCatalog } from "@/core/domain/live/LiveStationCatalog";
 import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
+import { LiveStationLink } from "@/core/domain/live/LiveStationLink";
 import { MatchLiveStations } from "@/core/domain/live/MatchLiveStations";
 import { LiveStationMappingReport } from "@/core/domain/live/LiveStationMappingReport";
 import type { EventBus } from "@/core/application/event/EventBus";
@@ -18,7 +19,7 @@ export class SyncLiveStationMapping {
   ) {}
 
   async execute(): Promise<LiveStationMappingReport> {
-    const stations = await this.stationDirectory.findAll();
+    const stations = await this.stationDirectory.findByNetwork(this.liveStationCatalog.network);
     // Network call stays outside the transaction so it never holds a DB connection open.
     const liveStations = await this.liveStationCatalog.fetchAll();
 
@@ -27,7 +28,11 @@ export class SyncLiveStationMapping {
       throw new NoLiveStationsMatchedError(liveStations.length, stations.length);
     }
 
-    await this.transactionManager.run(() => this.liveStationLinkRepository.replaceAll(links));
+    const network = this.liveStationCatalog.network;
+    LiveStationLink.assertAllIn(network, links);
+    await this.transactionManager.run(() =>
+      this.liveStationLinkRepository.replaceForNetwork(network, links),
+    );
 
     const report = new LiveStationMappingReport(
       links.map((l) => l.stationId),

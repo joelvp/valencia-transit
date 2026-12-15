@@ -62,7 +62,7 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
 
 ## Project Layout
 - Domain: `src/core/domain/<module>/`
-- Application: `src/core/application/<context>/` (`command/`, `query/`, `import/`, `analytics/`, `event/`, `live/`)
+- Application: `src/core/application/<context>/` (`command/`, `query/`, `import/`, `analytics/`, `event/`)
 - Composition Root: `src/adapters/container.ts` (ports) + `src/main.ts` (use cases)
 
 ## Composition Root Pattern

@@ -27,6 +27,8 @@ export interface PublicConfig {
   liveDepartures: {
     /** Kill switch for the undocumented FGV real-time endpoint; false = scheduled only. */
     enabled: boolean;
+    /** Network the FGV source serves; must be one of `networks`. */
+    network: string;
     /** Global deadline for one live lookup (all FGV requests combined). */
     timeoutMs: number;
     /** Resend an unanswered FGV request after this long (see provider-fgv/NOTES.md). */
@@ -57,6 +59,15 @@ function assertPositiveIntegers(section: string, values: Record<string, number>)
   }
 }
 
+function assertLiveNetwork(config: PublicConfig): void {
+  const network = config.liveDepartures.network;
+  if (!config.networks.some(({ id }) => id === network)) {
+    throw new Error(
+      `Invalid public config: liveDepartures.network "${network}" is not a declared network`,
+    );
+  }
+}
+
 function assertNetworks(networks: NetworkConfig[]): void {
   if (networks.length === 0) throw new Error("Invalid public config: networks must not be empty");
   const seen = new Set<string>();
@@ -78,6 +89,7 @@ function assertNetworks(networks: NetworkConfig[]): void {
 export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   const config = selectConfig(appEnv);
   assertNetworks(config.networks);
+  assertLiveNetwork(config);
   assertPositiveIntegers("liveRetry", config.liveRetry);
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);

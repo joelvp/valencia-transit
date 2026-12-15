@@ -26,7 +26,7 @@ import {
   getConversationState,
 } from "./conversationStore";
 import { fgvHandler } from "@/adapters/in/telegram/handlers/fgvHandler";
-import type { LiveRouteControl } from "@/core/application/live/LiveRouteControl";
+import type { LiveRouteControl } from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 import type { RefreshSupport } from "@/adapters/in/telegram/handlers/refreshHandler";
 import {
   favoritesHandler,

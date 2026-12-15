@@ -6,6 +6,7 @@ const config: PublicConfig = {
   contactEmail: "valenciatransit@proton.me",
   liveDepartures: {
     enabled: true,
+    network: "metrovalencia",
     timeoutMs: 2_500,
     hedgeAfterMs: 1_000,
     route: "auto",

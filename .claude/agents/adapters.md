@@ -16,6 +16,7 @@ skills:
   - new-repository
   - gtfs-import
   - new-handler
+  - new-network
 ---
 
 > Follow `.claude/rules/token-efficiency.md` for mandatory token efficiency rules.
@@ -45,6 +46,7 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 | Domain-to-persistence mapper | `new-mapper` |
 | New repository implementation | `new-repository` |
 | GTFS import or ETL pipeline | `gtfs-import` |
+| New network, operator, city or live data source | `new-network` |
 
 ## Migration Rules — CRITICAL
 
@@ -63,6 +65,7 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 - Filter in SQL, not in memory; service activity in SQL mirrors `Schedule.isActiveOn` (tested with `SCHEDULE_ACTIVITY_CASES`)
 - Networks are declared in public config (`networks`: id, name, timezone) and exposed through `NetworkCatalog`
 - Source formats (GTFS, FGV API…) stay inside their adapter folder; nothing source-specific in `core/`
+- **Live data per network**: `LiveDepartureProviderRegistry` maps network id → provider (FGV under `liveDepartures.network`); unregistered networks get `[]`. Live station links are replaced per network (`replaceForNetwork`). Provider ops such as FGV's `LiveRouteControl` live in the provider folder (`provider-fgv/`), not in `core/`
 - Repositories take `PostgresJsDatabase<typeof schema>` via constructor injection
 - Mappers have `toDomain()` and `toPersistence()` static methods
 - NEVER derive domain types from Drizzle (`typeof table.$inferSelect` is WRONG)

@@ -12,16 +12,21 @@ Stacked local branches, one per phase, not pushed yet:
 | 0     | `feature/arch-0-characterisation`   | done (commit `b3fed3a`)       |
 | 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
 | 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
-| 3–5   | —                                   | not started                   |
+| 3     | `feature/arch-3-live-per-network`   | done                          |
+| 4–5   | —                                   | not started                   |
 
 Phase 2 notes for whoever continues:
 - Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
   table before running it on a DB with real data.
 - Verified on the real Metrovalencia GTFS (Dec 2026): peak, early morning, Saturday night 24:xx
   service and Christmas day give sensible departures.
-- Pending for phase 3: `SyncLiveStationMapping` still matches against all networks' stations.
 - Component/e2e tests seed raw rows; only the store/query tests use `tests/helpers/TimetableFixture`.
-  A two-networks-same-codes collision test is still to write (start of phase 3).
+
+Phase 3 notes:
+- Two networks sharing every raw code are covered (query, directory, store, departures, live sync).
+- `LiveDepartureProviderRegistry` maps network → provider; FGV is registered under
+  `liveDepartures.network` (public config, validated against `networks`).
+- `fgv_station_ids` stays FGV-only, replaced per network; no migration. See follow-ups.
 
 To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
 test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
@@ -90,9 +95,9 @@ agents and skills it made stale.
 | 0   | Characterisation tests for search       | yes          | test-engineer                            |
 | 1   | `DepartureBoard` in domain, id-based use cases, results not exceptions | yes | domain-expert → adapters → test-engineer |
 | 2   | Network identity + read/write ports     | **yes** (changes stored ids; free while prod has no data) | domain-expert → adapters → test-engineer |
-| 3   | Live arrivals per network               | no           | domain-expert → adapters                 |
-| 4   | Telegram adapter ready to sit next to web | no         | adapters → test-engineer                 |
-| 5   | Optimistic locking on `SavedJourneys`   | no           | adapters                                 |
+| 3   | Live arrivals per network               | yes          | domain-expert → adapters                 |
+| 4   | Telegram adapter ready to sit next to web | yes        | adapters → test-engineer                 |
+| 5   | Optimistic locking on `SavedJourneys`   | yes          | adapters                                 |
 
 ### 0 — Characterisation tests
 
@@ -185,3 +190,9 @@ Updated at the end of the phase that changes them:
 - **Multi-tool agent setup.** The `.opencode/` mirror (plus `AGENTS.md`, `opencode.json`) was
   deleted in phase 0: it had drifted from `.claude/`. Rethink how to support more than one
   coding agent from a single source of truth (e.g. generate one from the other, or symlinks).
+- **Live-only networks in `GetNextDepartures`.** `DepartureBoard` handles a network with no
+  timetable, but the use case returns `no_active_service` / `no_service` before asking for live
+  data, and drops live arrivals whose line is not in `LineCatalog`. Needs a way to know a network
+  is live-capable (flag on `Network` or a port query). Do it when such a network exists.
+- **Generic live station links.** `fgv_station_ids` is FGV-only. When a second live provider
+  needs station links, decide between its own table and a shared one keyed by provider.

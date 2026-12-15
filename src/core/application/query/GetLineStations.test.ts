@@ -28,6 +28,7 @@ function makeStation(id: string, name: string): Station {
 function makeStationRepo(stations: Station[]): StationDirectory {
   return {
     findAll: mock(() => Promise.resolve(stations)),
+    findByNetwork: mock(() => Promise.resolve(stations)),
     findById: mock(() => Promise.resolve(null)),
     findByName: mock(() => Promise.resolve([])),
     searchByName: mock(() => Promise.resolve([])),

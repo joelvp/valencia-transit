@@ -138,6 +138,98 @@ describe("TimetableQueryDrizzle", () => {
       expect(foreign[0]!.routeLineId!.value).toBe("othercity:1");
     });
 
+    describe("with every code shared by two networks", () => {
+      const TRAM = new NetworkId("tramcity");
+      const SATURDAY = new ServiceDate("2024-06-08");
+      const weekend = new Schedule(
+        new ScheduleId("WD"),
+        new Weekdays(false, false, false, false, false, true, true),
+        new DateRange("2024-01-01", "2024-12-31"),
+        [],
+      );
+
+      // Same station, line, route, schedule and trip codes; only names, times and calendar differ.
+      async function seedBoth() {
+        await base()
+          .trip("T1", "R1", "WD", "metro", [["A", "08:00"], ["B", "08:07"]])
+          .seed(container.timetableStore);
+        await new TimetableFixture(TRAM)
+          .station("A", "Plaza")
+          .station("B", "Puerto")
+          .line("1", ["A", "B"])
+          .route("R1", "1")
+          .schedule(weekend)
+          .trip("T1", "R1", "WD", "tram", [["A", "09:00"], ["B", "09:20"]])
+          .seed(container.timetableStore);
+      }
+
+      it("should evaluate each network's runs against its own schedule", async () => {
+        await seedBoth();
+        const tramA = StationId.of(TRAM, "A");
+        const tramB = StationId.of(TRAM, "B");
+        const { timetableQuery: query } = container;
+
+        const monday = {
+          metro: await query.runsBetween(A, B, MONDAY, at("00:00")),
+          tram: await query.runsBetween(tramA, tramB, MONDAY, at("00:00")),
+        };
+        const saturday = {
+          metro: await query.runsBetween(A, B, SATURDAY, at("00:00")),
+          tram: await query.runsBetween(tramA, tramB, SATURDAY, at("00:00")),
+        };
+
+        expect(monday.metro.map((r) => [r.headsign, r.arrivesAt.value])).toEqual([
+          ["metro", "08:07:00"],
+        ]);
+        expect(monday.tram).toEqual([]);
+        expect(saturday.metro).toEqual([]);
+        expect(saturday.tram.map((r) => [r.headsign, r.arrivesAt.value])).toEqual([
+          ["tram", "09:20:00"],
+        ]);
+        expect(saturday.tram[0]!.routeLineId!.value).toBe("tramcity:1");
+      });
+
+      it("should apply a schedule exception only to its own network", async () => {
+        const closedOnMonday = new Schedule(
+          new ScheduleId("WD"),
+          MON_FRI,
+          new DateRange("2024-01-01", "2024-12-31"),
+          [new ScheduleException("2024-06-03", false)],
+        );
+        await base()
+          .trip("T1", "R1", "WD", "metro", [["A", "08:00"], ["B", "08:07"]])
+          .seed(container.timetableStore);
+        await new TimetableFixture(TRAM)
+          .station("A", "Plaza")
+          .station("B", "Puerto")
+          .line("1", ["A", "B"])
+          .route("R1", "1")
+          .schedule(closedOnMonday)
+          .trip("T1", "R1", "WD", "tram", [["A", "08:00"], ["B", "08:07"]])
+          .seed(container.timetableStore);
+
+        const metro = await container.timetableQuery.runsBetween(A, B, MONDAY, at("07:00"));
+        const tram = await container.timetableQuery.runsBetween(
+          StationId.of(TRAM, "A"),
+          StationId.of(TRAM, "B"),
+          MONDAY,
+          at("07:00"),
+        );
+
+        expect(metro.map((r) => r.headsign)).toEqual(["metro"]);
+        expect(tram).toEqual([]);
+      });
+
+      it("should report service per network", async () => {
+        await seedBoth();
+
+        expect(await container.timetableQuery.hasServiceOn(METRO, MONDAY)).toBe(true);
+        expect(await container.timetableQuery.hasServiceOn(TRAM, MONDAY)).toBe(false);
+        expect(await container.timetableQuery.hasServiceOn(TRAM, SATURDAY)).toBe(true);
+        expect(await container.timetableQuery.hasServiceOn(METRO, SATURDAY)).toBe(false);
+      });
+    });
+
     it("should return nothing when origin and destination belong to different networks", async () => {
       await base()
         .trip("T1", "R1", "WD", "x", [["A", "08:00"], ["B", "08:07"]])

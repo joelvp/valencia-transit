@@ -6,7 +6,7 @@ import type {
   LiveRouteMode,
   LiveRouteStatus,
   SetLiveRouteModeResult,
-} from "@/core/application/live/LiveRouteControl";
+} from "./LiveRouteControl";
 import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
 import { classifyFgvFailure, isConnectionFailure } from "./FgvFailure";
 import type { LiveHealthMonitor } from "./LiveHealthMonitor";

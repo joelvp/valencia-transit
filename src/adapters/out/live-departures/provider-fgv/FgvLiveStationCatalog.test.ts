@@ -1,9 +1,12 @@
 import { describe, it, expect } from "bun:test";
 import { FgvLiveStationCatalog } from "./FgvLiveStationCatalog";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import type { FgvStation } from "./FgvApiClient";
 
 function makeCatalog(stations: FgvStation[]) {
-  return new FgvLiveStationCatalog({ fetchStations: () => Promise.resolve(stations) });
+  return new FgvLiveStationCatalog(new NetworkId("metrovalencia"), {
+    fetchStations: () => Promise.resolve(stations),
+  });
 }
 
 describe("FgvLiveStationCatalog", () => {

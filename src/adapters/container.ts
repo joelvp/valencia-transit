@@ -44,6 +44,7 @@ import { NotifyAdminOfLiveHealthSubscriber } from "@/core/application/event/Noti
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import { FgvLiveStationCatalog } from "@/adapters/out/live-departures/provider-fgv/FgvLiveStationCatalog";
 import { FgvStationIdRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/FgvStationIdRepositoryDrizzle";
+import { LiveDepartureProviderRegistry } from "@/adapters/out/live-departures/LiveDepartureProviderRegistry";
 import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
 import type { LiveStationCatalog } from "@/core/domain/live/LiveStationCatalog";
 import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
@@ -74,9 +75,6 @@ export interface Container {
   warmUpLiveDepartures(): Promise<void>;
   dispose(): Promise<void>;
 }
-
-/** FGV only serves Metrovalencia; per-network live providers come with phase 3. */
-const METROVALENCIA = new NetworkId("metrovalencia");
 
 export function createContainer(): Container {
   const secrets = loadSecrets();
@@ -109,6 +107,7 @@ export function createContainer(): Container {
   const eventBus = new InMemoryEventBus([persistSystemEvents, persistAnalyticsEvents, notifyAdmin]);
 
   const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
+  const liveNetwork = new NetworkId(publicConfig.liveDepartures.network);
   const proxyUrl = secrets.FGV_PROXY_URL;
   if (route !== "direct" && !proxyUrl) {
     logger.warn({ route }, "FGV_PROXY_URL is not set: live departures use the direct route");
@@ -123,9 +122,10 @@ export function createContainer(): Container {
       : "proxy";
 
   const liveStationCatalog = new FgvLiveStationCatalog(
+    liveNetwork,
     new FgvApiClient(fetchers[startRoute]!, FGV_BASE_URL, 30_000),
   );
-  const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, METROVALENCIA);
+  const liveStationLinkRepository = new FgvStationIdRepositoryDrizzle(db, liveNetwork);
   const clients: Partial<Record<LiveRoute, FgvApiClient>> = {};
   for (const [name, routeFetch] of Object.entries(fetchers) as [LiveRoute, FgvFetch][]) {
     clients[name] = new FgvApiClient(
@@ -140,10 +140,13 @@ export function createContainer(): Container {
     liveHealthMonitor,
     eventBus,
   );
-  const liveDepartureProvider = new LiveDepartureProviderFgv(
-    METROVALENCIA,
-    liveStationLinkRepository,
-    liveRouter,
+  const liveDepartureProvider = new LiveDepartureProviderRegistry(
+    new Map<string, LiveDepartureProvider>([
+      [
+        liveNetwork.value,
+        new LiveDepartureProviderFgv(liveNetwork, liveStationLinkRepository, liveRouter),
+      ],
+    ]),
   );
 
   return {

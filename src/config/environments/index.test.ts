@@ -19,6 +19,16 @@ describe("loadPublicConfig", () => {
     }
   });
 
+  it("should reject a liveDepartures.network that is not declared", () => {
+    const saved = localConfig.liveDepartures.network;
+    localConfig.liveDepartures.network = "nowhere";
+    try {
+      expect(() => loadPublicConfig("local")).toThrow("liveDepartures.network");
+    } finally {
+      localConfig.liveDepartures.network = saved;
+    }
+  });
+
   for (const key of ["windowMinutes", "minLookups"] as const) {
     for (const bad of [0, -1, 1.5, Number.NaN]) {
       it(`should reject liveDepartures.health.${key} = ${bad}`, () => {

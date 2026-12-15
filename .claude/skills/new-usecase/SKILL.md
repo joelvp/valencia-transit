@@ -94,4 +94,4 @@ pass it to the primary adapter. `/new-handler <handlerName>` covers the Telegram
 Place the use case in the most relevant context folder under `src/core/application/`:
 - If the folder exists, use it
 - If not, create a new one named after the business capability
-- Existing folders: `command/` (changes state), `query/` (reads), `import/`, `analytics/`, `event/`, `live/`
+- Existing folders: `command/` (changes state), `query/` (reads), `import/`, `analytics/`, `event/`

@@ -134,6 +134,35 @@ describe("TimetableStoreDrizzle", () => {
     expect((await counts()).trips).toBe(2);
   });
 
+  it("should replace one network without touching another that shares every code", async () => {
+    const other = () =>
+      new TimetableFixture(OTHER)
+        .station("A", "Plaza")
+        .station("B", "Puerto")
+        .line("1", ["A", "B"], "00FF00")
+        .route("R1", "1")
+        .schedule(schedule("WD"))
+        .trip("T1", "R1", "WD", "Puerto", [["A", "10:00"], ["B", "10:30"]]);
+    await fixture().seed(container.timetableStore);
+    await other().seed(container.timetableStore);
+    const before = await counts();
+
+    await fixture().seed(container.timetableStore);
+
+    expect(await counts()).toEqual(before);
+    const otherStations = await container.stationDirectory.findByName("Plaza");
+    expect(otherStations.map((s) => s.id.value)).toEqual(["othercity:A"]);
+    const otherLine = (await container.lineCatalog.findAll()).find((l) => l.id.network.equals(OTHER));
+    expect(otherLine!.color?.value).toBe("00FF00");
+
+    await new TimetableFixture(METRO).station("Z", "Nou").seed(container.timetableStore);
+
+    expect((await counts()).trips).toBe(1);
+    expect((await container.stationDirectory.findById(StationId.of(OTHER, "B")))!.name.value).toBe(
+      "Puerto",
+    );
+  });
+
   it("should keep the previous data when the replacement fails midway", async () => {
     await fixture().seed(container.timetableStore);
     // The trip stops at a station that is not in the timetable: the last insert breaks a foreign key.

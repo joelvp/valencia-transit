@@ -129,12 +129,15 @@ import { describe, it, expect, mock } from "bun:test";
 
 const mockDirectory: StationDirectory = {
   findById: mock(() => Promise.resolve(null)),
+  findByName: mock(() => Promise.resolve([])),
+  searchByName: mock(() => Promise.resolve([])),
   findAll: mock(() => Promise.resolve([])),
-  save: mock(() => Promise.resolve()),
-  saveMany: mock(() => Promise.resolve()),
+  findByNetwork: mock(() => Promise.resolve([])),
 };
 
-const useCase = new GetNextDepartures(mockStationRepo, mockLineRepo, mockScheduleRepo, mockTripRepo, mockRouteRepo, mockEventBus, calendar);
+const useCase = new GetNextDepartures(
+  mockDirectory, mockLineCatalog, mockTimetableQuery, networkCatalog, mockEventBus, mockLiveProvider,
+);
 ```
 
 ### Driving adapters — mock use cases

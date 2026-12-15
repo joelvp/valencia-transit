@@ -73,6 +73,28 @@ describe("StationDirectoryDrizzle", () => {
     });
   });
 
+  describe("findByNetwork", () => {
+    it("should return only that network's stations", async () => {
+      await container.db
+        .insert(stations)
+        .values([StationMother.row({ id: "X1", feedId: OTHER, name: "Patraix" })]);
+
+      const metro = await directory.findByNetwork(METRO);
+      const other = await directory.findByNetwork(new NetworkId(OTHER));
+
+      expect(metro.map((s) => s.id.value).sort()).toEqual([
+        "metrovalencia:ST1",
+        "metrovalencia:ST2",
+        "metrovalencia:ST3",
+      ]);
+      expect(other.map((s) => s.id.value)).toEqual(["othercity:X1"]);
+    });
+
+    it("should return an empty array for a network without stations", async () => {
+      expect(await directory.findByNetwork(new NetworkId("nowhere"))).toEqual([]);
+    });
+  });
+
   describe("searchByName", () => {
     it("should find matches case-insensitively", async () => {
       const result = await directory.searchByName("col");
@@ -111,6 +133,44 @@ describe("StationDirectoryDrizzle", () => {
       const fresh = new StationDirectoryDrizzle(container.db);
 
       expect((await fresh.searchByName("alameda")).length).toBeLessThanOrEqual(5);
+    });
+  });
+
+  describe("with the same codes in two networks", () => {
+    const TRAM = new NetworkId("tramcity");
+
+    beforeEach(async () => {
+      await container.db.insert(stations).values([
+        StationMother.row({ id: "ST1", feedId: "tramcity", name: "Plaza" }),
+        StationMother.row({ id: "ST2", feedId: "tramcity", name: "Xàtiva" }),
+      ]);
+      directory = new StationDirectoryDrizzle(container.db);
+    });
+
+    it("should find each network's own station by id", async () => {
+      const metro = await directory.findById(StationId.of(METRO, "ST1"));
+      const tram = await directory.findById(StationId.of(TRAM, "ST1"));
+
+      expect([metro!.id.value, metro!.name.value]).toEqual(["metrovalencia:ST1", "Colón"]);
+      expect([tram!.id.value, tram!.name.value]).toEqual(["tramcity:ST1", "Plaza"]);
+    });
+
+    it("should keep each network's id when searching by name", async () => {
+      expect((await directory.findByName("Colón")).map((s) => s.id.value)).toEqual([
+        "metrovalencia:ST1",
+      ]);
+      expect((await directory.findByName("Plaza")).map((s) => s.id.value)).toEqual([
+        "tramcity:ST1",
+      ]);
+      expect((await directory.searchByName("plaza")).map((s) => s.id.value)).toEqual([
+        "tramcity:ST1",
+      ]);
+    });
+
+    it("should return both stations sharing code and name, each with its own network", async () => {
+      const ids = (await directory.findByName("Xàtiva")).map((s) => s.id.value).sort();
+
+      expect(ids).toEqual(["metrovalencia:ST2", "tramcity:ST2"]);
     });
   });
 

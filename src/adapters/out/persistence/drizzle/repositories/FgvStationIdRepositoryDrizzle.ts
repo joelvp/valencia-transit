@@ -21,23 +21,24 @@ export class FgvStationIdRepositoryDrizzle implements LiveStationLinkRepository 
       .select({ fgvStationId: fgvStationIds.fgvStationId })
       .from(fgvStationIds)
       .where(
-        and(eq(fgvStationIds.stationId, stationId.code),
+        and(
+          eq(fgvStationIds.stationId, stationId.code),
           eq(fgvStationIds.feedId, this.network.value),
-),
+        ),
       );
     return rows[0] ? String(rows[0].fgvStationId) : null;
   }
 
-  /** Truncate + re-insert; the caller wraps it in a transaction to keep the old links on failure. */
-  async replaceAll(links: LiveStationLink[]): Promise<void> {
+  /** Delete the network's links + re-insert; the caller wraps it in a transaction. */
+  async replaceForNetwork(network: NetworkId, links: LiveStationLink[]): Promise<void> {
     const rows = links.map((link) => ({
       stationId: link.stationId.code,
-      feedId: this.network.value,
+      feedId: network.value,
       fgvStationId: this.toFgvStationId(link.liveId),
       updatedAt: new Date(),
     }));
 
-    await this.db.delete(fgvStationIds).where(eq(fgvStationIds.feedId, this.network.value));
+    await this.db.delete(fgvStationIds).where(eq(fgvStationIds.feedId, network.value));
     if (rows.length === 0) return;
     await bulkInsert(this.db, fgvStationIds, rows);
   }

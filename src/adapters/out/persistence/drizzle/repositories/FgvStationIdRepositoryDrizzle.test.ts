@@ -38,7 +38,7 @@ describe("FgvStationIdRepositoryDrizzle", () => {
   });
 
   it("should save links and retrieve the live id by station id", async () => {
-    await repo.replaceAll([
+    await repo.replaceForNetwork(NETWORK, [
       new LiveStationLink(id("ST1"), "51"),
       new LiveStationLink(id("ST2"), "43"),
     ]);
@@ -47,39 +47,52 @@ describe("FgvStationIdRepositoryDrizzle", () => {
     expect(await repo.findLiveId(id("ST2"))).toBe("43");
   });
 
-  it("should replace existing links on replaceAll (truncate + re-insert)", async () => {
-    await repo.replaceAll([new LiveStationLink(id("ST1"), "51")]);
-    await repo.replaceAll([new LiveStationLink(id("ST2"), "43")]);
+  it("should replace existing links on replaceForNetwork (truncate + re-insert)", async () => {
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST2"), "43")]);
 
     expect(await repo.findLiveId(id("ST1"))).toBeNull();
     expect(await repo.findLiveId(id("ST2"))).toBe("43");
   });
 
   it("should clear all links when given an empty array", async () => {
-    await repo.replaceAll([new LiveStationLink(id("ST1"), "51")]);
-    await repo.replaceAll([]);
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, []);
 
     expect(await repo.findLiveId(id("ST1"))).toBeNull();
   });
 
   it("should reject a non-integer live id and keep the previous links", async () => {
-    await repo.replaceAll([new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
 
     await expect(
-      repo.replaceAll([new LiveStationLink(id("ST2"), "abc")]),
+      repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST2"), "abc")]),
     ).rejects.toThrow("integer");
 
     expect(await repo.findLiveId(id("ST1"))).toBe("51");
   });
 
   it("should not resolve a station of another network", async () => {
-    await repo.replaceAll([new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
 
     expect(await repo.findLiveId(StationId.of(new NetworkId("other-feed"), "ST1"))).toBeNull();
   });
 
+  it("should leave other networks' links alone when syncing one", async () => {
+    const OTHER = new NetworkId("other-feed");
+    await container.db.insert(stations).values([StationMother.row({ id: "ST1", feedId: "other-feed" })]);
+    const other = new FgvStationIdRepositoryDrizzle(container.db, OTHER);
+    await other.replaceForNetwork(OTHER, [new LiveStationLink(StationId.of(OTHER, "ST1"), "99")]);
+
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, []);
+
+    expect(await repo.findLiveId(id("ST1"))).toBeNull();
+    expect(await other.findLiveId(StationId.of(OTHER, "ST1"))).toBe("99");
+  });
+
   it("should only touch links of its own feed", async () => {
-    await repo.replaceAll([new LiveStationLink(id("ST1"), "51")]);
+    await repo.replaceForNetwork(NETWORK, [new LiveStationLink(id("ST1"), "51")]);
     const other = new FgvStationIdRepositoryDrizzle(container.db, new NetworkId("other-feed"));
 
     expect(await other.findLiveId(id("ST1"))).toBeNull();

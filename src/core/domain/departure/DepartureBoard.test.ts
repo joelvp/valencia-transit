@@ -43,6 +43,15 @@ const input = (over: Partial<Parameters<DepartureBoard["build"]>[0]> = {}) => ({
 const times = (ds: Departure[]) => ds.map((d) => d.departureTime.value.slice(0, 5));
 
 describe("DepartureBoard.build", () => {
+  it("should return live arrivals when the network has no scheduled runs at all", () => {
+    const result = board.build(input({ live: [live(8), live(3, null)] }));
+    expect(result.map((d) => [d.minutesRemaining, d.source])).toEqual([
+      [3, "live"],
+      [8, "live"],
+    ]);
+    expect(DepartureBoard.sourceOf(result)).toBe("live");
+  });
+
   it("should order scheduled runs by minutes remaining and cap at 5", () => {
     const today = ["10:50", "10:10", "10:40", "10:20", "10:30", "10:05"].map((t) => run(t));
     const result = board.build(input({ today }));

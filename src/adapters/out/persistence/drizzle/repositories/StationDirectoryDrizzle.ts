@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import Fuse from "fuse.js";
 import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { Station } from "@/core/domain/station/Station";
+import type { NetworkId } from "@/core/domain/network/NetworkId";
 import type { StationId } from "@/core/domain/station/StationId";
 import { StationMapper } from "@/adapters/out/persistence/drizzle/mappers/StationMapper";
 import { stations } from "@/adapters/out/persistence/drizzle/schema";
@@ -52,6 +53,11 @@ export class StationDirectoryDrizzle implements StationDirectory {
 
     const results = this.fuseIndex.search(normalize(query));
     return results.slice(0, 5).map((r) => r.item.original);
+  }
+
+  async findByNetwork(network: NetworkId): Promise<Station[]> {
+    const rows = await this.db.select().from(stations).where(eq(stations.feedId, network.value));
+    return rows.map((row) => StationMapper.toDomain(row));
   }
 
   async findAll(): Promise<Station[]> {

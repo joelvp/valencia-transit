@@ -18,7 +18,10 @@ function makeStore(fgvStationId: number | null) {
   const findLiveId = mock<LiveStationLinkRepository["findLiveId"]>(() =>
     Promise.resolve(fgvStationId === null ? null : String(fgvStationId)),
   );
-  const store: LiveStationLinkRepository = { findLiveId, replaceAll: () => Promise.resolve() };
+  const store: LiveStationLinkRepository = {
+    findLiveId,
+    replaceForNetwork: () => Promise.resolve(),
+  };
   return { store, findLiveId };
 }
 

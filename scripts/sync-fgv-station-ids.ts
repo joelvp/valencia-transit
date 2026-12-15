@@ -20,11 +20,13 @@ async function main() {
   );
 
   try {
+    const network = container.liveStationCatalog.network.value;
     const report = await syncMapping.execute();
 
     if (report.hasIssues) {
       log.warn(
         {
+          network,
           unmatchedLiveStations: report.unmatchedLiveStations.map((u) => ({
             name: u.name,
             liveId: u.liveId,
@@ -40,6 +42,7 @@ async function main() {
     }
     log.info(
       {
+        network,
         mapped: report.mappedCount,
         unmatchedLiveStations: report.unmatchedLiveStations.length,
         unmatchedStations: report.unmatchedStations.length,
