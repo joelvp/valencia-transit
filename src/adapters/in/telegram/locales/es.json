@@ -68,7 +68,5 @@
   "backButton": "↩️ Volver",
   "askFavoriteName": "✏️ Escribe el nombre (máx. 30 caracteres).",
   "favoriteNameInvalid": "El nombre debe tener entre 1 y 30 caracteres. Prueba de nuevo.",
-  "favoriteRenamed": "✅ Nombre guardado",
-  "sectionFavorites": "── ⭐ Favoritos ──",
-  "sectionRecents": "── 🕘 Recientes ──"
+  "favoriteRenamed": "✅ Nombre guardado"
 }

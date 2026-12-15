@@ -402,9 +402,8 @@ describe("TelegramBot E2E", () => {
       apiCalls = [];
       await bot.handleUpdate(makeTextUpdate("🔎 Buscar"));
       const search = sentMessages().at(-1)!;
-      const go = buttons(search).find((b) => b.text === "Casa")!;
+      const go = buttons(search).find((b) => b.text === "⭐ Casa")!;
       expect(go.callback_data).toBe("go|ST2|ST1");
-      expect(buttons(search)[0]!.text).toContain("⭐ Favoritos");
     });
 
     it("should move the second favourite first with the move-up button", async () => {
