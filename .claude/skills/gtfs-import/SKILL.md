@@ -50,6 +50,7 @@ hard-code a network's colours or line codes in `core/`.
 - **Network must be declared** in public config (`networks`); otherwise the use case returns `unknown_network`
 - **Ids**: stations and lines get qualified ids (`StationId.of(network, stop_id)`); `RouteId`, `ScheduleId`, `TripId` stay plain
 - **Service activity**: keep both `calendar.txt` (weekdays + range) and `calendar_dates.txt` (exceptions); `Schedule.isActiveOn` and the SQL apply the full GTFS rule
+  - **Metrovalencia quirk**: every `calendar.txt` row has all weekday flags at 0; service runs only on dates listed in `calendar_dates.txt` (all `exception_type=1`). The full rule yields the same result; keep the "exception-only schedule" cases in `ScheduleActivityCases.ts`
 
 ## Key Components
 - `src/adapters/out/transit-data/gtfs/GtfsParser.ts` — CSV → `NetworkTimetable` (also `route_type` → `TransportType`)
