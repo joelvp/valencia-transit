@@ -50,11 +50,12 @@ describe("Saved journeys Component Test", () => {
     // No-op bus: the real one persists events asynchronously and would race with TRUNCATE.
     const eventBus: EventBus = { publish: () => Promise.resolve() };
     const repo = container.savedJourneysRepository;
-    add = new AddFavoriteJourney(repo, container.stationDirectory, eventBus);
-    remove = new RemoveFavoriteJourney(repo, eventBus);
-    remember = new RecordJourneySearch(repo);
-    rename = new RenameFavoriteJourney(repo);
-    moveUp = new MoveFavoriteJourneyUp(repo);
+    const tx = container.transactionManager;
+    add = new AddFavoriteJourney(repo, container.stationDirectory, tx, eventBus);
+    remove = new RemoveFavoriteJourney(repo, tx, eventBus);
+    remember = new RecordJourneySearch(repo, tx);
+    rename = new RenameFavoriteJourney(repo, tx);
+    moveUp = new MoveFavoriteJourneyUp(repo, tx);
     list = new ListSavedJourneys(repo, container.stationDirectory);
   });
 

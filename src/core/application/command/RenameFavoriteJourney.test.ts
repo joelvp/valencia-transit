@@ -1,7 +1,7 @@
 import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { RenameFavoriteJourney } from "./RenameFavoriteJourney";
-import { makeSavedRepo } from "./journeyTestSupport";
+import { makeSavedRepo, makeTransactionManager } from "./journeyTestSupport";
 import { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
 import { StationId } from "@/core/domain/station/StationId";
@@ -17,7 +17,7 @@ describe("RenameFavoriteJourney", () => {
     saved.addFavorite(j("A", "B"));
     const repo = makeSavedRepo(saved);
 
-    const result = await new RenameFavoriteJourney(repo).execute(
+    const result = await new RenameFavoriteJourney(repo, makeTransactionManager()).execute(
       userId,
       "test:A",
       "test:B",
@@ -32,7 +32,7 @@ describe("RenameFavoriteJourney", () => {
   it("should return not_saved without saving", async () => {
     const repo = makeSavedRepo(SavedJourneys.empty(userId));
 
-    const result = await new RenameFavoriteJourney(repo).execute(
+    const result = await new RenameFavoriteJourney(repo, makeTransactionManager()).execute(
       userId,
       "test:A",
       "test:B",
@@ -45,7 +45,7 @@ describe("RenameFavoriteJourney", () => {
 
   it("should return invalid_name for blank or too long names without loading", async () => {
     const repo = makeSavedRepo(SavedJourneys.empty(userId));
-    const useCase = new RenameFavoriteJourney(repo);
+    const useCase = new RenameFavoriteJourney(repo, makeTransactionManager());
 
     expect(await useCase.execute(userId, "test:A", "test:B", "   ")).toEqual({
       status: "invalid_name",
@@ -58,7 +58,7 @@ describe("RenameFavoriteJourney", () => {
 
   it("should return not_saved for the same origin and destination", async () => {
     const repo = makeSavedRepo(SavedJourneys.empty(userId));
-    const result = await new RenameFavoriteJourney(repo).execute(
+    const result = await new RenameFavoriteJourney(repo, makeTransactionManager()).execute(
       userId,
       "test:A",
       "test:A",

@@ -1,7 +1,7 @@
 import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect } from "bun:test";
 import { MoveFavoriteJourneyUp } from "./MoveFavoriteJourneyUp";
-import { makeSavedRepo } from "./journeyTestSupport";
+import { makeSavedRepo, makeTransactionManager } from "./journeyTestSupport";
 import { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
 import { StationId } from "@/core/domain/station/StationId";
@@ -23,7 +23,11 @@ describe("MoveFavoriteJourneyUp", () => {
     const saved = savedWithTwo();
     const repo = makeSavedRepo(saved);
 
-    const result = await new MoveFavoriteJourneyUp(repo).execute(userId, "test:C", "test:D");
+    const result = await new MoveFavoriteJourneyUp(repo, makeTransactionManager()).execute(
+      userId,
+      "test:C",
+      "test:D",
+    );
 
     expect(result).toEqual({ status: "moved" });
     expect(saved.favorites[0]!.journey.originId.value).toBe("test:C");
@@ -32,14 +36,18 @@ describe("MoveFavoriteJourneyUp", () => {
 
   it("should return already_first without saving", async () => {
     const repo = makeSavedRepo(savedWithTwo());
-    const result = await new MoveFavoriteJourneyUp(repo).execute(userId, "test:A", "test:B");
+    const result = await new MoveFavoriteJourneyUp(repo, makeTransactionManager()).execute(
+      userId,
+      "test:A",
+      "test:B",
+    );
     expect(result).toEqual({ status: "already_first" });
     expect(repo.save).not.toHaveBeenCalled();
   });
 
   it("should return not_saved without saving", async () => {
     const repo = makeSavedRepo(savedWithTwo());
-    const useCase = new MoveFavoriteJourneyUp(repo);
+    const useCase = new MoveFavoriteJourneyUp(repo, makeTransactionManager());
     expect(await useCase.execute(userId, "test:X", "test:Y")).toEqual({ status: "not_saved" });
     expect(await useCase.execute(userId, "test:X", "test:X")).toEqual({ status: "not_saved" });
     expect(repo.save).not.toHaveBeenCalled();

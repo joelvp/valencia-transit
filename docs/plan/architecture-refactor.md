@@ -14,7 +14,7 @@ Stacked local branches, one per phase, not pushed yet:
 | 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
 | 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
 | 4     | `feature/arch-4-telegram-next-to-web` | done (commit `6c0a17a`)     |
-| 5     | —                                   | not started                   |
+| 5     | `feature/arch-5-saved-journeys-locking` | done                      |
 
 Phase 2 notes for whoever continues:
 - Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
@@ -35,6 +35,11 @@ Phase 4 notes:
 - `ConversationStore` lives in the Telegram adapter, not in core: conversation steps are a chat
   concern. In memory with a TTL (`telegram.conversationTtlMinutes`, 15).
 - ESLint forbids `grammy` / `@grammyjs/*` in `core/` (adapters were already forbidden).
+
+Phase 5 notes:
+- Pessimistic lock instead of optimistic versioning (see phase 5). Shared helper
+  `core/application/command/changeSavedJourneys.ts`; read-only queries keep `findByUserId`.
+- Next: open the five PRs into `dev` in order (merge commits), then the first prod deploy.
 
 To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
 test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
@@ -105,7 +110,7 @@ agents and skills it made stale.
 | 2   | Network identity + read/write ports     | **yes** (changes stored ids; free while prod has no data) | domain-expert → adapters → test-engineer |
 | 3   | Live arrivals per network               | yes          | domain-expert → adapters                 |
 | 4   | Telegram adapter ready to sit next to web | yes        | adapters → test-engineer                 |
-| 5   | Optimistic locking on `SavedJourneys`   | yes          | adapters                                 |
+| 5   | Locking on `SavedJourneys`              | yes          | domain-expert → adapters → test-engineer |
 
 ### 0 — Characterisation tests
 
@@ -171,10 +176,16 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
 - `TelegramBot` takes a single dependencies object; presentation moves out of the router.
 - Rule: no use case may need Telegram types. Checked by a lint rule on `core/`.
 
-### 5 — Optimistic locking
+### 5 — Locking on `SavedJourneys`
 
-`saved_journeys` gets a version column; `save` fails on a stale version and the command retries
-once. Covers double taps and search + favourite at the same time.
+Commands do read → change → save on the whole aggregate; two at once for the same user lose an
+update or hit a duplicate key (double tap, search + favourite at the same time).
+
+Planned as optimistic locking (version column + one retry). Changed on 2026-12-15 by the owner
+to a **pessimistic lock in a transaction**: same guarantee, no migration, no retry, and the
+second command simply sees the first one's result. Each command runs
+`findForChange` (locks the user's `users` row: it exists whenever saving is possible, rows or
+not) → change → `save` inside `TransactionManager.run`; events are published after commit.
 
 ## Agents and skills
 
@@ -206,3 +217,5 @@ Updated at the end of the phase that changes them:
   needs station links, decide between its own table and a shared one keyed by provider.
 - **Async `ConversationStore`.** It is synchronous today. A Postgres store (needed only if the
   bot runs as more than one instance) makes it return promises at every call site.
+- **Favourite events have no subscriber.** `FavoriteJourneyAdded` / `Removed` are emitted and
+  dropped. Decide whether they feed analytics (or notifications) when that need appears.

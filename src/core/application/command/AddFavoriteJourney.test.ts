@@ -1,7 +1,7 @@
 import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import { AddFavoriteJourney } from "./AddFavoriteJourney";
-import { makeSavedRepo, makeStationRepo } from "./journeyTestSupport";
+import { makeTransactionManager, makeSavedRepo, makeStationRepo } from "./journeyTestSupport";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
@@ -14,9 +14,16 @@ const stations = { A: "Alpha", B: "Beta" };
 
 function setup(saved = SavedJourneys.empty(userId), known: Record<string, string> = stations) {
   const repo = makeSavedRepo(saved);
-  const eventBus: EventBus = { publish: mock(() => Promise.resolve()) };
-  const useCase = new AddFavoriteJourney(repo, makeStationRepo(known), eventBus);
-  return { repo, eventBus, useCase, saved };
+  const tx = makeTransactionManager();
+  const publishedAfterCommit: boolean[] = [];
+  const eventBus: EventBus = {
+    publish: mock(() => {
+      publishedAfterCommit.push(tx.committed);
+      return Promise.resolve();
+    }),
+  };
+  const useCase = new AddFavoriteJourney(repo, makeStationRepo(known), tx, eventBus);
+  return { repo, eventBus, useCase, saved, publishedAfterCommit };
 }
 
 describe("AddFavoriteJourney", () => {
@@ -31,6 +38,26 @@ describe("AddFavoriteJourney", () => {
       .calls[0]![0] as FavoriteJourneyAdded;
     expect(published).toBeInstanceOf(FavoriteJourneyAdded);
     expect(published.traceId).toBe("trace-1");
+  });
+
+  it("should lock with findForChange and publish only after the transaction commits", async () => {
+    const { repo, useCase, publishedAfterCommit } = setup();
+
+    await useCase.execute(userId, "test:A", "test:B");
+
+    expect(repo.findForChange).toHaveBeenCalledTimes(1);
+    expect(repo.findByUserId).not.toHaveBeenCalled();
+    expect(publishedAfterCommit).toEqual([true]);
+  });
+
+  it("should publish nothing when the save fails inside the transaction", async () => {
+    const { repo, eventBus, useCase } = setup();
+    (repo.save as ReturnType<typeof mock>).mockImplementation(() =>
+      Promise.reject(new Error("db down")),
+    );
+
+    await expect(useCase.execute(userId, "test:A", "test:B")).rejects.toThrow("db down");
+    expect(eventBus.publish).not.toHaveBeenCalled();
   });
 
   it("should return already_saved without saving or publishing", async () => {

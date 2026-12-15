@@ -53,6 +53,9 @@ You are the DDD specialist for Valencia Transit. You design and implement domain
   (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by the import
   (`TimetableStore`). Aggregates with `Repository` + `save` are only for state users change
   (`User`, `SavedJourneys`). Don't create an aggregate for read-only data.
+- **Concurrent changes**: commands that change an aggregate load it with a locking finder
+  (`findForChange`) inside `TransactionManager.run`, save there, and publish events after commit
+  (see `application/command/changeSavedJourneys.ts`). Queries use the plain, lock-free finder.
 - **No source formats in core**: GTFS, FGV and any future source are adapters. Core sees
   `NetworkTimetable`, `TimetableRun`, `LiveArrival`.
 - Module layout: `network/`, `station/`, `line/`, `timetable/`, `departure/`, `live/`, `time/`,

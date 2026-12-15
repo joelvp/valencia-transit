@@ -55,6 +55,7 @@ export class StationDirectoryDrizzle implements StationDirectory {
 - Service activity in SQL must match `Schedule.isActiveOn` (tested against `SCHEDULE_ACTIVITY_CASES`)
 - Use the mapper for all domain <-> persistence translation
 - Write-side `save` replaces the aggregate's rows in one transaction
+- Write-side repositories used by commands also offer `findForChange(id)`: `SELECT … FOR UPDATE` on the aggregate root's row (a row that always exists, e.g. `users`), then load. It only locks inside `TransactionManager.run`; the repo must get `transactionManager.transactionAwareDb()`. Test that a second transaction for the same id waits and another id does not
 
 ## Checklist
 - [ ] Right side chosen (write repository vs read query port)

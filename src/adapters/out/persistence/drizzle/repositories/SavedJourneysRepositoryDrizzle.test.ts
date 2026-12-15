@@ -82,4 +82,59 @@ describe("SavedJourneysRepositoryDrizzle", () => {
     await clearTables(container.db, "users");
     expect((await repo.findByUserId(userId)).favorites).toHaveLength(0);
   });
+
+  describe("findForChange", () => {
+    const otherId = new UserId("550e8400-e29b-41d4-a716-446655440001");
+    const settle = (p: Promise<unknown>, ms = 150) =>
+      Promise.race([p.then(() => "done"), new Promise((r) => setTimeout(() => r("pending"), ms))]);
+
+    it("should make a concurrent change of the same user wait until the first commits", async () => {
+      const txRepo = new SavedJourneysRepositoryDrizzle(container.db);
+      const log: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const hasLock = new Promise<void>((r) => (locked = r));
+
+      const first = container.transactionManager.run(async () => {
+        await txRepo.findForChange(userId);
+        locked();
+        await gate;
+        log.push("first commits");
+      });
+      await hasLock;
+      const second = container.transactionManager.run(async () => {
+        await txRepo.findForChange(userId);
+        log.push("second locked");
+      });
+
+      expect(await settle(second)).toBe("pending");
+      release();
+      await Promise.all([first, second]);
+      expect(log).toEqual(["first commits", "second locked"]);
+    });
+
+    it("should not block a different user", async () => {
+      await new UserRepositoryDrizzle(container.db).save(
+        User.register(otherId, new UserIdentity("telegram", "2"), new Date()),
+      );
+      const txRepo = new SavedJourneysRepositoryDrizzle(container.db);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const hasLock = new Promise<void>((r) => (locked = r));
+
+      const first = container.transactionManager.run(async () => {
+        await txRepo.findForChange(userId);
+        locked();
+        await gate;
+      });
+      await hasLock;
+      const other = container.transactionManager.run(() => txRepo.findForChange(otherId));
+
+      expect(await settle(other)).toBe("done");
+      release();
+      await first;
+    });
+  });
 });

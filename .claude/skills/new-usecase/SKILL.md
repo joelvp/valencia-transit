@@ -83,6 +83,10 @@ Rules:
   The domain rules are tested in the domain service's own pure test, not again here
 - Never mock domain entities — use real ones
 - Naming: `describe("ClassName")` -> `it("should <behavior>")`
+- Commands that change a user aggregate take a `TransactionManager` and go through the locking
+  finder (`findForChange`) inside `run` (for `SavedJourneys`: `changeSavedJourneys`); do lookups
+  and validation before the transaction, publish events after it. Test with a `run` that calls
+  `work()` inline, and that a failing save publishes nothing
 
 ## Next Step
 

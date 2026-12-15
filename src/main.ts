@@ -80,13 +80,24 @@ const favorites = {
   add: new AddFavoriteJourney(
     container.savedJourneysRepository,
     container.stationDirectory,
+    container.transactionManager,
     container.eventBus,
   ),
-  remove: new RemoveFavoriteJourney(container.savedJourneysRepository, container.eventBus),
-  record: new RecordJourneySearch(container.savedJourneysRepository),
+  remove: new RemoveFavoriteJourney(
+    container.savedJourneysRepository,
+    container.transactionManager,
+    container.eventBus,
+  ),
+  record: new RecordJourneySearch(container.savedJourneysRepository, container.transactionManager),
   isFavorite: new IsFavoriteJourney(container.savedJourneysRepository),
-  rename: new RenameFavoriteJourney(container.savedJourneysRepository),
-  moveUp: new MoveFavoriteJourneyUp(container.savedJourneysRepository),
+  rename: new RenameFavoriteJourney(
+    container.savedJourneysRepository,
+    container.transactionManager,
+  ),
+  moveUp: new MoveFavoriteJourneyUp(
+    container.savedJourneysRepository,
+    container.transactionManager,
+  ),
   list: new ListSavedJourneys(container.savedJourneysRepository, container.stationDirectory),
 };
 
