@@ -14,7 +14,7 @@ Stacked local branches, one per phase, not pushed yet:
 | 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
 | 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
 | 4     | `feature/arch-4-telegram-next-to-web` | done (commit `6c0a17a`)     |
-| 5     | `feature/arch-5-saved-journeys-locking` | done                      |
+| 5     | `feature/arch-5-saved-journeys-locking` | done (commit `d9e013e`)   |
 
 Phase 2 notes for whoever continues:
 - Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
