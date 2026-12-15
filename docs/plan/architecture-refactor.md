@@ -13,7 +13,8 @@ Stacked local branches, one per phase, not pushed yet:
 | 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
 | 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
 | 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
-| 4–5   | —                                   | not started                   |
+| 4     | `feature/arch-4-telegram-next-to-web` | done                        |
+| 5     | —                                   | not started                   |
 
 Phase 2 notes for whoever continues:
 - Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
@@ -27,6 +28,13 @@ Phase 3 notes:
 - `LiveDepartureProviderRegistry` maps network → provider; FGV is registered under
   `liveDepartures.network` (public config, validated against `networks`).
 - `fgv_station_ids` stays FGV-only, replaced per network; no migration. See follow-ups.
+
+Phase 4 notes:
+- `callbackData.ts` owns every `callback_data` shape (20 actions); the wire format did not
+  change, so buttons in old messages keep working.
+- `ConversationStore` lives in the Telegram adapter, not in core: conversation steps are a chat
+  concern. In memory with a TTL (`telegram.conversationTtlMinutes`, 15).
+- ESLint forbids `grammy` / `@grammyjs/*` in `core/` (adapters were already forbidden).
 
 To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
 test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
@@ -196,3 +204,5 @@ Updated at the end of the phase that changes them:
   is live-capable (flag on `Network` or a port query). Do it when such a network exists.
 - **Generic live station links.** `fgv_station_ids` is FGV-only. When a second live provider
   needs station links, decide between its own table and a shared one keyed by provider.
+- **Async `ConversationStore`.** It is synchronous today. A Postgres store (needed only if the
+  bot runs as more than one instance) makes it return promises at every call site.

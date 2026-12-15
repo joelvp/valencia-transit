@@ -1,16 +1,14 @@
 import { describe, it, expect, mock, beforeEach, beforeAll } from "bun:test";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { departureHandler } from "./departureHandler";
 import type { GetNextDeparturesResult } from "@/core/application/query/GetNextDepartures";
 import type { ResolveStationResult } from "@/core/application/query/ResolveStation";
 import type { DepartureView } from "@/core/application/query/DepartureView";
-import {
-  getConversationState,
-  setConversationState,
-  clearConversationState,
-} from "@/adapters/in/telegram/conversationStore";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { makeFavorites, asFavorites } from "./favoritesTestSupport";
 import { initI18n } from "@/adapters/in/telegram/i18n";
+
+const conversations = new InMemoryConversationStore(60_000);
 
 const noRetry = new LiveRetryScheduler(
   { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
@@ -112,6 +110,7 @@ function makeHandler(
     search as never,
     scheduler as never,
     asFavorites(favorites),
+    conversations,
   );
 }
 
@@ -143,7 +142,7 @@ describe("departureHandler", () => {
   beforeEach(() => {
     // Reset conversation state for a fresh chatId range each test
     for (let i = 1000; i < 2000; i++) {
-      clearConversationState(i);
+      conversations.clear(i);
     }
   });
 
@@ -253,7 +252,7 @@ describe("departureHandler", () => {
     expect(search.execute).not.toHaveBeenCalled();
     expect(replyOf(ctx)[0]).toContain("Desde dónde");
     expect(keyboardOf(ctx)).toEqual([[expect.objectContaining({ callback_data: "cx" })]]);
-    expect(getConversationState(ctx.chat.id)?.step).toBe("awaiting_origin");
+    expect(conversations.get(ctx.chat.id)?.step).toBe("awaiting_origin");
   });
 
   it("should reply with usage hint when only one word provided (command with single arg)", async () => {
@@ -269,7 +268,7 @@ describe("departureHandler", () => {
   describe("conversational flow", () => {
     it("should reply stationNotFoundInFlow and stay in awaiting_origin when station not found", async () => {
       const chatId = 1500;
-      setConversationState(chatId, { step: "awaiting_origin" });
+      conversations.set(chatId, { step: "awaiting_origin" });
       const search = makeSearch();
 
       const ctx = makeCtx("Desconocida", chatId);
@@ -278,12 +277,12 @@ describe("departureHandler", () => {
       expect(search.execute).not.toHaveBeenCalled();
       expect(replyOf(ctx)[0]).toContain("No conozco ninguna estación");
       expect(keyboardOf(ctx)[0]?.[0]?.callback_data).toBe("cx");
-      expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
+      expect(conversations.get(chatId)?.step).toBe("awaiting_origin");
     });
 
     it("should offer origin candidates by id when several stations match", async () => {
       const chatId = 1501;
-      setConversationState(chatId, { step: "awaiting_origin" });
+      conversations.set(chatId, { step: "awaiting_origin" });
       const search = makeSearch();
 
       const ctx = makeCtx("X", chatId);
@@ -298,12 +297,12 @@ describe("departureHandler", () => {
         [{ text: "Xàtiva", callback_data: "sw|o|194" }],
         [{ text: "Xúquer", callback_data: "sw|o|301" }],
       ]);
-      expect(getConversationState(chatId)?.step).toBe("awaiting_origin");
+      expect(conversations.get(chatId)?.step).toBe("awaiting_origin");
     });
 
     it("should store the origin id and ask for the destination when the origin is unique", async () => {
       const chatId = 1502;
-      setConversationState(chatId, { step: "awaiting_origin" });
+      conversations.set(chatId, { step: "awaiting_origin" });
       const search = makeSearch();
 
       const ctx = makeCtx("Xàtiva", chatId);
@@ -311,7 +310,7 @@ describe("departureHandler", () => {
 
       expect(search.execute).not.toHaveBeenCalled();
       expect(replyOf(ctx)[0]).toContain("Hasta dónde");
-      expect(getConversationState(chatId)).toEqual({
+      expect(conversations.get(chatId)).toEqual({
         step: "awaiting_destination",
         originId: "194",
       });
@@ -319,7 +318,7 @@ describe("departureHandler", () => {
 
     it("should search by ids with wizard mode when the destination is unique", async () => {
       const chatId = 1504;
-      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      conversations.set(chatId, { step: "awaiting_destination", originId: "194" });
       const search = makeSearch();
 
       await makeHandler(search)(makeCtx("Colón", chatId) as never);
@@ -329,7 +328,7 @@ describe("departureHandler", () => {
 
     it("should reply stationNotFoundInFlow and stay in awaiting_destination when station not found", async () => {
       const chatId = 1505;
-      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      conversations.set(chatId, { step: "awaiting_destination", originId: "194" });
       const search = makeSearch();
 
       const ctx = makeCtx("Desconocida", chatId);
@@ -337,12 +336,12 @@ describe("departureHandler", () => {
 
       expect(search.execute).not.toHaveBeenCalled();
       expect(replyOf(ctx)[0]).toContain("No conozco ninguna estación");
-      expect(getConversationState(chatId)?.step).toBe("awaiting_destination");
+      expect(conversations.get(chatId)?.step).toBe("awaiting_destination");
     });
 
     it("should offer destination candidates carrying both ids", async () => {
       const chatId = 1508;
-      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      conversations.set(chatId, { step: "awaiting_destination", originId: "194" });
 
       const ctx = makeCtx("X", chatId);
       await makeHandler(
@@ -358,7 +357,7 @@ describe("departureHandler", () => {
 
     it("should clear conversation state after search from awaiting_destination", async () => {
       const chatId = 1506;
-      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      conversations.set(chatId, { step: "awaiting_destination", originId: "194" });
       const search = makeSearch();
       const handler = makeHandler(search);
 
@@ -371,7 +370,7 @@ describe("departureHandler", () => {
 
     it("should clear conversation state even when search throws an error", async () => {
       const chatId = 1507;
-      setConversationState(chatId, { step: "awaiting_destination", originId: "194" });
+      conversations.set(chatId, { step: "awaiting_destination", originId: "194" });
       const search = makeSearch(new Error("db down"));
       const handler = makeHandler(search);
 
@@ -448,7 +447,7 @@ describe("departureHandler", () => {
         [{ text: "Xàtiva", callback_data: "sw|o|194" }],
         [{ text: "Xúquer", callback_data: "sw|o|301" }],
       ]);
-      expect(getConversationState(ctx.chat.id)).toEqual({
+      expect(conversations.get(ctx.chat.id)).toEqual({
         step: "choosing_origin",
         destinationCandidates: [
           { id: "194", network: "metrovalencia", name: "Xàtiva" },
@@ -601,7 +600,7 @@ describe("departureHandler", () => {
 
   it("should take the next text as the favourite name while awaiting it", async () => {
     const chatId = 1500;
-    setConversationState(chatId, {
+    conversations.set(chatId, {
       step: "awaiting_favorite_name",
       originId: "20",
       destinationId: "194",
@@ -615,6 +614,6 @@ describe("departureHandler", () => {
 
     expect(favorites.rename.execute.mock.calls[0]!.slice(1)).toEqual(["20", "194", "Casa"]);
     expect(search.execute).not.toHaveBeenCalled();
-    expect(getConversationState(chatId)).toBeUndefined();
+    expect(conversations.get(chatId)).toBeUndefined();
   });
 });

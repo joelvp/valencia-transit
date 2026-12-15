@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
-import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
@@ -12,6 +11,7 @@ import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguag
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { clearDatabase } from "../helpers/db";
 import {
   stations,
@@ -74,7 +74,10 @@ function makeTextUpdate(text: string, chatId = 1): Update {
   };
 }
 
+const CONVERSATION_TTL_MS = 60_000;
+
 describe("TelegramBot E2E", () => {
+  const clock = { now: Date.now() };
   let container: Container;
   let bot: TelegramBot;
   let replies: string[];
@@ -114,23 +117,28 @@ describe("TelegramBot E2E", () => {
 
     const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
 
-    bot = new TelegramBot(
-      "fake-token-for-testing",
-      resolveStation,
-      getNextDepartures,
-      listLines,
-      getLineStations,
-      container.eventBus,
-      new IdentifyUser(container.userRepository, container.eventBus),
-      changeUserLanguage,
-      container.publicConfig.contactEmail,
-      {
-        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+    bot = new TelegramBot({
+      token: "fake-token-for-testing",
+      useCases: {
+        resolveStation,
+        getNextDepartures,
+        listLines,
+        getLineStations,
+        identifyUser: new IdentifyUser(container.userRepository, container.eventBus),
+        changeUserLanguage,
       },
-      createFavorites(container),
-      { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
-      { botInfo: fakeBotInfo, disableRateLimit: true },
-    );
+      support: {
+        refresh: {
+          scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        },
+        favorites: createFavorites(container),
+      },
+      conversations: new InMemoryConversationStore(CONVERSATION_TTL_MS, () => clock.now),
+      eventBus: container.eventBus,
+      contactEmail: container.publicConfig.contactEmail,
+      admin: { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
+      options: { botInfo: fakeBotInfo, disableRateLimit: true },
+    });
 
     replies = [];
     bot["bot"].api.config.use((_prev, method, payload) => {
@@ -146,7 +154,7 @@ describe("TelegramBot E2E", () => {
     await clearDatabase(container.db);
     replies = [];
     apiCalls = [];
-    clearConversationState(1);
+    clock.now = Date.now();
 
     // Stations: ST1 "Colón", ST2 "Xàtiva", ST3 "Àngel Guimerà"
     await container.db.insert(stations).values([
@@ -422,6 +430,47 @@ describe("TelegramBot E2E", () => {
 
     expect(replies).toHaveLength(1);
     expect(replies[0]!).toContain("Desde dónde");
+  });
+
+  describe("conversation TTL", () => {
+    it("should treat a journey typed after the TTL as a fresh message, not as the origin step", async () => {
+      await bot.handleUpdate(makeTextUpdate("🔎 Search"));
+      expect(replies[0]!).toContain("Desde dónde");
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("🚇 <b>Xàtiva → Colón</b>");
+      expect(replies[0]!).not.toContain("Hasta dónde");
+    });
+
+    it("should still use the pending step just before the TTL", async () => {
+      await bot.handleUpdate(makeTextUpdate("🔎 Search"));
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS - 1;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("Hasta dónde");
+      expect(replies[0]!).not.toContain("Próximas salidas");
+    });
+
+    it("should not take a journey typed after the TTL as the favourite name", async () => {
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+      await bot.handleUpdate(makeCallbackUpdate("fv|s|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fve|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fvn|metrovalencia:ST2|metrovalencia:ST1"));
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("Próximas salidas");
+    });
   });
 
   it("should start the search flow when the Buscar button is pressed in any language", async () => {

@@ -5,6 +5,7 @@ import { mainKeyboard } from "@/adapters/in/telegram/mainMenu";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { UserId } from "@/core/domain/user/UserId";
 import { Language } from "@/core/domain/user/Language";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { logger } from "@/config/logger";
 
 export function languageHandler() {
@@ -14,9 +15,15 @@ export function languageHandler() {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: "🇪🇸 Castellano", callback_data: "lang|es" },
-            { text: "🍊 Valencià", callback_data: "lang|val" },
-            { text: "🇬🇧 English", callback_data: "lang|en" },
+            {
+              text: "🇪🇸 Castellano",
+              callback_data: encodeCallback({ type: "language", lang: "es" }),
+            },
+            {
+              text: "🍊 Valencià",
+              callback_data: encodeCallback({ type: "language", lang: "val" }),
+            },
+            { text: "🇬🇧 English", callback_data: encodeCallback({ type: "language", lang: "en" }) },
           ],
         ],
       },

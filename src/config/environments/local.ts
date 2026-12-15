@@ -15,6 +15,7 @@ const config: PublicConfig = {
     probe: { intervalMinutes: 5, fgvStationId: 13 },
   },
   liveRetry: { intervalSeconds: 5, maxAttempts: 12, maxConcurrent: 20 },
+  telegram: { conversationTtlMinutes: 15 },
 };
 
 export default config;

@@ -15,7 +15,8 @@ import type {
 } from "@/core/application/query/ListSavedJourneys";
 import { UserId } from "@/core/domain/user/UserId";
 import { getT } from "@/adapters/in/telegram/i18n";
-import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
+import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
+import { encodeCallback, type ActionOf } from "@/adapters/in/telegram/callbackData";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
 import { editIgnoringNotModified, resultKeyboard, type DeliveryDeps } from "./departureMessage";
@@ -33,15 +34,6 @@ export interface FavoritesSupport {
   list: ListSavedJourneys;
 }
 
-export const goCallbackData = (originId: string, destinationId: string): string =>
-  `go|${originId}|${destinationId}`;
-
-export const listRemoveCallbackData = (originId: string, destinationId: string): string =>
-  `fvl|r|${originId}|${destinationId}`;
-
-export const editCallbackData = (originId: string, destinationId: string): string =>
-  `fve|${originId}|${destinationId}`;
-
 export function deliveryDeps(
   useCase: GetNextDepartures,
   scheduler: LiveRetryScheduler,
@@ -55,33 +47,19 @@ export function deliveryDeps(
   };
 }
 
-/** Parses `<prefix>|<action>|<originId>|<destId>`; null when any id is missing. */
-function parseJourneyData(
-  data: string,
-): { action: string; originId: string; destinationId: string } | null {
-  const [, action, originId, destinationId, ...rest] = data.split("|");
-  if (!action || !originId || !destinationId || rest.length > 0) return null;
-  return { action, originId, destinationId };
-}
-
-/** Callback data: fv|s|<originId>|<destId> (save) or fv|r|... (remove), from a result message. */
+/** Save or remove button on a result message. */
 export async function handleFavoriteCallback(
   ctx: ExtendedContext,
-  data: string,
+  { type, originId, destinationId }: ActionOf<"favorite_save" | "favorite_remove">,
   favorites: FavoritesSupport,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const parsed = parseJourneyData(data);
-  if (!parsed || (parsed.action !== "s" && parsed.action !== "r")) {
-    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
-    return;
-  }
-  const { action, originId, destinationId } = parsed;
+  const saving = type === "favorite_save";
   const userId = new UserId(ctx.userId);
   const traceId = usageContext(ctx).traceId;
 
   try {
-    if (action === "s") {
+    if (saving) {
       const { status } = await favorites.add.execute(userId, originId, destinationId, traceId);
       if (status === "limit_reached") {
         await ctx.answerCallbackQuery({ text: t("favoriteLimit"), show_alert: true });
@@ -98,7 +76,7 @@ export async function handleFavoriteCallback(
     }
     await editIgnoringNotModified(() =>
       ctx.editMessageReplyMarkup({
-        reply_markup: resultKeyboard(t, originId, destinationId, action === "s"),
+        reply_markup: resultKeyboard(t, originId, destinationId, saving),
       }),
     );
   } catch (err) {
@@ -111,9 +89,6 @@ export const routeLabel = (j: JourneyView): string => `${j.originName} → ${j.d
 /** What a favourite shows on buttons: its name when it has one. */
 export const journeyLabel = (j: JourneyView): string => j.name ?? routeLabel(j);
 
-export const LIST_EDIT_CALLBACK = "fvl|e";
-export const LIST_DONE_CALLBACK = "fvl|v";
-
 // Full-width rows: Telegram truncates button text when two buttons share a row.
 export function renderFavorites(
   t: Translate,
@@ -121,17 +96,31 @@ export function renderFavorites(
   editing = false,
 ) {
   const goButton = (j: JourneyView) =>
-    InlineKeyboard.text(journeyLabel(j), goCallbackData(j.originId, j.destinationId));
+    InlineKeyboard.text(
+      journeyLabel(j),
+      encodeCallback({ type: "go", originId: j.originId, destinationId: j.destinationId }),
+    );
   if (favorites.length > 0 && editing) {
     const rows = favorites.map((j) => [
-      InlineKeyboard.text(`✏️ ${journeyLabel(j)}`, editCallbackData(j.originId, j.destinationId)),
+      InlineKeyboard.text(
+        `✏️ ${journeyLabel(j)}`,
+        encodeCallback({
+          type: "favorite_edit",
+          originId: j.originId,
+          destinationId: j.destinationId,
+        }),
+      ),
     ]);
-    rows.push([InlineKeyboard.text(t("favoritesDoneButton"), LIST_DONE_CALLBACK)]);
+    rows.push([
+      InlineKeyboard.text(t("favoritesDoneButton"), encodeCallback({ type: "list_done" })),
+    ]);
     return { text: t("favoritesEditTitle"), reply_markup: new InlineKeyboard(rows) };
   }
   if (favorites.length > 0) {
     const rows = favorites.map((j) => [goButton(j)]);
-    rows.push([InlineKeyboard.text(t("favoritesEditButton"), LIST_EDIT_CALLBACK)]);
+    rows.push([
+      InlineKeyboard.text(t("favoritesEditButton"), encodeCallback({ type: "list_edit" })),
+    ]);
     return { text: t("favoritesTitle"), reply_markup: new InlineKeyboard(rows) };
   }
   const parts = [t("favoritesEmpty")];
@@ -151,28 +140,23 @@ export function favoritesHandler(favorites: FavoritesSupport) {
   };
 }
 
-/** Callback data from the favourites list: fvl|e (edit), fvl|v (done), fvl|r|<o>|<d> (remove). */
-export async function handleListRemoveCallback(
+/** Buttons of the favourites list: edit mode on/off and remove. */
+export async function handleListCallback(
   ctx: ExtendedContext,
-  data: string,
+  action: ActionOf<"list_edit" | "list_done" | "list_remove">,
   favorites: FavoritesSupport,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  if (data === LIST_EDIT_CALLBACK || data === LIST_DONE_CALLBACK) {
-    await rerenderList(ctx, t, favorites, data === LIST_EDIT_CALLBACK);
-    return;
-  }
-  const parsed = parseJourneyData(data);
-  if (!parsed || parsed.action !== "r") {
-    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
+  if (action.type !== "list_remove") {
+    await rerenderList(ctx, t, favorites, action.type === "list_edit");
     return;
   }
   const userId = new UserId(ctx.userId);
   try {
     await favorites.remove.execute(
       userId,
-      parsed.originId,
-      parsed.destinationId,
+      action.originId,
+      action.destinationId,
       usageContext(ctx).traceId,
     );
     await ctx.answerCallbackQuery({ text: t("favoriteRemoved") });
@@ -209,23 +193,21 @@ export async function editList(
   );
 }
 
-/** Callback data: go|<o>|<d> (favourite) or rv|<o>|<d> (reverse); answers in a new message. */
+/** A saved journey (`go`) or the reverse of the one shown (`return`); answers in a new message. */
 export async function handleGoCallback(
   ctx: ExtendedContext,
-  data: string,
+  action: ActionOf<"go" | "return">,
   deps: DeliveryDeps,
+  conversations: ConversationStore,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const [kind, first, second, ...rest] = data.split("|");
-  const isReturn = kind === "rv";
-  const [originId, destinationId] = isReturn ? [second, first] : [first, second];
-  if (!originId || !destinationId || rest.length > 0) {
-    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
-    return;
-  }
+  const isReturn = action.type === "return";
+  const [originId, destinationId] = isReturn
+    ? [action.destinationId, action.originId]
+    : [action.originId, action.destinationId];
   await ctx.answerCallbackQuery();
   const chatId = ctx.chat?.id ?? 0;
-  clearConversationState(chatId);
+  conversations.clear(chatId);
   deps.scheduler.cancel(chatId);
 
   try {

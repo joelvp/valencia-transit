@@ -3,11 +3,14 @@ import {
   favoritesHandler,
   handleFavoriteCallback,
   handleGoCallback,
-  handleListRemoveCallback,
+  handleListCallback,
   deliveryDeps,
 } from "./favoriteHandler";
 import { makeFavorites, asFavorites } from "./favoritesTestSupport";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
+
+const conversations = new InMemoryConversationStore(60_000);
 
 const USER = "550e8400-e29b-41d4-a716-446655440000";
 const view = (o: string, d: string) => ({
@@ -45,14 +48,21 @@ describe("handleFavoriteCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites();
 
-    await handleFavoriteCallback(ctx as never, "fv|s|20|194", asFavorites(favorites));
+    await handleFavoriteCallback(
+      ctx as never,
+      { type: "favorite_save", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+    );
 
     expect(favorites.add.execute).toHaveBeenCalledTimes(1);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: "⭐ Guardado en favoritos" });
     const buttons = markupOf(ctx.editMessageReplyMarkup.mock.calls[0]!).inline_keyboard[0]!;
     expect(buttons.map((b) => b.callback_data)).toEqual(["rf|20|194", "rv|20|194"]);
     expect(markupOf(ctx.editMessageReplyMarkup.mock.calls[0]!).inline_keyboard[1]).toEqual([
-      { text: "✅ Guardado", callback_data: "fv|r|20|194" },
+      {
+        text: "✅ Guardado",
+        callback_data: "fv|r|20|194",
+      },
     ]);
     expect(markupOf(ctx.editMessageReplyMarkup.mock.calls[0]!).inline_keyboard[1]![0]!.text).toBe(
       "✅ Guardado",
@@ -63,11 +73,20 @@ describe("handleFavoriteCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites();
 
-    await handleFavoriteCallback(ctx as never, "fv|r|20|194", asFavorites(favorites));
+    await handleFavoriteCallback(
+      ctx as never,
+      { type: "favorite_remove", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+    );
 
     expect(favorites.remove.execute).toHaveBeenCalledTimes(1);
     const rows = markupOf(ctx.editMessageReplyMarkup.mock.calls[0]!).inline_keyboard;
-    expect(rows[1]).toEqual([{ text: "⭐ Guardar", callback_data: "fv|s|20|194" }]);
+    expect(rows[1]).toEqual([
+      {
+        text: "⭐ Guardar",
+        callback_data: "fv|s|20|194",
+      },
+    ]);
   });
 
   it("should alert and leave the message alone at the favourites limit", async () => {
@@ -75,7 +94,7 @@ describe("handleFavoriteCallback", () => {
 
     await handleFavoriteCallback(
       ctx as never,
-      "fv|s|20|194",
+      { type: "favorite_save", originId: "20", destinationId: "194" },
       asFavorites(makeFavorites({}, "limit_reached")),
     );
 
@@ -84,16 +103,6 @@ describe("handleFavoriteCallback", () => {
       show_alert: true,
     });
     expect(ctx.editMessageReplyMarkup).not.toHaveBeenCalled();
-  });
-
-  it("should reject callback data with an empty id without running a use case", async () => {
-    const ctx = makeCtx();
-    const favorites = makeFavorites();
-
-    await handleFavoriteCallback(ctx as never, "fv|s||194", asFavorites(favorites));
-
-    expect(favorites.add.execute).not.toHaveBeenCalled();
-    expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -135,12 +144,16 @@ describe("favoritesHandler", () => {
   });
 });
 
-describe("handleListRemoveCallback", () => {
+describe("handleListCallback", () => {
   it("should remove and re-render the list in place", async () => {
     const ctx = makeCtx();
     const favorites = makeFavorites();
 
-    await handleListRemoveCallback(ctx as never, "fvl|r|20|194", asFavorites(favorites));
+    await handleListCallback(
+      ctx as never,
+      { type: "list_remove", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+    );
 
     expect(favorites.remove.execute).toHaveBeenCalledTimes(1);
     expect(favorites.list.execute).toHaveBeenCalledTimes(1);
@@ -152,7 +165,7 @@ describe("handleListRemoveCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("20", "194")] });
 
-    await handleListRemoveCallback(ctx as never, "fvl|e", asFavorites(favorites));
+    await handleListCallback(ctx as never, { type: "list_edit" }, asFavorites(favorites));
 
     const [text, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
     expect(text).toContain("Editar favoritos");
@@ -167,7 +180,11 @@ describe("handleListRemoveCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("1", "2")] });
 
-    await handleListRemoveCallback(ctx as never, "fvl|r|20|194", asFavorites(favorites));
+    await handleListCallback(
+      ctx as never,
+      { type: "list_remove", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+    );
 
     const [, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
     expect(extra.reply_markup.inline_keyboard[0]).toEqual([
@@ -179,7 +196,7 @@ describe("handleListRemoveCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("1", "2")] });
 
-    await handleListRemoveCallback(ctx as never, "fvl|v", asFavorites(favorites));
+    await handleListCallback(ctx as never, { type: "list_done" }, asFavorites(favorites));
 
     const [text, extra] = ctx.editMessageText.mock.calls[0] as [string, { reply_markup: Keyboard }];
     expect(text).toContain("Tus favoritos");
@@ -228,8 +245,9 @@ describe("handleGoCallback", () => {
 
     await handleGoCallback(
       ctx as never,
-      "go|20|194",
+      { type: "go", originId: "20", destinationId: "194" },
       deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
+      conversations,
     );
 
     expect(useCase.execute.mock.calls[0]![3]).toMatchObject({ mode: "favorite" });
@@ -238,18 +256,6 @@ describe("handleGoCallback", () => {
     expect(favorites.record.execute).toHaveBeenCalledTimes(1);
   });
 
-  it("should reject callback data with a missing id", async () => {
-    const ctx = makeCtx();
-    const useCase = { execute: mock(() => Promise.resolve()) };
-
-    await handleGoCallback(
-      ctx as never,
-      "go|20|",
-      deliveryDeps(useCase as never, scheduler as never, asFavorites(makeFavorites())),
-    );
-
-    expect(useCase.execute).not.toHaveBeenCalled();
-  });
   it("should search the swapped journey in a new message for rv|", async () => {
     const ctx = makeCtx();
     const useCase = {
@@ -261,8 +267,9 @@ describe("handleGoCallback", () => {
 
     await handleGoCallback(
       ctx as never,
-      "rv|20|194",
+      { type: "return", originId: "20", destinationId: "194" },
       deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
+      conversations,
     );
 
     expect(useCase.execute.mock.calls[0]!.slice(0, 2)).toEqual(["194", "20"]);
@@ -284,8 +291,9 @@ describe("handleGoCallback", () => {
 
     await handleGoCallback(
       ctx as never,
-      "go|20|194",
+      { type: "go", originId: "20", destinationId: "194" },
       deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
+      conversations,
     );
 
     const [text, extra] = ctx.reply.mock.calls[0] as [string, { reply_markup: Keyboard }];
@@ -303,8 +311,9 @@ describe("handleGoCallback", () => {
 
     await handleGoCallback(
       ctx as never,
-      "go|20|194",
+      { type: "go", originId: "20", destinationId: "194" },
       deliveryDeps(useCase as never, scheduler as never, asFavorites(favorites)),
+      conversations,
     );
 
     const [text] = ctx.reply.mock.calls[0] as [string];

@@ -4,11 +4,9 @@ import {
   editIgnoringNotModified,
   editSender,
   isNotModifiedError,
-  favoriteCallbackData,
-  refreshCallbackData,
-  returnCallbackData,
   replySender,
 } from "./departureMessage";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
 import type { RetryAttempt } from "@/adapters/in/telegram/LiveRetryScheduler";
 import type { DepartureView } from "@/core/application/query/DepartureView";
@@ -192,10 +190,10 @@ describe("deliverDepartures", () => {
     const destination = "metrovalencia:998";
 
     for (const data of [
-      refreshCallbackData(origin, destination),
-      returnCallbackData(origin, destination),
-      favoriteCallbackData("s", origin, destination),
-      favoriteCallbackData("r", origin, destination),
+      encodeCallback({ type: "refresh", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "return", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "favorite_save", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "favorite_remove", originId: origin, destinationId: destination }),
     ]) {
       expect(Buffer.byteLength(data)).toBeLessThanOrEqual(64);
     }

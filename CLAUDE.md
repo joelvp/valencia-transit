@@ -125,4 +125,5 @@ Need to import from `adapters/` in `core/`? **Create a port interface in domain.
 
 - **Branches**: `main` (prod) ← `dev` (staging) ← `feature/*`
 - **Commits**: Conventional Commits — `<type>(<scope>): <description>`
+- **Merges**: `feature/*` → `dev` and `dev` → `main` always with **Create a merge commit** (no squash: the `dev` rule forbids it and prod CD needs merge commits)
 - **Not in repo**: `CHANGELOG.md`, `.env`, `data/gtfs/`

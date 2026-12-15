@@ -57,13 +57,16 @@ const noDebounce = () => false;
 async function press(
   ctx: ReturnType<typeof makeCtx>,
   result: unknown,
-  options: { data?: string; debounce?: (key: string) => boolean } = {},
+  options: {
+    action?: Parameters<typeof handleRefreshCallback>[1];
+    debounce?: (key: string) => boolean;
+  } = {},
 ) {
   const useCase = { execute: mock(() => Promise.resolve(result)) };
   const refresh = makeRefresh();
   await handleRefreshCallback(
     ctx as never,
-    options.data ?? "rf|20|194",
+    options.action ?? { type: "refresh", originId: "20", destinationId: "194" },
     { useCase, scheduler: refresh.scheduler } as never,
     options.debounce ?? noDebounce,
   );
@@ -125,7 +128,7 @@ describe("handleRefreshCallback", () => {
     const refresh = makeRefresh();
     await handleRefreshCallback(
       ctx as never,
-      "rf|20|194",
+      { type: "refresh", originId: "20", destinationId: "194" },
       { useCase, scheduler: refresh.scheduler } as never,
       noDebounce,
     );
@@ -139,7 +142,11 @@ describe("handleRefreshCallback", () => {
   it("should edit to the invalid-data text when a station no longer exists", async () => {
     const ctx = makeCtx();
 
-    await press(ctx, { type: "station_not_found", stationId: "999" }, { data: "rf|20|999" });
+    await press(
+      ctx,
+      { type: "station_not_found", stationId: "999" },
+      { action: { type: "refresh", originId: "20", destinationId: "999" } },
+    );
 
     expect(ctx.editMessageText).toHaveBeenCalledWith("Datos inválidos");
   });
@@ -154,17 +161,12 @@ describe("handleRefreshCallback", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
   });
 
-  it("should reject malformed data and a missing message", async () => {
-    for (const [data, messageId] of [
-      ["rf|20", 9],
-      ["rf|20|194", null],
-    ] as const) {
-      const ctx = makeCtx(messageId);
-      const { useCase } = await press(ctx, null, { data });
+  it("should reject a missing message", async () => {
+    const ctx = makeCtx(null);
+    const { useCase } = await press(ctx, null);
 
-      expect(useCase.execute).not.toHaveBeenCalled();
-      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: "Datos inválidos" });
-    }
+    expect(useCase.execute).not.toHaveBeenCalled();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: "Datos inválidos" });
   });
 });
 

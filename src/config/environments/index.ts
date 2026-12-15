@@ -49,6 +49,10 @@ export interface PublicConfig {
     /** Retries running at once across all chats; above it a search just doesn't retry. */
     maxConcurrent: number;
   };
+  telegram: {
+    /** A half-finished search flow (waiting for a station name) is forgotten after this long. */
+    conversationTtlMinutes: number;
+  };
 }
 
 function assertPositiveIntegers(section: string, values: Record<string, number>): void {
@@ -91,6 +95,7 @@ export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   assertNetworks(config.networks);
   assertLiveNetwork(config);
   assertPositiveIntegers("liveRetry", config.liveRetry);
+  assertPositiveIntegers("telegram", config.telegram);
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);
   return config;

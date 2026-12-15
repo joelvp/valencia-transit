@@ -1,17 +1,12 @@
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
-import { InlineKeyboard } from "grammy";
 import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { ResolveStation } from "@/core/application/query/ResolveStation";
 import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import { getT } from "@/adapters/in/telegram/i18n";
-import {
-  getConversationState,
-  setConversationState,
-  clearConversationState,
-} from "@/adapters/in/telegram/conversationStore";
+import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
 import { mainKeyboard } from "@/adapters/in/telegram/mainMenu";
-import { CANCEL_CALLBACK, startSearchFlow } from "./searchPrompt";
+import { cancelButton, startSearchFlow } from "./searchPrompt";
 import type { DeliveryDeps } from "./departureMessage";
 import { deliverOutcome, replyOutcome } from "./searchOutcome";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
@@ -30,6 +25,7 @@ export function departureHandler(
   getNextDepartures: GetNextDepartures,
   scheduler: LiveRetryScheduler,
   favorites: FavoritesSupport,
+  conversations: ConversationStore,
 ) {
   const deps = deliveryDeps(getNextDepartures, scheduler, favorites);
   return async (ctx: ExtendedContext): Promise<void> => {
@@ -41,16 +37,23 @@ export function departureHandler(
 
     // No-args command invocation → start conversational flow
     if (isCommand && !args) {
-      await startSearchFlow(ctx, favorites);
+      await startSearchFlow(ctx, favorites, conversations);
       return;
     }
 
     // Free text: check for active conversation state first
     if (!isCommand) {
-      const state = getConversationState(chatId);
+      const state = conversations.get(chatId);
 
       if (state?.step === "awaiting_favorite_name") {
-        await handleFavoriteNameInput(ctx, favorites, state.originId, state.destinationId, text);
+        await handleFavoriteNameInput(
+          ctx,
+          favorites,
+          conversations,
+          state.originId,
+          state.destinationId,
+          text,
+        );
         return;
       }
 
@@ -70,7 +73,7 @@ export function departureHandler(
           return;
         }
 
-        setConversationState(chatId, {
+        conversations.set(chatId, {
           step: "awaiting_destination",
           originId: result.station.id,
         });
@@ -94,7 +97,7 @@ export function departureHandler(
           return;
         }
 
-        clearConversationState(chatId);
+        conversations.clear(chatId);
         await executeSearch(ctx, deps, t, state.originId, result.station.id, "wizard");
         return;
       }
@@ -110,7 +113,7 @@ export function departureHandler(
         return;
       }
 
-      await searchByNames(ctx, resolveStation, deps, t, parsed, "text");
+      await searchByNames(ctx, resolveStation, deps, conversations, t, parsed, "text");
       return;
     }
 
@@ -122,7 +125,7 @@ export function departureHandler(
       return;
     }
 
-    await searchByNames(ctx, resolveStation, deps, t, parsed, "command");
+    await searchByNames(ctx, resolveStation, deps, conversations, t, parsed, "command");
   };
 }
 
@@ -134,7 +137,7 @@ async function replyStationNotFoundInFlow(
   name: string,
 ): Promise<void> {
   await ctx.reply(t("stationNotFoundInFlow", { name }), {
-    reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+    reply_markup: cancelButton(t),
   });
 }
 
@@ -143,6 +146,7 @@ async function searchByNames(
   ctx: ExtendedContext,
   resolveStation: ResolveStation,
   deps: DeliveryDeps,
+  conversations: ConversationStore,
   t: Translate,
   names: { originName: string; destinationName: string },
   mode: SearchMode,
@@ -170,7 +174,7 @@ async function searchByNames(
       return;
     }
     if (destination.type === "ambiguous") {
-      setConversationState(ctx.chat?.id ?? 0, {
+      conversations.set(ctx.chat?.id ?? 0, {
         step: "choosing_origin",
         destinationCandidates: destination.candidates,
       });

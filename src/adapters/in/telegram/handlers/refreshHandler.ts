@@ -1,5 +1,6 @@
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import type { ActionOf } from "@/adapters/in/telegram/callbackData";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
@@ -24,18 +25,16 @@ export function createRefreshDebounce(): (key: string) => boolean {
   };
 }
 
-/** Callback data: rf|<originId>|<destinationId>. */
 export async function handleRefreshCallback(
   ctx: ExtendedContext,
-  data: string,
+  { originId, destinationId }: ActionOf<"refresh">,
   deps: DeliveryDeps,
   isDebounced: (key: string) => boolean,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const [, originId, destinationId] = data.split("|");
   const chatId = ctx.chat?.id ?? 0;
   const messageId = ctx.callbackQuery?.message?.message_id;
-  if (!originId || !destinationId || messageId === undefined) {
+  if (messageId === undefined) {
     await ctx.answerCallbackQuery({ text: t("errInvalidData") });
     return;
   }

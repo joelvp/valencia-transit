@@ -1,6 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import type { StationView } from "@/core/application/query/StationView";
 import { getT } from "@/adapters/in/telegram/i18n";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 
 export function formatDisambiguation(
   t: ReturnType<typeof getT>,
@@ -19,21 +20,29 @@ function keyboardOf(
   return keyboard;
 }
 
-/** `d|o|<candidateId>|<destinationId>` or `d|d|<candidateId>|<originId>`. */
+/** Picks the ambiguous `field`; `otherId` is the station already resolved. */
 export function buildDisambiguationKeyboard(
   field: "origin" | "destination",
   candidates: StationView[],
   otherId: string,
 ): InlineKeyboard {
-  const f = field === "origin" ? "o" : "d";
-  return keyboardOf(candidates, (id) => `d|${f}|${id}|${otherId}`);
+  return keyboardOf(candidates, (id) =>
+    encodeCallback(
+      field === "origin"
+        ? { type: "pick_origin", originId: id, destinationId: otherId }
+        : { type: "pick_destination", originId: otherId, destinationId: id },
+    ),
+  );
 }
 
 /** Origin picked in the conversational flow (or when the destination is still unresolved). */
 export const buildWizardOriginKeyboard = (candidates: StationView[]): InlineKeyboard =>
-  keyboardOf(candidates, (id) => `sw|o|${id}`);
+  keyboardOf(candidates, (id) => encodeCallback({ type: "wizard_origin", originId: id }));
 
 export const buildWizardDestinationKeyboard = (
   candidates: StationView[],
   originId: string,
-): InlineKeyboard => keyboardOf(candidates, (id) => `sw|d|${id}|${originId}`);
+): InlineKeyboard =>
+  keyboardOf(candidates, (id) =>
+    encodeCallback({ type: "wizard_destination", originId, destinationId: id }),
+  );

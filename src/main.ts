@@ -17,6 +17,7 @@ import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJo
 import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
 import { restoreLiveHealth } from "@/adapters/out/live-departures/provider-fgv/restoreLiveHealth";
@@ -97,24 +98,28 @@ const liveRetryScheduler = new LiveRetryScheduler(
 );
 
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;
-const bot = new TelegramBot(
-  botToken,
-  resolveStation,
-  getNextDepartures,
-  listLines,
-  getLineStations,
-  container.eventBus,
-  identifyUser,
-  changeUserLanguage,
-  container.publicConfig.contactEmail,
-  { scheduler: liveRetryScheduler },
-  favorites,
-  {
+const bot = new TelegramBot({
+  token: botToken,
+  useCases: {
+    resolveStation,
+    getNextDepartures,
+    listLines,
+    getLineStations,
+    identifyUser,
+    changeUserLanguage,
+  },
+  support: { refresh: { scheduler: liveRetryScheduler }, favorites },
+  conversations: new InMemoryConversationStore(
+    container.publicConfig.telegram.conversationTtlMinutes * 60_000,
+  ),
+  eventBus: container.eventBus,
+  contactEmail: container.publicConfig.contactEmail,
+  admin: {
     chatId: "ADMIN_CHAT_ID" in container.secrets ? container.secrets.ADMIN_CHAT_ID : undefined,
     liveRoute: liveDepartureProvider ? container.liveRouter : undefined,
     timezone: container.publicConfig.timezone,
   },
-);
+});
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;
 const healthServer = serve({

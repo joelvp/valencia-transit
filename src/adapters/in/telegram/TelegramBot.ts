@@ -21,10 +21,7 @@ import {
 } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { getT, type Lang } from "./i18n";
 import { LANG_COMMANDS, DEPARTURE_COMMANDS, CANCEL_COMMANDS } from "./commands";
-import {
-  clearConversationState as clearConvState,
-  getConversationState,
-} from "./conversationStore";
+import type { ConversationStore } from "./conversation/ConversationStore";
 import { fgvHandler } from "@/adapters/in/telegram/handlers/fgvHandler";
 import type { LiveRouteControl } from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 import type { RefreshSupport } from "@/adapters/in/telegram/handlers/refreshHandler";
@@ -33,11 +30,7 @@ import {
   type FavoritesSupport,
 } from "@/adapters/in/telegram/handlers/favoriteHandler";
 import { mainKeyboard, menuActionOf } from "./mainMenu";
-import { menuHandler, settingsCallbackHandler } from "@/adapters/in/telegram/handlers/menuHandler";
-import {
-  CANCEL_CALLBACK,
-  handleCancelCallback,
-} from "@/adapters/in/telegram/handlers/searchPrompt";
+import { menuHandler } from "@/adapters/in/telegram/handlers/menuHandler";
 import { logger } from "@/config/logger";
 
 export interface AdminOptions {
@@ -54,25 +47,43 @@ export interface TelegramBotOptions {
   disableRateLimit?: boolean;
 }
 
+export interface TelegramBotUseCases {
+  resolveStation: ResolveStation;
+  getNextDepartures: GetNextDepartures;
+  listLines: ListLines;
+  getLineStations: GetLineStations;
+  identifyUser: IdentifyUser;
+  changeUserLanguage: ChangeUserLanguage;
+}
+
+export interface TelegramBotDeps {
+  /** Undefined only where the bot never starts polling (tests, scripts). */
+  token: string | undefined;
+  useCases: TelegramBotUseCases;
+  /** Shared state and services the handlers use besides use cases. */
+  support: { refresh: RefreshSupport; favorites: FavoritesSupport };
+  conversations: ConversationStore;
+  eventBus: EventBus;
+  contactEmail: string;
+  admin: AdminOptions;
+  options?: TelegramBotOptions;
+}
+
 export class TelegramBot {
   private readonly bot: Bot<ExtendedContext>;
+  private readonly token: string | undefined;
+  private readonly refresh: RefreshSupport;
+  private readonly admin: AdminOptions;
 
-  constructor(
-    private readonly token: string | undefined,
-    private readonly resolveStation: ResolveStation,
-    private readonly getNextDepartures: GetNextDepartures,
-    private readonly listLines: ListLines,
-    private readonly getLineStations: GetLineStations,
-    private readonly eventBus: EventBus,
-    private readonly identifyUser: IdentifyUser,
-    private readonly changeUserLanguage: ChangeUserLanguage,
-    contactEmail: string,
-    private readonly refresh: RefreshSupport,
-    private readonly favorites: FavoritesSupport,
-    private readonly admin: AdminOptions,
-    options: TelegramBotOptions = {},
-  ) {
-    this.bot = new Bot<ExtendedContext>(token ?? "fake-token", { botInfo: options.botInfo });
+  constructor(deps: TelegramBotDeps) {
+    const { useCases, support, conversations, eventBus, contactEmail } = deps;
+    const { resolveStation, getNextDepartures, listLines } = useCases;
+    const { favorites } = support;
+    const options = deps.options ?? {};
+    this.token = deps.token;
+    this.refresh = support.refresh;
+    this.admin = deps.admin;
+    this.bot = new Bot<ExtendedContext>(deps.token ?? "fake-token", { botInfo: options.botInfo });
 
     if (!options.disableRateLimit) {
       this.bot.use(
@@ -89,7 +100,7 @@ export class TelegramBot {
     }
 
     // User middleware: upsert user, attach requestId + userId to context
-    this.bot.use(createUserMiddleware(this.identifyUser));
+    this.bot.use(createUserMiddleware(useCases.identifyUser));
 
     this.bot.use(async (ctx, next) => {
       const start = Date.now();
@@ -110,7 +121,7 @@ export class TelegramBot {
       if (ctx.message?.text?.startsWith("/") && ctx.chat) {
         const cmd = ctx.message.text.split(" ")[0]?.split("@")[0];
         if (!DEPARTURE_COMMANDS.has(cmd ?? "") && !CANCEL_COMMANDS.has(cmd ?? "")) {
-          clearConvState(ctx.chat.id);
+          conversations.clear(ctx.chat.id);
         }
       }
       await next();
@@ -128,71 +139,78 @@ export class TelegramBot {
     this.bot.command(
       allDepartures,
       departureHandler(
-        this.resolveStation,
-        this.getNextDepartures,
+        resolveStation,
+        getNextDepartures,
         this.refresh.scheduler,
-        this.favorites,
+        favorites,
+        conversations,
       ),
     );
     this.bot.command(
       allAliases,
       departureHandler(
-        this.resolveStation,
-        this.getNextDepartures,
+        resolveStation,
+        getNextDepartures,
         this.refresh.scheduler,
-        this.favorites,
+        favorites,
+        conversations,
       ),
     );
     this.bot.command(allCancels, async (ctx) => {
       const chatId = ctx.chat?.id ?? 0;
       const t = getT(ctx.lang);
-      if (!getConversationState(chatId)) {
+      if (!conversations.get(chatId)) {
         await ctx.reply(t("nothingToCancel"));
         return;
       }
-      clearConvState(chatId);
+      conversations.clear(chatId);
       await ctx.reply(t("cancelledSearch"), { reply_markup: mainKeyboard(ctx.lang) });
     });
     // Admin-only and unlisted in menus; handled here so it never reaches the text handler.
-    this.bot.command("fgv", fgvHandler(admin.liveRoute, admin.chatId, admin.timezone));
+    this.bot.command(
+      "fgv",
+      fgvHandler(deps.admin.liveRoute, deps.admin.chatId, deps.admin.timezone),
+    );
     // Hidden alias: deliberately left out of buildCommands (menu).
-    this.bot.command(allFavorites, favoritesHandler(this.favorites));
-    this.bot.command(allLines, lineHandler(this.listLines));
-    this.bot.command(allHelps, helpHandler(this.eventBus));
-    this.bot.command(allPrivacies, privacyHandler(contactEmail, this.eventBus));
-    this.bot.command("start", startHandler(this.eventBus, this.setCommandsForChat.bind(this)));
+    this.bot.command(allFavorites, favoritesHandler(favorites));
+    this.bot.command(allLines, lineHandler(listLines));
+    this.bot.command(allHelps, helpHandler(eventBus));
+    this.bot.command(allPrivacies, privacyHandler(contactEmail, eventBus));
+    this.bot.command("start", startHandler(eventBus, this.setCommandsForChat.bind(this)));
     this.bot.command(allLanguages, languageHandler());
     this.bot.filter(
       (ctx) => menuActionOf(ctx.message?.text) !== undefined,
       menuHandler({
         scheduler: this.refresh.scheduler,
-        favorites: this.favorites,
-        listLines: this.listLines,
-        eventBus: this.eventBus,
+        favorites,
+        listLines,
+        eventBus,
         contactEmail,
+        conversations,
       }),
     );
-    this.bot.callbackQuery(CANCEL_CALLBACK, handleCancelCallback);
-    this.bot.callbackQuery(/^set\|/, settingsCallbackHandler(this.eventBus, contactEmail));
     this.bot.on(
       "callback_query:data",
-      callbackHandler(
-        this.getNextDepartures,
-        this.getLineStations,
-        this.eventBus,
-        this.setCommandsForChat.bind(this),
-        this.changeUserLanguage,
-        this.refresh,
-        this.favorites,
-      ),
+      callbackHandler({
+        getNextDepartures,
+        getLineStations: useCases.getLineStations,
+        eventBus,
+        changeUserLanguage: useCases.changeUserLanguage,
+        setCommandsForChat: this.setCommandsForChat.bind(this),
+        refresh: this.refresh,
+        favorites,
+        conversations,
+        contactEmail,
+      }),
     );
     this.bot.on(
       "message:text",
       departureHandler(
-        this.resolveStation,
-        this.getNextDepartures,
+        resolveStation,
+        getNextDepartures,
         this.refresh.scheduler,
-        this.favorites,
+        favorites,
+        conversations,
       ),
     );
   }

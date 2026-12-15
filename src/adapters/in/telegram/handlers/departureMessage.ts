@@ -7,6 +7,7 @@ import type {
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { formatDepartures } from "./formatters";
 import { logger } from "@/config/logger";
 
@@ -36,18 +37,6 @@ export interface SavedState {
   suggestFavorite: boolean;
 }
 
-export const returnCallbackData = (originId: string, destinationId: string): string =>
-  `rv|${originId}|${destinationId}`;
-
-export const refreshCallbackData = (originId: string, destinationId: string): string =>
-  `rf|${originId}|${destinationId}`;
-
-export const favoriteCallbackData = (
-  action: "s" | "r",
-  originId: string,
-  destinationId: string,
-): string => `fv|${action}|${originId}|${destinationId}`;
-
 /** Refresh + return, then save/saved; tapping the favourite button toggles it. */
 export function resultKeyboard(
   t: Translate,
@@ -56,12 +45,16 @@ export function resultKeyboard(
   isFavorite: boolean,
 ): InlineKeyboard {
   return new InlineKeyboard()
-    .text(t("refreshButton"), refreshCallbackData(originId, destinationId))
-    .text(t("returnButton"), returnCallbackData(originId, destinationId))
+    .text(t("refreshButton"), encodeCallback({ type: "refresh", originId, destinationId }))
+    .text(t("returnButton"), encodeCallback({ type: "return", originId, destinationId }))
     .row()
     .text(
       isFavorite ? t("savedButton") : t("saveButton"),
-      favoriteCallbackData(isFavorite ? "r" : "s", originId, destinationId),
+      encodeCallback({
+        type: isFavorite ? "favorite_remove" : "favorite_save",
+        originId,
+        destinationId,
+      }),
     );
 }
 

@@ -11,6 +11,7 @@ import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguag
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { clearDatabase } from "../helpers/db";
 
 function makeCommandUpdate(text: string, chatId = 1): Update {
@@ -52,29 +53,42 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
       supports_inline_queries: false,
     } as UserFromGetMe;
 
-    bot = new TelegramBot(
-      "fake-token-smoke",
-      new ResolveStation(container.stationDirectory, container.eventBus),
-      new GetNextDepartures(
-        container.stationDirectory,
-        container.lineCatalog,
-        container.timetableQuery,
-        container.networkCatalog,
-        container.eventBus,
-      ),
-      new ListLines(container.lineCatalog, container.stationDirectory, container.eventBus),
-      new GetLineStations(container.lineCatalog, container.stationDirectory, container.eventBus),
-      container.eventBus,
-      new IdentifyUser(container.userRepository, container.eventBus),
-      new ChangeUserLanguage(container.userRepository, container.eventBus),
-      container.publicConfig.contactEmail,
-      {
-        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+    bot = new TelegramBot({
+      token: "fake-token-smoke",
+      useCases: {
+        resolveStation: new ResolveStation(container.stationDirectory, container.eventBus),
+        getNextDepartures: new GetNextDepartures(
+          container.stationDirectory,
+          container.lineCatalog,
+          container.timetableQuery,
+          container.networkCatalog,
+          container.eventBus,
+        ),
+        listLines: new ListLines(
+          container.lineCatalog,
+          container.stationDirectory,
+          container.eventBus,
+        ),
+        getLineStations: new GetLineStations(
+          container.lineCatalog,
+          container.stationDirectory,
+          container.eventBus,
+        ),
+        identifyUser: new IdentifyUser(container.userRepository, container.eventBus),
+        changeUserLanguage: new ChangeUserLanguage(container.userRepository, container.eventBus),
       },
-      createFavorites(container),
-      { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
-      { botInfo: fakeBotInfo, disableRateLimit: true },
-    );
+      support: {
+        refresh: {
+          scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        },
+        favorites: createFavorites(container),
+      },
+      conversations: new InMemoryConversationStore(60_000),
+      eventBus: container.eventBus,
+      contactEmail: container.publicConfig.contactEmail,
+      admin: { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
+      options: { botInfo: fakeBotInfo, disableRateLimit: true },
+    });
 
     replies = [];
     bot["bot"].api.config.use((_prev, method, payload) => {

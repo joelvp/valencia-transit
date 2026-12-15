@@ -33,6 +33,10 @@ export default [
               group: ["@/core/application/**", "@/adapters/**", "@/config/**"],
               message: "Domain layer cannot import from application, adapters, or config.",
             },
+            {
+              group: ["grammy", "grammy/*", "@grammyjs/*"],
+              message: "Core cannot depend on Telegram; use cases take ids and return plain views.",
+            },
           ],
         },
       ],
@@ -52,6 +56,10 @@ export default [
             {
               group: ["@/adapters/**"],
               message: "Application layer cannot import from adapters.",
+            },
+            {
+              group: ["grammy", "grammy/*", "@grammyjs/*"],
+              message: "Core cannot depend on Telegram; use cases take ids and return plain views.",
             },
             {
               group: ["@/config/!(logger)"],

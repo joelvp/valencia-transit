@@ -71,6 +71,13 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 - NEVER derive domain types from Drizzle (`typeof table.$inferSelect` is WRONG)
 - Import strategy is idempotent per network: delete the network + re-insert
 
+## Primary Adapters (Telegram today, web next)
+- Interface-agnostic core: use cases take ids and return plain views/result unions; ESLint forbids `grammy` and `@/adapters/**` in `core/`. Interface state (e.g. a chat's conversation step) stays in its adapter
+- Telegram `callback_data` only through `src/adapters/in/telegram/callbackData.ts` (typed union, 64-byte check, wire format frozen); `handlers/callbackHandler.ts` is one exhaustive switch
+- Conversation steps through the injected `ConversationStore` (in-memory with TTL; a Postgres one if the bot ever runs multi-instance)
+- `TelegramBot` takes one deps object; presentation (keyboards, texts) in `*Message.ts` modules
+- Details: `new-handler` skill
+
 ## Domain Model (Route vs Line)
 
 Two distinct concepts — do not confuse them:

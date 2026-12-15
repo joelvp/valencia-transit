@@ -28,8 +28,15 @@ Determine the type of the adapter from the arguments (`--type <type>`). Supporte
 - **Parsing:** Parse and validate all user input at the boundary.
 - **Formatting:** Use cases return plain views (`StationView`, `DepartureView`) and a result union on `type`; the handler formats them for its UI (text, JSON…). No `try/catch instanceof` for business outcomes: `switch (result.type)`.
 - **One outcome mapping per adapter:** reuse the existing mapper instead of re-mapping in each handler (Telegram: `handlers/searchOutcome.ts` turns a `GetNextDeparturesResult` into a message).
-- **Ids, not names:** user-typed names go through `ResolveStation` once; everything after (buttons, callbacks, links, URLs) carries station ids. Telegram `callback_data` is capped at 64 bytes.
-- **Responsibility:** Keep handlers thin: parse → execute → format → reply.
+- **Ids, not names:** user-typed names go through `ResolveStation` once; everything after (buttons, callbacks, links, URLs) carries station ids.
+- **Responsibility:** Keep handlers thin: parse → execute → format → reply. Keyboards and texts live in presentation modules (`*Message.ts`), not in routers.
+- **No interface types in `core/`:** ESLint forbids `grammy`/`@grammyjs/*` and `@/adapters/**` in core.
+
+### Telegram specifics
+- **Buttons:** `callback_data` is built and parsed only in `src/adapters/in/telegram/callbackData.ts`. A new button = a new `CallbackAction` variant + its encode/decode + a wire-string test; `encodeCallback` enforces Telegram's 64 bytes. Never `startsWith`/`split("|")` in handlers, and never change an existing wire format (old messages keep their buttons).
+- **Routing:** `handlers/callbackHandler.ts` decodes once and dispatches with an exhaustive `switch (action.type)`; add the `case`, handlers receive the decoded action.
+- **Multi-step flows:** state goes through the injected `ConversationStore` (`conversation/`; in-memory with TTL `telegram.conversationTtlMinutes`), never a module-level variable. Extend `ConversationState` for a new step.
+- **Wiring:** `TelegramBot` takes one deps object (`useCases`, `support`, `conversations`, `eventBus`, `admin`, `options`); add new use cases there and build them in `main.ts`.
 
 ## Files to Create
 
@@ -113,3 +120,4 @@ const <useCase> = new <UseCaseName>(container.someRepository, container.eventBus
 - [ ] Handler wired to the corresponding router/bot
 - [ ] Use case built in `src/main.ts` and passed to the adapter (not added to the container)
 - [ ] Outcome variants handled with `switch (result.type)`, reusing the adapter's outcome mapper
+- [ ] Telegram buttons: new `CallbackAction` in `callbackData.ts` with a wire-string test; conversation steps via `ConversationStore`

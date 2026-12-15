@@ -5,11 +5,13 @@ import localConfig from "./local";
 const original = {
   health: { ...localConfig.liveDepartures.health },
   probe: { ...localConfig.liveDepartures.probe },
+  telegram: { ...localConfig.telegram },
 };
 
 afterEach(() => {
   Object.assign(localConfig.liveDepartures.health, original.health);
   Object.assign(localConfig.liveDepartures.probe, original.probe);
+  Object.assign(localConfig.telegram, original.telegram);
 });
 
 describe("loadPublicConfig", () => {
@@ -28,6 +30,13 @@ describe("loadPublicConfig", () => {
       localConfig.liveDepartures.network = saved;
     }
   });
+
+  for (const bad of [0, -1, 1.5, Number.NaN]) {
+    it(`should reject telegram.conversationTtlMinutes = ${bad}`, () => {
+      localConfig.telegram.conversationTtlMinutes = bad;
+      expect(() => loadPublicConfig("local")).toThrow("telegram.conversationTtlMinutes");
+    });
+  }
 
   for (const key of ["windowMinutes", "minLookups"] as const) {
     for (const bad of [0, -1, 1.5, Number.NaN]) {
