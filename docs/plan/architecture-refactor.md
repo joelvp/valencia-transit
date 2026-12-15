@@ -13,7 +13,7 @@ Stacked local branches, one per phase, not pushed yet:
 | 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
 | 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
 | 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
-| 4     | `feature/arch-4-telegram-next-to-web` | done                        |
+| 4     | `feature/arch-4-telegram-next-to-web` | done (commit `6c0a17a`)     |
 | 5     | —                                   | not started                   |
 
 Phase 2 notes for whoever continues:
