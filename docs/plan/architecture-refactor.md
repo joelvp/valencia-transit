@@ -39,7 +39,11 @@ Phase 4 notes:
 Phase 5 notes:
 - Pessimistic lock instead of optimistic versioning (see phase 5). Shared helper
   `core/application/command/changeSavedJourneys.ts`; read-only queries keep `findByUserId`.
-- Next: open the five PRs into `dev` in order (merge commits), then the first prod deploy.
+- Same lock for the user: `UserRepository.findForChange`, used by `ChangeUserLanguage` and by
+  `IdentifyUser` for existing users, so saving `lastSeenAt` can't undo a language change.
+- Low risk today (grammY polling handles one update at a time); it matters for the web,
+  webhooks/runner or several bot instances.
+- Next: open the six PRs into `dev` in order (merge commits), then the first prod deploy.
 
 To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
 test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
