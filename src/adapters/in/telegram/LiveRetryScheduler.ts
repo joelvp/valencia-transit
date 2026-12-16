@@ -14,6 +14,8 @@ export interface Timers {
 export type RetryOutcome = "pending" | "done";
 
 export interface RetryAttemptInfo {
+  /** 1-based. */
+  attempt: number;
   isLast: boolean;
   /** True once a newer search in the chat superseded this retry: the attempt must not edit. */
   isCancelled: () => boolean;
@@ -63,6 +65,7 @@ export class LiveRetryScheduler {
       retry.handle = undefined;
       try {
         const outcome = await attempt({
+          attempt: n,
           isLast: n >= this.config.maxAttempts,
           isCancelled: () => retry.cancelled,
         });

@@ -14,7 +14,7 @@ const config: PublicConfig = {
     health: { windowMinutes: 15, minLookups: 3 },
     probe: { intervalMinutes: 5, fgvStationId: 13 },
   },
-  liveRetry: { intervalSeconds: 5, maxAttempts: 12, maxConcurrent: 20 },
+  liveRetry: { intervalSeconds: 3, maxAttempts: 20, maxConcurrent: 20 },
   telegram: { conversationTtlMinutes: 15 },
 };
 

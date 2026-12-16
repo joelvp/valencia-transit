@@ -314,7 +314,11 @@ describe("live retry attempt", () => {
     return { attempt: started[0]!, ctx, useCase };
   }
 
-  const info = (isLast: boolean, cancelled = false) => ({ isLast, isCancelled: () => cancelled });
+  const info = (isLast: boolean, cancelled = false) => ({
+    attempt: 1,
+    isLast,
+    isCancelled: () => cancelled,
+  });
   const edited = (ctx: ReturnType<typeof makeCtx>) =>
     ctx.api.editMessageText.mock.calls[0] as unknown as [number, number, string, unknown];
 
