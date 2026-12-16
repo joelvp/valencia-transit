@@ -23,9 +23,11 @@ deployed with Coolify on a Hetzner VPS. Overview: [docs/architecture.md](docs/ar
 
 ## Requirements
 
-- **Bun `1.3.13`** — check with `bun --version`. If it doesn't match, install that exact version:
-  - macOS/Linux: `curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.13"`
-  - Windows (PowerShell): `powershell -c "& {$(irm bun.sh/install.ps1)} -Version 1.3.13"`
+- **Bun**, the exact version in [`.bun-version`](.bun-version) (Renovate keeps it, `.mise.toml`,
+  `engines` and the Docker image in step). Check with `bun --version`; to install that version, from
+  the repo root:
+  - macOS/Linux: `curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"`
+  - Windows (PowerShell): `powershell -c "& {$(irm bun.sh/install.ps1)} -Version $(Get-Content .bun-version)"`
   - With [mise](https://mise.jdx.dev/), `.mise.toml` already pins it (`mise install`).
 - **[Docker](https://docs.docker.com/get-docker/)** — runs PostgreSQL locally.
 
