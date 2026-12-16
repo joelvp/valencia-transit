@@ -57,7 +57,8 @@ FGV real-time arrivals ──────────── on each search ─�
 Valencia's metro is the first **network**, not the only one. Every station and line id is
 qualified by its network (`metrovalencia:123`), timetables and live providers are adapters, and
 the use cases know nothing about Telegram. Adding buses, trams, another city or a web interface is
-config and adapters, with no change to the core.
+config and adapters, with no change to the core (step by step in the
+[`new-network` skill](.claude/skills/new-network/SKILL.md)).
 
 - **Hexagonal architecture + DDD**, with the dependency rule enforced by ESLint.
 - **TypeScript (strict) + Bun**, PostgreSQL + Drizzle ORM, grammY.
@@ -145,6 +146,12 @@ The tests refuse to run against anything that is not a local `*_test` database: 
 Working with Claude Code: [CLAUDE.md](CLAUDE.md) and [docs/agents/](docs/agents/README.md).
 
 </details>
+
+## Acknowledgements
+
+- [FGV / Metrovalencia](https://www.metrovalencia.es/) for publishing the timetable as open data.
+- Spain's [National Access Point](https://nap.transportes.gob.es/) for hosting it.
+- [grammY](https://grammy.dev/), [Drizzle ORM](https://orm.drizzle.team/) and [Bun](https://bun.sh/).
 
 ## Data, disclaimer and license
 
