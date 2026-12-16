@@ -57,19 +57,23 @@ describe("LiveRetryScheduler", () => {
     expect(clock.pending.size).toBe(0);
   });
 
-  it("should keep retrying while pending and flag the last attempt at maxAttempts", async () => {
+  it("should keep retrying while pending, numbering attempts and flagging the last one", async () => {
     const { scheduler, clock } = makeScheduler();
-    const seen: boolean[] = [];
+    const seen: [number, boolean][] = [];
 
-    scheduler.start(1, async ({ isLast }) => {
-      seen.push(isLast);
+    scheduler.start(1, async ({ attempt, isLast }) => {
+      seen.push([attempt, isLast]);
       return "pending";
     });
     await clock.fire();
     await clock.fire();
     await clock.fire();
 
-    expect(seen).toEqual([false, false, true]);
+    expect(seen).toEqual([
+      [1, false],
+      [2, false],
+      [3, true],
+    ]);
     expect(clock.pending.size).toBe(0);
   });
 

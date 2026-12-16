@@ -6,7 +6,10 @@ import type {
 } from "@/core/application/query/GetNextDepartures";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
-import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import type {
+  LiveRetryScheduler,
+  RetryAttemptInfo,
+} from "@/adapters/in/telegram/LiveRetryScheduler";
 import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { formatDepartures } from "./formatters";
 import { logger } from "@/config/logger";
@@ -187,7 +190,7 @@ async function retryOnce(
   t: Translate,
   previous: DeparturesResult,
   messageId: number,
-  info: { isLast: boolean; isCancelled: () => boolean },
+  info: RetryAttemptInfo,
 ): Promise<"pending" | "done"> {
   const result = await deps.useCase.execute(
     previous.origin.id,
@@ -199,6 +202,14 @@ async function retryOnce(
 
   const hasLive = result.departures.some((d) => d.source === "live");
   const waiting = !hasLive && result.departures.length > 0 && !info.isLast;
+  if (hasLive) {
+    logger.info(
+      { originId: previous.origin.id, attempt: info.attempt },
+      "Live retry recovered live departures",
+    );
+  } else if (!waiting) {
+    logger.info({ originId: previous.origin.id, attempt: info.attempt }, "Live retry gave up");
+  }
   const isFavorite = await lookUpFavorite(ctx, deps, result);
   const view = buildView(t, result, { updatedAt: new Date(), waiting, isFavorite });
 
