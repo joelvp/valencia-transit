@@ -4,11 +4,6 @@ description: Create a new application use case with constructor-injected ports a
 user-invocable: true
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-usecase
-```
-
 # New Use Case
 
 Create a new use case with its co-located test. The use case name is provided via `$ARGUMENTS` (e.g., `/new-usecase GetNextDepartures`).

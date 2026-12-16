@@ -24,23 +24,7 @@ Build a transit information system for Valencia's metro. Given an origin and des
 
 ## Testing Strategy
 
-```
-Entry point    Use case    Adapters    Infra
-(Telegram)  →  (Search)  →  (Repos)  →  (DB)
-    │              │            │          │
-    │              │            └──────────┘  ← Integration
-    │              └──────────────────────┘  ← Component
-    └─────────────────────────────────────┘  ← E2E
-```
-
-| Type            | Location                 | What it tests                                           | Mocking                                      |
-| --------------- | ------------------------ | ------------------------------------------------------- | -------------------------------------------- |
-| **Unit**        | Co-located (`*.test.ts`) | Domain logic, use case orchestration, mappers, adapters | Ports (for use cases), nothing (for domain)  |
-| **Integration** | Co-located (`*.test.ts`) | One adapter against its real infra                      | Nothing — real DB/filesystem                 |
-| **Component**   | `tests/component/`       | Use case + real adapters + real DB, no entry point      | Nothing — real everything except entry point |
-| **E2E**         | `tests/e2e/`             | Full flow from entry point to response                  | Nothing — real everything                    |
-
-**Patterns**: Unit tests cover domain (no mocks) + application (mock all ports) + mappers. Integration tests hit one adapter against real infra. Component tests run a use case with all real adapters, no entry point. E2E tests exercise the full flow (e.g. Telegram command → handler → use case → DB → response).
+Test types, locations and mocking rules: [`.claude/rules/code-conventions.md`](.claude/rules/code-conventions.md#testing-conventions).
 
 ---
 
@@ -49,7 +33,7 @@ Entry point    Use case    Adapters    Infra
 - **Portal**: NAP (National Access Point) — Spanish Ministry of Transport
 - **URL**: <https://nap.transportes.gob.es/Files/Detail/967>
 - **Format**: GTFS (ZIP with CSVs) — ~2.12 MB
-- **Login required**: Yes (credentials stored as env vars, never committed)
+- **Login required**: Yes. Today the zip is downloaded by hand; [Phase 11](./docs/plan/phase-11-gtfs-auto-download.md) automates it with `NAP_USERNAME` / `NAP_PASSWORD`
 - **Volume**: ~144 stops, ~206 routes, ~21,695 trips, ~200K stop_times
 - **Validity period**: Typically 4-5 months per dataset
 - **Key files**: `stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar.txt`, `calendar_dates.txt`
@@ -58,23 +42,32 @@ Entry point    Use case    Adapters    Infra
 
 ## Phases
 
-Detailed checklists live in [`docs/plan/`](./docs/plan/), one file per phase — read only the one you need instead of this whole document.
+Detailed checklists live in [`docs/plan/`](./docs/plan/), one file per phase (finished ones in [`docs/plan/done/`](./docs/plan/done/)) — read only the one you need instead of this whole document.
 
-| Phase | Title                                                  | Status                        | File                                                                               |
-| ----- | ------------------------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------- |
-| 0     | Project Scaffold & Tooling                             | ✅ Done                       | [phase-0-scaffold.md](./docs/plan/phase-0-scaffold.md)                             |
-| 1     | Domain Model (Entities + VOs + Tests)                  | ✅ Done                       | [phase-1-domain-model.md](./docs/plan/phase-1-domain-model.md)                     |
-| 2     | CI/CD & Railway Deployment                             | ✅ Historical                 | [phase-2-cicd-railway.md](./docs/plan/phase-2-cicd-railway.md)                     |
-| 3     | Database Schema & Persistence Adapters                 | ✅ Done                       | [phase-3-database-persistence.md](./docs/plan/phase-3-database-persistence.md)     |
-| 4     | GTFS Import Pipeline                                   | ✅ Done                       | [phase-4-gtfs-import.md](./docs/plan/phase-4-gtfs-import.md)                       |
-| 5     | Departure Calculation & Station Queries                | ✅ Done                       | [phase-5-departure-calculation.md](./docs/plan/phase-5-departure-calculation.md)   |
-| 6     | Telegram Bot                                           | ✅ Done                       | [phase-6-telegram-bot.md](./docs/plan/phase-6-telegram-bot.md)                     |
-| 7     | Event Bus & Event Store                                | ✅ Done                       | [phase-7-event-bus.md](./docs/plan/phase-7-event-bus.md)                           |
-| 8     | UX & Usability                                         | ✅ Done                       | [phase-8-ux-usability.md](./docs/plan/phase-8-ux-usability.md)                     |
-| 9     | Live Departures (FGV real-time provider)               | ✅ Done                       | [phase-9-live-departures-fgv.md](./docs/plan/phase-9-live-departures-fgv.md)       |
-| 10    | Migrate Deployment: Northflank → Hetzner VPS + Coolify | 🚧 In progress                | [phase-10-vps-coolify-migration.md](./docs/plan/phase-10-vps-coolify-migration.md) |
-| 11    | Automatic GTFS Download & Version Detection            | ⏸️ Postponed (after Phase 10) | [phase-11-gtfs-auto-download.md](./docs/plan/phase-11-gtfs-auto-download.md)       |
-| 12    | Hardening                                              | ⬜ Not started                | [phase-12-hardening.md](./docs/plan/phase-12-hardening.md)                         |
+| Phase | Title                                                  | Status                        | File                                                                                  |
+| ----- | ------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------- |
+| 0     | Project Scaffold & Tooling                             | ✅ Done                       | [phase-0-scaffold.md](./docs/plan/done/phase-0-scaffold.md)                           |
+| 1     | Domain Model (Entities + VOs + Tests)                  | ✅ Done                       | [phase-1-domain-model.md](./docs/plan/done/phase-1-domain-model.md)                   |
+| 2     | CI/CD & Railway Deployment                             | ✅ Historical                 | [phase-2-cicd-railway.md](./docs/plan/done/phase-2-cicd-railway.md)                   |
+| 3     | Database Schema & Persistence Adapters                 | ✅ Done                       | [phase-3-database-persistence.md](./docs/plan/done/phase-3-database-persistence.md)   |
+| 4     | GTFS Import Pipeline                                   | ✅ Done                       | [phase-4-gtfs-import.md](./docs/plan/done/phase-4-gtfs-import.md)                     |
+| 5     | Departure Calculation & Station Queries                | ✅ Done                       | [phase-5-departure-calculation.md](./docs/plan/done/phase-5-departure-calculation.md) |
+| 6     | Telegram Bot                                           | ✅ Done                       | [phase-6-telegram-bot.md](./docs/plan/done/phase-6-telegram-bot.md)                   |
+| 7     | Event Bus & Event Store                                | ✅ Done                       | [phase-7-event-bus.md](./docs/plan/done/phase-7-event-bus.md)                         |
+| 8     | UX & Usability                                         | ✅ Done                       | [phase-8-ux-usability.md](./docs/plan/done/phase-8-ux-usability.md)                   |
+| 9     | Live Departures (FGV real-time provider)               | ✅ Done                       | [phase-9-live-departures-fgv.md](./docs/plan/done/phase-9-live-departures-fgv.md)     |
+| 10    | Migrate Deployment: Northflank → Hetzner VPS + Coolify | 🚧 In progress                | [phase-10-vps-coolify-migration.md](./docs/plan/phase-10-vps-coolify-migration.md)    |
+| 11    | Automatic GTFS Download & Version Detection            | ⏸️ Postponed (after Phase 10) | [phase-11-gtfs-auto-download.md](./docs/plan/phase-11-gtfs-auto-download.md)          |
+| 12    | Hardening                                              | 🚧 In progress                | [phase-12-hardening.md](./docs/plan/phase-12-hardening.md)                            |
+
+---
+
+Cross-cutting work outside the numbered phases:
+
+| Work                                                   | Status                | File                                                                               |
+| ------------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------- |
+| Telegram buttons, favourites and recents               | ✅ Done               | [telegram-buttons-and-favorites.md](./docs/plan/telegram-buttons-and-favorites.md) |
+| Architecture refactor (multi-network, multi-interface) | ✅ Done (PRs #66–#71) | [architecture-refactor.md](./docs/plan/architecture-refactor.md)                   |
 
 ---
 
@@ -82,10 +75,19 @@ Detailed checklists live in [`docs/plan/`](./docs/plan/), one file per phase —
 
 Not prioritized yet — growth directions.
 
-- **Multi-Transport**: tram, bus, bike-sharing data sources; new aggregates (`BusStop`, `TramLine`, or generalize `Station` with `TransportType`); new adapters for additional GTFS feeds.
-- **Frontend**: web interface (React/Next.js); monorepo split (`packages/backend`, `packages/frontend`, `packages/shared`); REST or tRPC API in `adapters/in/http/`.
-- **Advanced Features**: favorite routes per user, push notifications for service disruptions, multi-language support (Spanish, Valencian, English), optimal route planning with transfers. (Live departures moved to [Phase 9](./docs/plan/phase-9-live-departures-fgv.md) — FGV publishes no GTFS-Realtime feed, only an undocumented proprietary endpoint.)
+- **More networks**: EMT buses, Metrobús, Cercanías or another city. A network is config + source adapters, no change in core: see the `new-network` skill.
+- **Web interface**: a second primary adapter next to Telegram, reusing the same use cases (they take ids and return plain views).
+- **Telegram**: nearest station from the user's location; line → station picker.
+- **Advanced features**: push notifications for service disruptions, route planning with transfers.
 - **CQRS**: separate read models for analytics vs. departure queries, if write/read load ever need different scaling.
+
+### Open follow-ups from the architecture refactor
+
+- **Multi-tool agent setup**: support another coding agent from `.claude/` as the single source of truth (generated mirror or symlinks).
+- **Live-only networks in `GetNextDepartures`**: it returns `no_active_service` / `no_service` before asking for live data. Needs a way to know a network is live-capable. Do it when such a network exists.
+- **Generic live station links**: `fgv_station_ids` is FGV-only. Decide between a table per provider or a shared one when a second live provider appears.
+- **Async `ConversationStore`**: synchronous and in memory today; a Postgres store is only needed with more than one bot instance.
+- **Favourite events have no subscriber**: `FavoriteJourneyAdded` / `Removed` are emitted and dropped.
 
 ---
 
@@ -99,16 +101,19 @@ Not prioritized yet — growth directions.
 6. **No cache initially**: ~200K rows in Postgres is fast enough for schedule queries. Add caching only if there's a measured performance problem.
 7. **ESLint enforced architecture**: `eslint-plugin-hexagonal-architecture` prevents accidental dependency rule violations at lint time, not just by convention.
 8. **Early CI/CD**: CI and deployment set up in Phase 2, before database work. Ensures quality gates are in place from the start and deployment is never a bottleneck.
+9. **Networks as first-class config**: every station and line id is qualified by its network (`metrovalencia:123`), so a new operator, mode or city is config + adapters.
+10. **Read side vs write side**: imported and external data is read through query ports; repositories exist only for state users change (`User`, `SavedJourneys`).
 
 ---
 
 ## Risks and Mitigations
 
-| Risk                                         | Mitigation                                                                    |
-| -------------------------------------------- | ----------------------------------------------------------------------------- |
-| MetroValencia GTFS unavailable or incomplete | Verify data source before starting Phase 4. Have sample fixtures for testing. |
-| Schedules don't match reality                | Disclaimer in bot: "Planned schedules. Real times may vary."                  |
-| Ambiguous station names                      | Fuzzy search with confirmation. "Did you mean Xàtiva?"                        |
-| NAP portal login changes                     | Admin notification on failure. Manual import as fallback.                     |
-| GTFS times > 24:00:00                        | Handle in `TimeOfDay` VO (wrap to next day).                                  |
-| Telegram rate limiting                       | grammY built-in throttling middleware.                                        |
+| Risk                                         | Mitigation                                                                                                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| MetroValencia GTFS unavailable or incomplete | Verify data source before starting Phase 4. Have sample fixtures for testing.                                    |
+| Schedules don't match reality                | Disclaimer in bot: "Planned schedules. Real times may vary."                                                     |
+| Ambiguous station names                      | Fuzzy search with confirmation. "Did you mean Xàtiva?"                                                           |
+| NAP portal login changes                     | Admin notification on failure. Manual import as fallback.                                                        |
+| GTFS times > 24:00:00                        | Handle in `TimeOfDay` VO (wrap to next day).                                                                     |
+| Telegram rate limiting                       | `@grammyjs/ratelimiter` middleware.                                                                              |
+| FGV real-time endpoint blocks the server IP  | Fallback to timetable; `FGV_PROXY_URL` route; see [infrastructure.md §9](./docs/infrastructure.md#9-open-items). |

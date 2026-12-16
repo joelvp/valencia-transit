@@ -5,18 +5,21 @@
 
 ## Status
 
-Stacked local branches, one per phase, not pushed yet:
+**Done.** Merged into `dev` on 2026-12-16 as six stacked PRs, one per phase:
 
-| Phase | Branch                              | State                         |
-| ----- | ----------------------------------- | ----------------------------- |
-| 0     | `feature/arch-0-characterisation`   | done (commit `b3fed3a`)       |
-| 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
-| 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
-| 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
-| 4     | `feature/arch-4-telegram-next-to-web` | done (commit `6c0a17a`)     |
-| 5     | `feature/arch-5-saved-journeys-locking` | done (commit `d9e013e`)   |
+| Phase | PR  | Branch                                  |
+| ----- | --- | --------------------------------------- |
+| 0     | #66 | `feature/arch-0-characterisation`       |
+| 1     | #67 | `feature/arch-1-departure-board`        |
+| 2     | #68 | `feature/arch-2-networks`               |
+| 3     | #69 | `feature/arch-3-live-per-network`       |
+| 4     | #70 | `feature/arch-4-telegram-next-to-web`   |
+| 5     | #71 | `feature/arch-5-saved-journeys-locking` |
 
-Phase 2 notes for whoever continues:
+The architecture as it stands is summarised in [docs/architecture.md](../architecture.md); this file
+keeps the plan and its rationale. Open follow-ups moved to [PLAN.md](../../PLAN.md#open-follow-ups-from-the-architecture-refactor).
+
+Phase 2 notes:
 - Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
   table before running it on a DB with real data.
 - Verified on the real Metrovalencia GTFS (Dec 2026): peak, early morning, Saturday night 24:xx
@@ -43,11 +46,6 @@ Phase 5 notes:
   `IdentifyUser` for existing users, so saving `lastSeenAt` can't undo a language change.
 - Low risk today (grammY polling handles one update at a time); it matters for the web,
   webhooks/runner or several bot instances.
-- Next: open the six PRs into `dev` in order (merge commits), then the first prod deploy.
-
-To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
-test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
-"Agents and skills", commit. Open the PRs into `dev` in order once the owner says so.
 
 ## Why
 
@@ -210,16 +208,4 @@ Updated at the end of the phase that changes them:
 
 ## Follow-ups
 
-- **Multi-tool agent setup.** The `.opencode/` mirror (plus `AGENTS.md`, `opencode.json`) was
-  deleted in phase 0: it had drifted from `.claude/`. Rethink how to support more than one
-  coding agent from a single source of truth (e.g. generate one from the other, or symlinks).
-- **Live-only networks in `GetNextDepartures`.** `DepartureBoard` handles a network with no
-  timetable, but the use case returns `no_active_service` / `no_service` before asking for live
-  data, and drops live arrivals whose line is not in `LineCatalog`. Needs a way to know a network
-  is live-capable (flag on `Network` or a port query). Do it when such a network exists.
-- **Generic live station links.** `fgv_station_ids` is FGV-only. When a second live provider
-  needs station links, decide between its own table and a shared one keyed by provider.
-- **Async `ConversationStore`.** It is synchronous today. A Postgres store (needed only if the
-  bot runs as more than one instance) makes it return promises at every call site.
-- **Favourite events have no subscriber.** `FavoriteJourneyAdded` / `Removed` are emitted and
-  dropped. Decide whether they feed analytics (or notifications) when that need appears.
+Moved to [PLAN.md](../../PLAN.md#open-follow-ups-from-the-architecture-refactor).

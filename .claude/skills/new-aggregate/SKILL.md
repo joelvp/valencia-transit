@@ -4,11 +4,6 @@ description: Scaffold a new domain aggregate (entity, VOs, port, tests) in core/
 user-invocable: true
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-aggregate
-```
-
 # New Aggregate
 
 **First check it really is an aggregate.** An aggregate is state that users change through

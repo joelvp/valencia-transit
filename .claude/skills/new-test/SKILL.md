@@ -4,11 +4,6 @@ description: Create a test file for an existing source file, auto-detecting the 
 user-invocable: true
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-test
-```
-
 # New Test
 
 Create a test file for an existing source file. The source file path is provided via `$ARGUMENTS` (e.g., `/new-test src/core/domain/station/Station.ts`).

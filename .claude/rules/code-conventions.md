@@ -69,7 +69,7 @@
 
 ## Adapter Conventions
 
-- **Tech suffix** in class names: `StationDirectoryDrizzle`, `TelegramNotifier`.
+- **Tech suffix** in class names: `StationDirectoryDrizzle`, `TelegramAdminNotifier`.
 - **Mappers** handle domain <-> persistence translation. One mapper per aggregate.
 - **One file per adapter class**.
 
@@ -91,14 +91,14 @@ The container (`src/adapters/container.ts`) is a **manual factory function** tha
 ```ts
 // main.ts
 const container = createContainer();
-const getNextDepartures = new GetNextDepartures(container.stationRepository, ...);
-const bot = new TelegramBot(token, getNextDepartures, resolveStation, ...);
+const getNextDepartures = new GetNextDepartures(container.stationDirectory, container.timetableQuery, ...);
+const bot = new TelegramBot({ token, useCases: { getNextDepartures, resolveStation, ... }, ... });
 await bot.start();
 
 // scripts/import-gtfs.ts
 const container = createContainer();
-const importData = new ImportTransitData(container.stationRepository, ...);
-await importData.execute(parsedData);
+const importData = new ImportTransitData(container.timetableStore, container.networkCatalog, container.eventBus);
+await importData.execute(timetable);
 ```
 
 ## Testing Conventions

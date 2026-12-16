@@ -1,6 +1,6 @@
 # Phase 11 — Automatic GTFS Download & Version Detection
 
-> Renumbered from Phase 10 (originally Phase 9) to make room for [Phase 9 — Live Departures](./phase-9-live-departures-fgv.md), reprioritized ahead of this. Postponed until [Phase 10 — VPS + Coolify Migration](./phase-10-vps-coolify-migration.md) is done — getting the bot running live again takes priority over this.
+> Renumbered from Phase 10 (originally Phase 9) to make room for [Phase 9 — Live Departures](./done/phase-9-live-departures-fgv.md), reprioritized ahead of this. Postponed until [Phase 10 — VPS + Coolify Migration](./phase-10-vps-coolify-migration.md) is done — getting the bot running live again takes priority over this.
 
 Automate the full data pipeline: detect new GTFS versions, download, import, notify.
 
