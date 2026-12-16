@@ -1,8 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "timezone": "Europe/Madrid",
   "schedule": ["before 6am on Monday"],
+  "rangeStrategy": "bump",
   "automergeStrategy": "merge-commit",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"],
+    "automerge": true,
+    "platformAutomerge": false
+  },
   "packageRules": [
     {
       "description": "Patch/minor merge themselves once CI passes; merging to dev deploys bot-dev",
@@ -17,6 +25,12 @@
     {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "One weekly PR for every non-major update (overrides the groups above for non-majors)",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "non-major dependencies",
+      "groupSlug": "all-minor-patch"
     },
     {
       "description": "Runtime: .bun-version, .mise.toml, engines and the Docker image move together and are merged by hand",
