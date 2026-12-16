@@ -9,6 +9,10 @@ time and minutes left, with real-time arrivals when they are available.
 ![Bun](https://img.shields.io/badge/runtime-Bun-000?logo=bun&logoColor=white)
 ![Languages](https://img.shields.io/badge/bot-es%20%C2%B7%20val%20%C2%B7%20en-informational)
 
+<p align="center">
+  <img src="docs/media/demo.gif" width="280" alt="Tapping a saved journey shows the next metros with live times, then the return journey">
+</p>
+
 Most people ride the same two or three journeys every day. Opening an app, picking stations and
 scrolling a timetable is too much for "do I run or not?". Here a saved journey is one tap, and the
 answer is what you need on the platform: the next trains for your direction, already counted down.
@@ -26,6 +30,12 @@ answer is what you need on the platform: the next trains for your direction, alr
 - **Spanish, Valencian and English**.
 - **Respects your data**: it stores only what it needs, and you can ask for all of it to be
   deleted ([what is stored](docs/privacy.md)).
+
+<p align="center">
+  <img src="docs/media/search.png" width="260" alt="Search: saved and recent journeys as one-tap buttons">
+  <img src="docs/media/departures.png" width="260" alt="Next departures with live (📡) and planned times">
+  <img src="docs/media/lines.png" width="260" alt="Every metro line with its colour">
+</p>
 
 ## What it is honest about
 
