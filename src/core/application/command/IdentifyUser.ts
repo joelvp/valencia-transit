@@ -1,5 +1,6 @@
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserRepository } from "@/core/domain/user/UserRepository";
+import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import { Language } from "@/core/domain/user/Language";
 import { User } from "@/core/domain/user/User";
 import { UserId } from "@/core/domain/user/UserId";
@@ -15,22 +16,39 @@ export interface IdentifyUserOptions {
 export class IdentifyUser {
   constructor(
     private readonly userRepository: UserRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly eventBus: EventBus,
     private readonly generateId: () => string = () => crypto.randomUUID(),
   ) {}
 
   async execute(identity: UserIdentity, options: IdentifyUserOptions = {}): Promise<User> {
     const now = options.now ?? new Date();
-    const user =
-      (await this.userRepository.findByIdentity(identity)) ??
-      User.register(
-        new UserId(this.generateId()),
-        identity,
-        now,
-        Language.fromLocale(options.locale),
-      );
-    user.markSeen(now);
+    return (await this.markSeen(identity, now)) ?? this.register(identity, now, options);
+  }
 
+  // Locked so saving lastSeenAt can't overwrite a language changed concurrently.
+  private markSeen(identity: UserIdentity, now: Date): Promise<User | null> {
+    return this.transactionManager.run(async () => {
+      const found = await this.userRepository.findByIdentity(identity);
+      const user = found && (await this.userRepository.findForChange(found.id));
+      if (!user) return null;
+      user.markSeen(now);
+      await this.userRepository.save(user);
+      return user;
+    });
+  }
+
+  private async register(
+    identity: UserIdentity,
+    now: Date,
+    options: IdentifyUserOptions,
+  ): Promise<User> {
+    const user = User.register(
+      new UserId(this.generateId()),
+      identity,
+      now,
+      Language.fromLocale(options.locale),
+    );
     const saved = await this.userRepository.save(user);
 
     // Losing a registration race returns the winner; its events belong to the winning call.

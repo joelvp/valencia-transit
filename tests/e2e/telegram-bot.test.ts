@@ -115,7 +115,11 @@ describe("TelegramBot E2E", () => {
       supports_inline_queries: false,
     } as UserFromGetMe;
 
-    const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
+    const changeUserLanguage = new ChangeUserLanguage(
+      container.userRepository,
+      container.transactionManager,
+      container.eventBus,
+    );
 
     bot = new TelegramBot({
       token: "fake-token-for-testing",
@@ -124,7 +128,11 @@ describe("TelegramBot E2E", () => {
         getNextDepartures,
         listLines,
         getLineStations,
-        identifyUser: new IdentifyUser(container.userRepository, container.eventBus),
+        identifyUser: new IdentifyUser(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
         changeUserLanguage,
       },
       support: {

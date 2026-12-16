@@ -1,4 +1,5 @@
 import type { UserRepository } from "@/core/domain/user/UserRepository";
+import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserId } from "@/core/domain/user/UserId";
 import type { Language } from "@/core/domain/user/Language";
@@ -8,6 +9,7 @@ export type ChangeUserLanguageResult = { status: "changed" } | { status: "user-n
 export class ChangeUserLanguage {
   constructor(
     private readonly userRepository: UserRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly eventBus: EventBus,
   ) {}
 
@@ -16,13 +18,16 @@ export class ChangeUserLanguage {
     language: Language,
     traceId?: string,
   ): Promise<ChangeUserLanguageResult> {
-    const user = await this.userRepository.findById(userId);
-    if (!user) return { status: "user-not-found" };
+    const events = await this.transactionManager.run(async () => {
+      const user = await this.userRepository.findForChange(userId);
+      if (!user) return null;
+      user.changeLanguage(language);
+      await this.userRepository.save(user);
+      return user.pullEvents();
+    });
+    if (!events) return { status: "user-not-found" };
 
-    user.changeLanguage(language);
-    await this.userRepository.save(user);
-
-    for (const event of user.pullEvents()) {
+    for (const event of events) {
       event.correlateWith(traceId);
       void this.eventBus.publish(event);
     }

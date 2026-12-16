@@ -73,8 +73,16 @@ const getLineStations = new GetLineStations(
   container.stationDirectory,
   container.eventBus,
 );
-const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
-const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
+const identifyUser = new IdentifyUser(
+  container.userRepository,
+  container.transactionManager,
+  container.eventBus,
+);
+const changeUserLanguage = new ChangeUserLanguage(
+  container.userRepository,
+  container.transactionManager,
+  container.eventBus,
+);
 
 const favorites = {
   add: new AddFavoriteJourney(

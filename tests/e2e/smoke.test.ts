@@ -74,8 +74,16 @@ describe("TelegramBot smoke — crossover midnight logic", () => {
           container.stationDirectory,
           container.eventBus,
         ),
-        identifyUser: new IdentifyUser(container.userRepository, container.eventBus),
-        changeUserLanguage: new ChangeUserLanguage(container.userRepository, container.eventBus),
+        identifyUser: new IdentifyUser(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
+        changeUserLanguage: new ChangeUserLanguage(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
       },
       support: {
         refresh: {
