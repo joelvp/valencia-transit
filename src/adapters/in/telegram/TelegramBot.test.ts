@@ -3,6 +3,7 @@ import type { UserFromGetMe } from "grammy/types";
 import { makeFavorites, asFavorites } from "./handlers/favoritesTestSupport";
 import { LiveRetryScheduler } from "./LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "./conversation/InMemoryConversationStore";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
 
 const FAKE_BOT_INFO = {
@@ -16,8 +17,8 @@ const FAKE_BOT_INFO = {
 } as UserFromGetMe;
 
 function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999") {
-  const mockSearchNextDepartures = { execute: mock(() => Promise.resolve(null)) };
-  const mockFindStation = { execute: mock(() => Promise.resolve(null)) };
+  const mockResolveStation = { execute: mock(() => Promise.resolve(null)) };
+  const mockGetNextDepartures = { execute: mock(() => Promise.resolve(null)) };
   const mockListLines = { execute: mock(() => Promise.resolve([])) };
   const mockGetLineStations = { execute: mock(() => Promise.resolve(null)) };
   const mockEventBus = { publish: mock(() => Promise.resolve()) };
@@ -31,27 +32,31 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
   };
   const mockChangeUserLanguage = { execute: mock(() => Promise.resolve()) };
 
-  const bot = new TelegramBot(
-    "fake-token",
-    mockSearchNextDepartures as never,
-    mockFindStation as never,
-    mockListLines as never,
-    mockGetLineStations as never,
-    mockEventBus as never,
-    mockIdentifyUser as never,
-    mockChangeUserLanguage as never,
-    "privacy@example.com",
-    {
-      scheduler: new LiveRetryScheduler(
-        { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
-        async () => false,
-      ),
-      stationNameOf: async () => null,
+  const bot = new TelegramBot({
+    token: "fake-token",
+    useCases: {
+      resolveStation: mockResolveStation as never,
+      getNextDepartures: mockGetNextDepartures as never,
+      listLines: mockListLines as never,
+      getLineStations: mockGetLineStations as never,
+      identifyUser: mockIdentifyUser as never,
+      changeUserLanguage: mockChangeUserLanguage as never,
     },
-    asFavorites(makeFavorites()),
-    { chatId: adminChatId, liveRoute: undefined, timezone: "Europe/Madrid" },
-    { botInfo: FAKE_BOT_INFO, disableRateLimit },
-  );
+    support: {
+      refresh: {
+        scheduler: new LiveRetryScheduler(
+          { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
+          async () => false,
+        ),
+      },
+      favorites: asFavorites(makeFavorites()),
+    },
+    conversations: new InMemoryConversationStore(60_000),
+    eventBus: mockEventBus as never,
+    contactEmail: "privacy@example.com",
+    admin: { chatId: adminChatId, liveRoute: undefined, timezone: "Europe/Madrid" },
+    options: { botInfo: FAKE_BOT_INFO, disableRateLimit },
+  });
 
   return bot;
 }

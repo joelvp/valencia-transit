@@ -103,7 +103,7 @@ export class <EventName> extends AnalyticsEvent {
 ```
 
 - `UsageContext = { channel: "telegram" | "web" | "cli"; userId?; traceId? }`. Every analytics event carries the channel; scripts use `"cli"` so they can be filtered out of stats.
-- Use cases take the context as input (`ListLines.execute(context)`, `SearchNextDepartures.execute(..., { ...context, mode })`); Telegram builds it with `usageContext(ctx)` (`src/adapters/in/telegram/usageContext.ts`).
+- Use cases take the context as input (`ListLines.execute(context)`, `GetNextDepartures.execute(originId, destinationId, now, { ...context, mode })`); Telegram builds it with `usageContext(ctx)` (`src/adapters/in/telegram/usageContext.ts`).
 - Publish from the use case when one exists; from the handler only when there is no use case (help, privacy, station location).
 - Track failures too, with a typed `reason` (see `DepartureSearchFailed`), not just the happy path.
 - Fire and forget: `void this.eventBus.publish(...)` — analytics must never break a user request.

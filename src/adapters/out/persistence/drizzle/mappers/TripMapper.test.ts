@@ -1,18 +1,22 @@
 import { describe, it, expect } from "bun:test";
 import { TripMapper } from "./TripMapper";
-import { Trip } from "@/core/domain/trip/Trip";
-import { TripId } from "@/core/domain/trip/TripId";
-import { PassingTime } from "@/core/domain/trip/PassingTime";
-import { RouteId } from "@/core/domain/route/RouteId";
-import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
+import { Trip } from "@/core/domain/timetable/Trip";
+import { TripId } from "@/core/domain/timetable/TripId";
+import { PassingTime } from "@/core/domain/timetable/PassingTime";
+import { RouteId } from "@/core/domain/timetable/RouteId";
+import { ScheduleId } from "@/core/domain/timetable/ScheduleId";
 import { StationId } from "@/core/domain/station/StationId";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+
+const NET = new NetworkId("metrovalencia");
 
 describe("TripMapper", () => {
   describe("toDomain", () => {
     it("should convert a DB row with multiple passing times to a Trip domain entity", () => {
       const row = {
         id: "trip-1",
+        feedId: "metrovalencia",
         routeId: "route-1",
         scheduleId: "schedule-1",
         headsign: null,
@@ -29,17 +33,18 @@ describe("TripMapper", () => {
       expect(trip.routeId.value).toBe("route-1");
       expect(trip.scheduleId.value).toBe("schedule-1");
       expect(trip.passingTimes).toHaveLength(3);
-      expect(trip.passingTimes[0]!.stationId.value).toBe("station-1");
+      expect(trip.passingTimes[0]!.stationId.value).toBe("metrovalencia:station-1");
       expect(trip.passingTimes[0]!.arrivalTime.value).toBe("08:00:00");
       expect(trip.passingTimes[0]!.departureTime.value).toBe("08:01:00");
       expect(trip.passingTimes[0]!.sequence).toBe(1);
-      expect(trip.passingTimes[2]!.stationId.value).toBe("station-3");
+      expect(trip.passingTimes[2]!.stationId.value).toBe("metrovalencia:station-3");
       expect(trip.passingTimes[2]!.sequence).toBe(3);
     });
 
     it("should return a Trip instance", () => {
       const row = {
         id: "trip-1",
+        feedId: "metrovalencia",
         routeId: "route-1",
         scheduleId: "schedule-1",
         headsign: null,
@@ -56,6 +61,7 @@ describe("TripMapper", () => {
     it("should handle empty passing times array", () => {
       const row = {
         id: "trip-1",
+        feedId: "metrovalencia",
         routeId: "route-1",
         scheduleId: "schedule-1",
         headsign: null,
@@ -69,6 +75,7 @@ describe("TripMapper", () => {
     it("should handle GTFS next-day times where hours exceed 23", () => {
       const row = {
         id: "trip-late",
+        feedId: "metrovalencia",
         routeId: "route-1",
         scheduleId: "schedule-1",
         headsign: null,
@@ -88,13 +95,13 @@ describe("TripMapper", () => {
     it("should convert a Trip domain entity to trip and passingTime rows", () => {
       const passingTimes = [
         new PassingTime(
-          new StationId("station-1"),
+          StationId.of(NET, "station-1"),
           new TimeOfDay("08:00:00"),
           new TimeOfDay("08:01:00"),
           1,
         ),
         new PassingTime(
-          new StationId("station-2"),
+          StationId.of(NET, "station-2"),
           new TimeOfDay("08:10:00"),
           new TimeOfDay("08:11:00"),
           2,
@@ -157,13 +164,13 @@ describe("TripMapper", () => {
     it("should produce an equivalent entity after toPersistence and toDomain", () => {
       const passingTimes = [
         new PassingTime(
-          new StationId("station-1"),
+          StationId.of(NET, "station-1"),
           new TimeOfDay("08:00:00"),
           new TimeOfDay("08:01:00"),
           1,
         ),
         new PassingTime(
-          new StationId("station-2"),
+          StationId.of(NET, "station-2"),
           new TimeOfDay("08:10:00"),
           new TimeOfDay("08:11:00"),
           2,

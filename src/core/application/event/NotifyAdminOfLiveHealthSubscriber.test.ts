@@ -44,7 +44,7 @@ describe("NotifyAdminOfLiveHealthSubscriber", () => {
 
   it("should ignore unrelated events", async () => {
     const { sent, subscriber } = setup();
-    await subscriber.handle(new TransitDataImported("feed", 1, 1, 1, 1));
+    await subscriber.handle(new TransitDataImported("metrovalencia", 1, 1, 1, 1));
     expect(sent).toEqual([]);
   });
 

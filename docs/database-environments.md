@@ -53,7 +53,7 @@ container is ready on the first `bun test`. Once migrated, the check costs a few
 - **Broken migration**: the run fails loudly — that is a code error, not a setup one.
 
 The guard lives in a preload, not in `clearDatabase()`, because repositories also delete rows on their
-own (e.g. `replaceAll`, re-imports), so guarding only the helper would not be enough.
+own (e.g. `replaceForNetwork`, re-imports), so guarding only the helper would not be enough.
 
 ## Usage
 

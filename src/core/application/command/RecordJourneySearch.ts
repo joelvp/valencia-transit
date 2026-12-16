@@ -1,24 +1,39 @@
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
 import type { UserId } from "@/core/domain/user/UserId";
-import { StationId } from "@/core/domain/station/StationId";
+import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
+import { changeSavedJourneys } from "./changeSavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
 
 export type RecordJourneySearchResult = { isFavorite: boolean; suggestFavorite: boolean };
 
 export class RecordJourneySearch {
-  constructor(private readonly savedJourneysRepository: SavedJourneysRepository) {}
+  constructor(
+    private readonly savedJourneysRepository: SavedJourneysRepository,
+    private readonly transactionManager: TransactionManager,
+  ) {}
 
   async execute(
     userId: UserId,
     originId: string,
     destinationId: string,
   ): Promise<RecordJourneySearchResult> {
-    if (originId === destinationId) return { isFavorite: false, suggestFavorite: false };
+    const journey = Journey.tryParse(originId, destinationId);
+    if (!journey) return { isFavorite: false, suggestFavorite: false };
 
-    const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const journey = new Journey(new StationId(originId), new StationId(destinationId));
-    const { suggestFavorite } = saved.remember(journey);
-    await this.savedJourneysRepository.save(saved);
-    return { isFavorite: saved.isFavorite(journey), suggestFavorite };
+    return changeSavedJourneys(
+      {
+        savedJourneysRepository: this.savedJourneysRepository,
+        transactionManager: this.transactionManager,
+      },
+      userId,
+      undefined,
+      (saved) => {
+        const { suggestFavorite } = saved.remember(journey);
+        return {
+          result: { isFavorite: saved.isFavorite(journey), suggestFavorite },
+          changed: true,
+        };
+      },
+    );
   }
 }

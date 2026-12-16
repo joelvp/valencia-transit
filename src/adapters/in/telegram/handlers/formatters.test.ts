@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 import { formatDepartures, formatNoMoreToday } from "./formatters";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
-import { Departure } from "@/core/domain/shared/Departure";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { toDepartureView, type DepartureView } from "@/core/application/query/DepartureView";
+import { Departure } from "@/core/domain/departure/Departure";
+import { LineRef } from "@/core/domain/departure/LineRef";
+import { LineId } from "@/core/domain/line/LineId";
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
+import { LineColor } from "@/core/domain/line/LineColor";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
 beforeAll(async () => {
   await initI18n();
@@ -19,16 +24,18 @@ function dep(
   durationMinutes: number | null = null,
   currentHHMMSS = "14:00:00",
   source: "live" | "scheduled" = "scheduled",
-): Departure {
-  return new Departure(
+): DepartureView {
+  const departure = new Departure(
     new TimeOfDay(departureHHMMSS),
-    lineName,
+    lineName
+      ? new LineRef(LineId.of(TEST_NETWORK, lineName), lineColor ? new LineColor(lineColor) : null)
+      : null,
     headsign,
     new TimeOfDay(currentHHMMSS),
-    lineColor,
     durationMinutes,
     source,
   );
+  return toDepartureView(departure);
 }
 
 const live = (time: string, line = "3", duration: number | null = null) =>
@@ -260,13 +267,9 @@ describe("formatTime (via formatDepartures)", () => {
   it("should wrap midnight-crossing hours (hours >= 24) with modulo", () => {
     const t = getT("es");
     // TimeOfDay allows hours >= 24 for GTFS overnight trips
-    const departure = new Departure(
-      new TimeOfDay("25:10:00"),
-      null,
-      null,
-      new TimeOfDay("25:00:00"),
-    );
-    const result = formatDepartures(t, "A", "B", [departure]);
+    const result = formatDepartures(t, "A", "B", [
+      dep("25:10:00", null, null, null, null, "25:00:00"),
+    ]);
     expect(result).toContain("<b>01:10</b>");
   });
 

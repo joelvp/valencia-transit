@@ -2,64 +2,46 @@ import { InlineKeyboard } from "grammy";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import { UserId } from "@/core/domain/user/UserId";
 import { getT } from "@/adapters/in/telegram/i18n";
-import {
-  clearConversationState,
-  setConversationState,
-} from "@/adapters/in/telegram/conversationStore";
+import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
+import { encodeCallback, type ActionOf } from "@/adapters/in/telegram/callbackData";
 import { logger } from "@/config/logger";
 import { editIgnoringNotModified } from "./departureMessage";
 import {
-  LIST_EDIT_CALLBACK,
   editList,
   journeyLabel,
-  listRemoveCallbackData,
   renderFavorites,
   routeLabel,
   type FavoritesSupport,
 } from "./favoriteHandler";
-import { CANCEL_CALLBACK } from "./searchPrompt";
-
-export const moveUpCallbackData = (o: string, d: string): string => `fvu|${o}|${d}`;
-export const renameCallbackData = (o: string, d: string): string => `fvn|${o}|${d}`;
+import { cancelButton } from "./searchPrompt";
 
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Parses `<prefix>|<originId>|<destId>`. */
-function parseIds(data: string): { originId: string; destinationId: string } | null {
-  const [, originId, destinationId, ...rest] = data.split("|");
-  if (!originId || !destinationId || rest.length > 0) return null;
-  return { originId, destinationId };
-}
-
-/** Callback data: fve|<o>|<d> (submenu), fvu|<o>|<d> (move up), fvn|<o>|<d> (rename prompt). */
+/** Edit submenu, move up and rename prompt of one favourite. */
 export async function handleFavoriteEditCallback(
   ctx: ExtendedContext,
-  data: string,
+  action: ActionOf<"favorite_edit" | "favorite_move_up" | "favorite_rename">,
   favorites: FavoritesSupport,
+  conversations: ConversationStore,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const ids = parseIds(data);
-  if (!ids) {
-    await ctx.answerCallbackQuery({ text: t("errInvalidData") });
-    return;
-  }
-  const { originId, destinationId } = ids;
+  const { originId, destinationId } = action;
   const userId = new UserId(ctx.userId);
   try {
     await ctx.answerCallbackQuery();
-    if (data.startsWith("fvu|")) {
+    if (action.type === "favorite_move_up") {
       await favorites.moveUp.execute(userId, originId, destinationId);
       await editList(ctx, t, await favorites.list.execute(userId), true);
-    } else if (data.startsWith("fvn|")) {
-      setConversationState(ctx.chat?.id ?? 0, {
+    } else if (action.type === "favorite_rename") {
+      conversations.set(ctx.chat?.id ?? 0, {
         step: "awaiting_favorite_name",
         originId,
         destinationId,
       });
       await editIgnoringNotModified(() =>
         ctx.editMessageText(t("askFavoriteName"), {
-          reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+          reply_markup: cancelButton(t),
         }),
       );
     } else {
@@ -87,14 +69,23 @@ async function showSubmenu(
     return;
   }
   const keyboard = new InlineKeyboard()
-    .text(t("renameButton"), renameCallbackData(originId, destinationId))
+    .text(t("renameButton"), encodeCallback({ type: "favorite_rename", originId, destinationId }))
     .row();
-  if (index > 0)
-    keyboard.text(t("moveUpButton"), moveUpCallbackData(originId, destinationId)).row();
+  if (index > 0) {
+    keyboard
+      .text(
+        t("moveUpButton"),
+        encodeCallback({ type: "favorite_move_up", originId, destinationId }),
+      )
+      .row();
+  }
   keyboard
-    .text(t("removeFavoriteButton"), listRemoveCallbackData(originId, destinationId))
+    .text(
+      t("removeFavoriteButton"),
+      encodeCallback({ type: "list_remove", originId, destinationId }),
+    )
     .row()
-    .text(t("backButton"), LIST_EDIT_CALLBACK);
+    .text(t("backButton"), encodeCallback({ type: "list_edit" }));
   const text = `✏️ <b>${escapeHtml(journeyLabel(journey))}</b>\n${routeLabel(journey)}`;
   await editIgnoringNotModified(() =>
     ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: keyboard }),
@@ -105,6 +96,7 @@ async function showSubmenu(
 export async function handleFavoriteNameInput(
   ctx: ExtendedContext,
   favorites: FavoritesSupport,
+  conversations: ConversationStore,
   originId: string,
   destinationId: string,
   text: string,
@@ -116,11 +108,11 @@ export async function handleFavoriteNameInput(
     const { status } = await favorites.rename.execute(userId, originId, destinationId, text);
     if (status === "invalid_name") {
       await ctx.reply(t("favoriteNameInvalid"), {
-        reply_markup: new InlineKeyboard().text(t("cancelButton"), CANCEL_CALLBACK),
+        reply_markup: cancelButton(t),
       });
       return;
     }
-    clearConversationState(chatId);
+    conversations.clear(chatId);
     if (status === "not_saved") {
       await ctx.reply(t("errInvalidData"));
       return;
@@ -129,7 +121,7 @@ export async function handleFavoriteNameInput(
     const view = renderFavorites(t, await favorites.list.execute(userId));
     await ctx.reply(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup });
   } catch (err) {
-    clearConversationState(chatId);
+    conversations.clear(chatId);
     logger.error({ userId: ctx.userId, err }, "Favourite rename — error");
     await ctx.reply(t("errUnknown"));
   }

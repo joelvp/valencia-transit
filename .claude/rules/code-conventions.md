@@ -4,7 +4,7 @@
 
 - **Strict mode** always (`strict: true` in tsconfig).
 - **ESModules** (`import/export`), never CommonJS.
-- **One class per file**. File name matches class name: `Station.ts`, `StationRepository.ts`.
+- **One class per file**. File name matches class name: `Station.ts`, `StationDirectory.ts`.
 - **Path aliases**: Use `@/` alias for `src/` to avoid deep relative imports: `import { Station } from "@/core/domain/station/Station"`.
 
 ## Formatting (Prettier)
@@ -31,13 +31,13 @@
 | ------------------ | ------------------------------ | ------------------------------------------------- |
 | Entities           | PascalCase, noun               | `Station`, `Line`, `Schedule`                     |
 | Value Objects      | PascalCase, noun               | `StationId`, `TimeOfDay`, `LineStop`              |
-| Ports (interfaces) | PascalCase, noun               | `StationRepository`, `EventBus`                   |
-| Use cases          | PascalCase, verb phrase        | `SearchNextDepartures`, `ImportTransitData`       |
-| Adapters           | PascalCase, noun + tech suffix | `StationRepositoryDrizzle`, `InMemoryEventBus`    |
+| Ports (interfaces) | PascalCase, noun               | `StationDirectory`, `TimetableQuery`, `EventBus`  |
+| Use cases          | PascalCase, verb phrase        | `GetNextDepartures`, `ImportTransitData`          |
+| Adapters           | PascalCase, noun + tech suffix | `StationDirectoryDrizzle`, `InMemoryEventBus`     |
 | Events             | PascalCase, past tense         | `UserRegistered`, `TransitDataImported`, `DepartureSearched` |
-| Domain errors      | PascalCase, noun + "Error"     | `StationNotFoundError`, `InvalidArgumentError`    |
+| Domain errors      | PascalCase, noun + "Error"     | `InvalidJourneyError`, `InvalidArgumentError`     |
 | Handlers           | camelCase, noun + "Handler"    | `departureHandler`, `helpHandler`                 |
-| Test files         | Same name + `.test.ts`         | `Station.test.ts`, `SearchNextDepartures.test.ts` |
+| Test files         | Same name + `.test.ts`         | `Station.test.ts`, `GetNextDepartures.test.ts`    |
 | Mapper files       | PascalCase + "Mapper"          | `StationMapper.ts`, `TripMapper.ts`               |
 
 ## Readability & Comments
@@ -50,8 +50,10 @@
 ## Domain Conventions
 
 - **No anemic entities**. Entities have methods, not just data.
-- **Value Objects are immutable**. Use `readonly` properties. Validate in constructor.
-- **One repository per aggregate root**. Child entities accessed through the root's repo.
+- **Value Objects are immutable**. Use `readonly` properties. Validate in constructor. Create one when it validates, computes or prevents a mix-up — not one per string field by reflex.
+- **Read side vs write side**. Repositories (`find` + `save`) only for aggregates users change (`User`, `SavedJourneys`); one per aggregate root. Imported or external data is read through query ports (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by the import (`TimetableStore`).
+- **Network-qualified ids**. Transit ids are `{ network, code }` (`StationId.of`, `StationId.parse`, `.value` = `"metrovalencia:123"`). Never look up by code alone.
+- **No source formats in core**. GTFS, FGV and other sources live in their adapter; core sees `NetworkTimetable`, `TimetableRun`, `LiveArrival`.
 - **Errors are typed**. Extend a base `DomainError` class. Never throw generic `Error`.
 - **Ports are interfaces**. Defined in domain, implemented in adapters.
 
@@ -59,12 +61,15 @@
 
 - **One class per use case** with a single `execute()` method.
 - **Constructor injection** for all dependencies (ports).
-- **Return typed results**, never throw for expected business outcomes. Use discriminated unions or Result types if needed.
+- **Return typed results**, never throw for expected business outcomes: a discriminated union on `type`.
+- **Ids in, views out**: inputs are ids (name lookup is its own use case, `ResolveStation`); outputs are plain serialisable views (`StationView`, `DepartureView`), never entities.
+- **Lean orchestration**: business rules go in entities or pure domain services, not in private use-case methods.
+- **Interface-agnostic**: no Telegram/HTTP types or formatting in `core/`.
 - **No direct I/O**. Always through ports.
 
 ## Adapter Conventions
 
-- **Tech suffix** in class names: `StationRepositoryDrizzle`, `TelegramNotifier`.
+- **Tech suffix** in class names: `StationDirectoryDrizzle`, `TelegramNotifier`.
 - **Mappers** handle domain <-> persistence translation. One mapper per aggregate.
 - **One file per adapter class**.
 
@@ -72,7 +77,7 @@
 
 The container (`src/adapters/container.ts`) is a **manual factory function** that only exposes **infrastructure**:
 
-- Repositories, database, event bus, transaction manager, secrets, `dispose()`
+- Ports: network catalog, read ports, timetable store, user repositories, event bus, transaction manager, secrets, `dispose()`
 - Other secondary adapters behind a domain port (e.g. `liveStationCatalog: LiveStationCatalog`)
 - **No use cases**. No primary adapters (bot, CLI).
 
@@ -86,8 +91,8 @@ The container (`src/adapters/container.ts`) is a **manual factory function** tha
 ```ts
 // main.ts
 const container = createContainer();
-const searchDepartures = new SearchNextDepartures(container.stationRepository, ...);
-const bot = new TelegramBot(token, searchDepartures, listStations);
+const getNextDepartures = new GetNextDepartures(container.stationRepository, ...);
+const bot = new TelegramBot(token, getNextDepartures, resolveStation, ...);
 await bot.start();
 
 // scripts/import-gtfs.ts

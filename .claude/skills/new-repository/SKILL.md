@@ -1,6 +1,6 @@
 ---
 name: new-repository
-description: Create a repository implementation following the project pattern with constructor injection and composite PKs
+description: Create a persistence adapter — a repository for a write-side aggregate (User, SavedJourneys) or a query port implementation for read-side data (StationDirectory, LineCatalog, TimetableQuery) — with constructor injection and network-scoped keys
 user-invocable: false
 ---
 
@@ -9,57 +9,58 @@ user-invocable: false
 bun ./.claude/hooks/echo_skill_start.ts new-repository
 ```
 
-# New Repository
+# New Repository / Query Adapter
 
-Create a Drizzle repository implementation for a domain aggregate.
+First decide which side the data is on:
+
+| Side  | When | Port shape | Examples |
+|-------|------|------------|----------|
+| **Write** | Users change it through commands; invariants to protect | `<Aggregate>Repository`: `find…` + `save(aggregate)` | `UserRepository`, `SavedJourneysRepository` |
+| **Read**  | Imported or external data the app only queries | Query port named after what it answers, returns read models or entities, **no save** | `StationDirectory`, `LineCatalog`, `TimetableQuery` |
+| **Import**| Replacing a whole network's timetable | one atomic `replace(...)` | `TimetableStore` |
+
+Never add per-entity `save/saveAll/deleteBy…` to a read port: imports go through `TimetableStore`.
 
 ## Location
-`src/adapters/out/persistence/drizzle/repositories/<Aggregate>RepositoryDrizzle.ts`
+`src/adapters/out/persistence/drizzle/repositories/<PortName>Drizzle.ts`
 
-## Template
+## Template (read side)
 
 ```typescript
-import { eq, and } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type * as schema from "../schema";
-import { <aggregate>s } from "../schema";
-import { <Aggregate>Mapper } from "../mappers/<Aggregate>Mapper";
-// Import domain types
+import { stations } from "../schema";
+import { StationMapper } from "../mappers/StationMapper";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
+import type { StationId } from "@/core/domain/station/StationId";
 
-export class <Aggregate>RepositoryDrizzle implements <Aggregate>Repository {
+export class StationDirectoryDrizzle implements StationDirectory {
   constructor(private readonly db: PostgresJsDatabase<typeof schema>) {}
 
-  async findById(id: <Aggregate>Id, feedId: FeedId): Promise<<Aggregate> | null> {
+  async findById(id: StationId): Promise<Station | null> {
     const rows = await this.db
       .select()
-      .from(<aggregate>s)
-      .where(and(eq(<aggregate>s.id, id.value), eq(<aggregate>s.feedId, feedId.value)));
-    return rows[0] ? <Aggregate>Mapper.toDomain(rows[0]) : null;
-  }
-
-  async save(entity: <Aggregate>): Promise<void> {
-    const data = <Aggregate>Mapper.toPersistence(entity);
-    await this.db.insert(<aggregate>s).values(data).onConflictDoNothing();
-  }
-
-  async saveMany(entities: <Aggregate>[], feedId: FeedId): Promise<void> {
-    if (entities.length === 0) return;
-    const data = entities.map((e) => <Aggregate>Mapper.toPersistence(e, feedId.value));
-    await this.db.insert(<aggregate>s).values(data).onConflictDoNothing();
+      .from(stations)
+      .where(and(eq(stations.feedId, id.network.value), eq(stations.id, id.code)));
+    return rows[0] ? StationMapper.toDomain(rows[0]) : null;
   }
 }
 ```
 
 ## Critical Rules
-- Constructor injection: `PostgresJsDatabase<typeof schema>` (enables test DB)
-- Composite PKs: always filter by `(id, feedId)` when querying by ID
-- Use mapper for all domain <-> persistence translation
-- Implement the port interface from `src/core/domain/<aggregate>/<Aggregate>Repository.ts`
+- Constructor injection: `PostgresJsDatabase<typeof schema>` (the transaction-aware db from the container)
+- **Network-scoped keys**: transit tables are keyed by `(feed_id, id)`; `feed_id` holds the network id. Always filter by both, taken from the qualified id (`id.network.value`, `id.code`). Never query by code alone: codes collide across networks.
+- Filtering belongs in SQL (e.g. `TimetableQuery.runsBetween` joins origin and destination stops), not in memory after loading
+- Service activity in SQL must match `Schedule.isActiveOn` (tested against `SCHEDULE_ACTIVITY_CASES`)
+- Use the mapper for all domain <-> persistence translation
+- Write-side `save` replaces the aggregate's rows in one transaction
+- Write-side repositories used by commands also offer `findForChange(id)`: `SELECT … FOR UPDATE` on the aggregate root's row (a row that always exists, e.g. `users`), then load. It only locks inside `TransactionManager.run`; the repo must get `transactionManager.transactionAwareDb()`. Test that a second transaction for the same id waits and another id does not
 
 ## Checklist
-- [ ] Implements domain port interface
-- [ ] Constructor injection of db instance
+- [ ] Right side chosen (write repository vs read query port)
+- [ ] Implements the domain port
+- [ ] Every transit query filters by network + code
 - [ ] Uses mapper for all translations
-- [ ] Handles composite PK correctly
-- [ ] Registered in `src/adapters/container.ts` (instantiate inside `createContainer()` and add to `Container` interface)
-- [ ] Integration test created (see `new-test` skill)
+- [ ] Exposed by `src/adapters/container.ts` typed as the port
+- [ ] Integration test against the real test DB (see `new-test`)

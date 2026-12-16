@@ -4,12 +4,13 @@ import {
   editIgnoringNotModified,
   editSender,
   isNotModifiedError,
-  refreshCallbackData,
   replySender,
 } from "./departureMessage";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { initI18n, getT } from "@/adapters/in/telegram/i18n";
 import type { RetryAttempt } from "@/adapters/in/telegram/LiveRetryScheduler";
-import type { DepartureResult } from "@/core/application/query/SearchNextDepartures";
+import type { DepartureView } from "@/core/application/query/DepartureView";
+import type { DeparturesResult } from "./departureMessage";
 
 beforeAll(async () => {
   await initI18n();
@@ -17,27 +18,28 @@ beforeAll(async () => {
 
 const t = getT("es");
 
-function departure(source: "live" | "scheduled") {
+function departure(source: "live" | "scheduled"): DepartureView {
   return {
-    departureTime: { hours: 14, minutes: 23 },
-    lineName: "3",
+    time: "14:23",
     minutesRemaining: 4,
+    line: { id: "3", key: "metrovalencia:3", color: null },
     headsign: null,
-    lineColor: null,
     durationMinutes: null,
     source,
   };
 }
 
-function makeData(sources: ("live" | "scheduled")[]): DepartureResult {
+function makeData(sources: ("live" | "scheduled")[]): DeparturesResult {
   return {
-    origin: { id: { value: "20" }, name: { value: "Colón" } },
-    destination: { id: { value: "194" }, name: { value: "Xàtiva" } },
+    type: "departures",
+    origin: { id: "20", network: "metrovalencia", name: "Colón" },
+    destination: { id: "194", network: "metrovalencia", name: "Xàtiva" },
     departures: sources.map(departure),
     firstTomorrow: null,
-    routeLineName: null,
+    lineId: null,
+    timezone: "Europe/Madrid",
     searchedAt: new Date(),
-  } as unknown as DepartureResult;
+  };
 }
 
 function makeCtx(overrides: Record<string, unknown> = {}) {
@@ -70,9 +72,9 @@ function makeUseCase(result: unknown) {
 
 async function deliver(
   ctx: ReturnType<typeof makeCtx>,
-  data: DepartureResult,
+  data: DeparturesResult,
   scheduler: ReturnType<typeof makeScheduler>["scheduler"],
-  useCase = makeUseCase({ type: "departures", data }),
+  useCase = makeUseCase(data),
 ) {
   await deliverDepartures(
     ctx as never,
@@ -182,8 +184,37 @@ describe("deliverDepartures", () => {
     expect((ctx.reply.mock.calls[1] as unknown as [string])[0]).not.toContain("💡");
   });
 
-  it("should keep refresh callback data within 64 bytes for the longest real ids", () => {
-    expect(Buffer.byteLength(refreshCallbackData("999", "999"))).toBeLessThanOrEqual(64);
+  it("should keep every callback data within 64 bytes for the longest real qualified ids", () => {
+    // Real Metrovalencia station codes are at most 3 characters.
+    const origin = "metrovalencia:999";
+    const destination = "metrovalencia:998";
+
+    for (const data of [
+      encodeCallback({ type: "refresh", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "return", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "favorite_save", originId: origin, destinationId: destination }),
+      encodeCallback({ type: "favorite_remove", originId: origin, destinationId: destination }),
+    ]) {
+      expect(Buffer.byteLength(data)).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it("should format the updated-at clock in the result's timezone", async () => {
+    const ctx = makeCtx();
+    const { scheduler } = makeScheduler(false);
+    const data = { ...makeData(["live"]), timezone: "Atlantic/Canary" };
+    const updatedAt = new Date("2026-03-18T12:30:00Z");
+
+    await deliverDepartures(
+      ctx as never,
+      { useCase: {} as never, scheduler: scheduler as never },
+      t,
+      data,
+      replySender(ctx as never),
+      updatedAt,
+    );
+
+    expect(replyArgs(ctx)[0]).toContain("12:30");
   });
 
   it("should append the waiting line and start a retry for a scheduled-only result", async () => {
@@ -288,15 +319,12 @@ describe("live retry attempt", () => {
     ctx.api.editMessageText.mock.calls[0] as unknown as [number, number, string, unknown];
 
   it("should edit the message without the waiting line and finish once live data arrives", async () => {
-    const { attempt, ctx, useCase } = await startRetry({
-      type: "departures",
-      data: makeData(["live"]),
-    });
+    const { attempt, ctx, useCase } = await startRetry(makeData(["live"]));
 
     const outcome = await attempt(info(false));
 
     expect(outcome).toBe("done");
-    expect(useCase.execute).toHaveBeenCalledWith("Colón", "Xàtiva", expect.any(Date), {
+    expect(useCase.execute).toHaveBeenCalledWith("20", "194", expect.any(Date), {
       channel: "telegram",
       userId: "u1",
       traceId: "r1",
@@ -309,30 +337,21 @@ describe("live retry attempt", () => {
   });
 
   it("should keep waiting while there is still no live data", async () => {
-    const { attempt, ctx } = await startRetry({
-      type: "departures",
-      data: makeData(["scheduled"]),
-    });
+    const { attempt, ctx } = await startRetry(makeData(["scheduled"]));
 
     expect(await attempt(info(false))).toBe("pending");
     expect(edited(ctx)[2]).toContain("⏳");
   });
 
   it("should drop the waiting line on the last attempt", async () => {
-    const { attempt, ctx } = await startRetry({
-      type: "departures",
-      data: makeData(["scheduled"]),
-    });
+    const { attempt, ctx } = await startRetry(makeData(["scheduled"]));
 
     expect(await attempt(info(true))).toBe("done");
     expect(edited(ctx)[2]).not.toContain("⏳");
   });
 
   it("should not edit when a newer search cancelled the retry", async () => {
-    const { attempt, ctx } = await startRetry({
-      type: "departures",
-      data: makeData(["live"]),
-    });
+    const { attempt, ctx } = await startRetry(makeData(["live"]));
 
     expect(await attempt(info(false, true))).toBe("done");
     expect(ctx.api.editMessageText).not.toHaveBeenCalled();
@@ -353,10 +372,7 @@ describe("live retry attempt", () => {
         ),
       },
     });
-    const { attempt } = await startRetry(
-      { type: "departures", data: makeData(["scheduled"]) },
-      ctx,
-    );
+    const { attempt } = await startRetry(makeData(["scheduled"]), ctx);
 
     expect(await attempt(info(false))).toBe("pending");
   });
@@ -365,7 +381,7 @@ describe("live retry attempt", () => {
     const ctx = makeCtx({
       api: { editMessageText: mock(() => Promise.reject(new Error("message to edit not found"))) },
     });
-    const { attempt } = await startRetry({ type: "departures", data: makeData(["live"]) }, ctx);
+    const { attempt } = await startRetry(makeData(["live"]), ctx);
 
     expect(attempt(info(false))).rejects.toThrow("message to edit not found");
   });

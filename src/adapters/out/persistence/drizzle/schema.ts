@@ -14,6 +14,9 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 
+// Every `feed_id` column below holds the network id (`metrovalencia`): the physical name predates
+// networks. `id` columns hold the network's own code; the domain ids are `<feed_id>:<id>`.
+
 // Stations and Bus Stops (generalized as 'stations' to match domain aggregate)
 export const stations = pgTable(
   "stations",

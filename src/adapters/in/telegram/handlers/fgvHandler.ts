@@ -4,7 +4,7 @@ import type {
   LiveRouteHealth,
   LiveRouteMode,
   LiveRouteStatus,
-} from "@/core/application/live/LiveRouteControl";
+} from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 
 const MODES: readonly LiveRouteMode[] = ["direct", "proxy", "auto"];
 const USAGE = "Uso: /fgv  |  /fgv route direct|proxy|auto";

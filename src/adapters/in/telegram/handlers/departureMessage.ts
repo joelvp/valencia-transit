@@ -1,29 +1,30 @@
 import { InlineKeyboard } from "grammy";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type {
-  DepartureResult,
-  SearchNextDepartures,
-} from "@/core/application/query/SearchNextDepartures";
+  GetNextDepartures,
+  GetNextDeparturesResult,
+} from "@/core/application/query/GetNextDepartures";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { formatDepartures } from "./formatters";
 import { logger } from "@/config/logger";
 
 type Translate = ReturnType<typeof getT>;
 
-const TIMEZONE = "Europe/Madrid";
+export type DeparturesResult = Extract<GetNextDeparturesResult, { type: "departures" }>;
 
-export interface DepartureView {
+export interface MessageView {
   text: string;
   reply_markup: InlineKeyboard;
 }
 
 /** Sends the view and returns the id of the message that carries it, when known. */
-export type ViewSender = (view: DepartureView) => Promise<number | undefined>;
+export type ViewSender = (view: MessageView) => Promise<number | undefined>;
 
 export interface DeliveryDeps {
-  useCase: SearchNextDepartures;
+  useCase: GetNextDepartures;
   scheduler: LiveRetryScheduler;
   /** Whether the user saved this journey; absent means never. */
   isFavorite?: (userId: string, originId: string, destinationId: string) => Promise<boolean>;
@@ -36,18 +37,6 @@ export interface SavedState {
   suggestFavorite: boolean;
 }
 
-export const returnCallbackData = (originId: string, destinationId: string): string =>
-  `rv|${originId}|${destinationId}`;
-
-export const refreshCallbackData = (originId: string, destinationId: string): string =>
-  `rf|${originId}|${destinationId}`;
-
-export const favoriteCallbackData = (
-  action: "s" | "r",
-  originId: string,
-  destinationId: string,
-): string => `fv|${action}|${originId}|${destinationId}`;
-
 /** Refresh + return, then save/saved; tapping the favourite button toggles it. */
 export function resultKeyboard(
   t: Translate,
@@ -56,18 +45,23 @@ export function resultKeyboard(
   isFavorite: boolean,
 ): InlineKeyboard {
   return new InlineKeyboard()
-    .text(t("refreshButton"), refreshCallbackData(originId, destinationId))
-    .text(t("returnButton"), returnCallbackData(originId, destinationId))
+    .text(t("refreshButton"), encodeCallback({ type: "refresh", originId, destinationId }))
+    .text(t("returnButton"), encodeCallback({ type: "return", originId, destinationId }))
     .row()
     .text(
       isFavorite ? t("savedButton") : t("saveButton"),
-      favoriteCallbackData(isFavorite ? "r" : "s", originId, destinationId),
+      encodeCallback({
+        type: isFavorite ? "favorite_remove" : "favorite_save",
+        originId,
+        destinationId,
+      }),
     );
 }
 
-function formatClock(date: Date): string {
+/** The clock the user reads is the network's own. */
+function formatClock(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("es-ES", {
-    timeZone: TIMEZONE,
+    timeZone,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -76,30 +70,26 @@ function formatClock(date: Date): string {
 
 function buildView(
   t: Translate,
-  data: DepartureResult,
+  data: DeparturesResult,
   options: { updatedAt?: Date; waiting: boolean; isFavorite: boolean; suggestFavorite?: boolean },
-): DepartureView {
+): MessageView {
   const parts = [
     formatDepartures(
       t,
-      data.origin.name.value,
-      data.destination.name.value,
+      data.origin.name,
+      data.destination.name,
       data.departures,
       data.firstTomorrow,
-      data.routeLineName,
+      data.lineId,
     ),
   ];
-  if (options.updatedAt) parts.push(t("updatedAt", { time: formatClock(options.updatedAt) }));
+  if (options.updatedAt)
+    parts.push(t("updatedAt", { time: formatClock(options.updatedAt, data.timezone) }));
   if (options.waiting) parts.push(t("waitingLive"));
   if (options.suggestFavorite) parts.push(t("suggestFavorite"));
   return {
     text: parts.join("\n\n"),
-    reply_markup: resultKeyboard(
-      t,
-      data.origin.id.value,
-      data.destination.id.value,
-      options.isFavorite,
-    ),
+    reply_markup: resultKeyboard(t, data.origin.id, data.destination.id, options.isFavorite),
   };
 }
 
@@ -140,7 +130,7 @@ export async function deliverDepartures(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
   t: Translate,
-  data: DepartureResult,
+  data: DeparturesResult,
   send: ViewSender,
   updatedAt?: Date,
   saved?: SavedState,
@@ -148,7 +138,7 @@ export async function deliverDepartures(
   const chatId = ctx.chat?.id ?? 0;
   const scheduledOnly =
     data.departures.length > 0 && data.departures.every((d) => d.source === "scheduled");
-  const waiting = scheduledOnly && (await deps.scheduler.canStart(data.origin.id.value));
+  const waiting = scheduledOnly && (await deps.scheduler.canStart(data.origin.id));
 
   const state = saved ?? {
     isFavorite: await lookUpFavorite(ctx, deps, data),
@@ -180,11 +170,11 @@ export async function recordSearch(
 async function lookUpFavorite(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
-  data: DepartureResult,
+  data: DeparturesResult,
 ): Promise<boolean> {
   if (!deps.isFavorite) return false;
   try {
-    return await deps.isFavorite(ctx.userId, data.origin.id.value, data.destination.id.value);
+    return await deps.isFavorite(ctx.userId, data.origin.id, data.destination.id);
   } catch (err) {
     logger.warn({ err }, "Favourite lookup failed, showing the result as not saved");
     return false;
@@ -195,23 +185,22 @@ async function retryOnce(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
   t: Translate,
-  previous: DepartureResult,
+  previous: DeparturesResult,
   messageId: number,
   info: { isLast: boolean; isCancelled: () => boolean },
 ): Promise<"pending" | "done"> {
   const result = await deps.useCase.execute(
-    previous.origin.name.value,
-    previous.destination.name.value,
+    previous.origin.id,
+    previous.destination.id,
     new Date(),
     { ...usageContext(ctx), mode: "auto_refresh" },
   );
   if (result.type !== "departures" || info.isCancelled()) return "done";
 
-  const { data } = result;
-  const hasLive = data.departures.some((d) => d.source === "live");
-  const waiting = !hasLive && data.departures.length > 0 && !info.isLast;
-  const isFavorite = await lookUpFavorite(ctx, deps, data);
-  const view = buildView(t, data, { updatedAt: new Date(), waiting, isFavorite });
+  const hasLive = result.departures.some((d) => d.source === "live");
+  const waiting = !hasLive && result.departures.length > 0 && !info.isLast;
+  const isFavorite = await lookUpFavorite(ctx, deps, result);
+  const view = buildView(t, result, { updatedAt: new Date(), waiting, isFavorite });
 
   await editIgnoringNotModified(() =>
     ctx.api.editMessageText(ctx.chat?.id ?? 0, messageId, view.text, {

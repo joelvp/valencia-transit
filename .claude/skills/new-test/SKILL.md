@@ -42,7 +42,7 @@ Determine test type based on the source file location:
 - **Use case + real adapters + real DB**, no entry point
 - Test the use case with all its real dependencies wired together
 - Happy path + unhappy paths (not found, validation errors, domain violations)
-- **Seed data via repositories directly** — call `repository.save(entity, feedId)` in `beforeEach`. Never use another use case (e.g. `ImportTransitData` + ZIP) to seed data unless the use case under test is specifically about importing. Using a use case to seed data creates a hidden dependency: if the importer breaks, the unrelated test breaks too.
+- **Seed data via the store/repository directly** — transit data through `timetableStore.replace(timetable, lines)` (see `tests/helpers/`), write-side aggregates through `repository.save(aggregate)`, in `beforeEach`. Build ids with `StationId.of(network, code)`. Never use another use case (e.g. `ImportTransitData` + ZIP) to seed data unless the use case under test is specifically about importing. Using a use case to seed data creates a hidden dependency: if the importer breaks, the unrelated test breaks too.
 - Use `clearDatabase(container.db)` (not `clearTables`) — component tests touch multiple aggregates
 - Clean in **both** `beforeEach` (clean slate before each test) **and** `afterAll` (avoid leaving dirty DB after the last test)
 
@@ -98,7 +98,7 @@ DB tests always run against the dedicated test container (`postgres-test`, `:543
 import { createContainer, type Container } from "@/adapters/container";
 import { clearTables } from "tests/helpers/db";
 
-describe("StationRepositoryDrizzle", () => {
+describe("StationDirectoryDrizzle", () => {
   let container: Container;
 
   beforeAll(() => {
@@ -114,7 +114,7 @@ describe("StationRepositoryDrizzle", () => {
   });
 
   it("should save and retrieve a station", async () => {
-    const repo = new StationRepositoryDrizzle(container.db);
+    const directory = new StationDirectoryDrizzle(container.db);
     // Arrange + Act + Assert inside the test
   });
 });
@@ -127,14 +127,17 @@ describe("StationRepositoryDrizzle", () => {
 ```typescript
 import { describe, it, expect, mock } from "bun:test";
 
-const mockRepo: StationRepository = {
+const mockDirectory: StationDirectory = {
   findById: mock(() => Promise.resolve(null)),
+  findByName: mock(() => Promise.resolve([])),
+  searchByName: mock(() => Promise.resolve([])),
   findAll: mock(() => Promise.resolve([])),
-  save: mock(() => Promise.resolve()),
-  saveMany: mock(() => Promise.resolve()),
+  findByNetwork: mock(() => Promise.resolve([])),
 };
 
-const useCase = new SearchNextDepartures(mockRepo, mockLineRepo, mockTripRepo);
+const useCase = new GetNextDepartures(
+  mockDirectory, mockLineCatalog, mockTimetableQuery, networkCatalog, mockEventBus, mockLiveProvider,
+);
 ```
 
 ### Driving adapters — mock use cases

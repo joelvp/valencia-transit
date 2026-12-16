@@ -1,19 +1,14 @@
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
+import type { ActionOf } from "@/adapters/in/telegram/callbackData";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
-import {
-  deliverDepartures,
-  editIgnoringNotModified,
-  editSender,
-  type DeliveryDeps,
-} from "./departureMessage";
-import { formatNoMoreToday } from "./formatters";
+import type { DeliveryDeps } from "./departureMessage";
+import { deliverOutcome, editOutcome } from "./searchOutcome";
 
 export interface RefreshSupport {
   scheduler: LiveRetryScheduler;
-  stationNameOf: (stationId: string) => Promise<string | null>;
 }
 
 const DEBOUNCE_MS = 5_000;
@@ -30,19 +25,16 @@ export function createRefreshDebounce(): (key: string) => boolean {
   };
 }
 
-/** Callback data: rf|<originId>|<destinationId>. */
 export async function handleRefreshCallback(
   ctx: ExtendedContext,
-  data: string,
+  { originId, destinationId }: ActionOf<"refresh">,
   deps: DeliveryDeps,
-  refresh: RefreshSupport,
   isDebounced: (key: string) => boolean,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const [, originId, destinationId] = data.split("|");
   const chatId = ctx.chat?.id ?? 0;
   const messageId = ctx.callbackQuery?.message?.message_id;
-  if (!originId || !destinationId || messageId === undefined) {
+  if (messageId === undefined) {
     await ctx.answerCallbackQuery({ text: t("errInvalidData") });
     return;
   }
@@ -53,33 +45,15 @@ export async function handleRefreshCallback(
 
   deps.scheduler.cancel(chatId);
   try {
-    const [originName, destinationName] = await Promise.all([
-      refresh.stationNameOf(originId),
-      refresh.stationNameOf(destinationId),
-    ]);
-    if (!originName || !destinationName) {
-      await ctx.answerCallbackQuery({ text: t("errInvalidData") });
-      return;
-    }
-
-    const result = await deps.useCase.execute(originName, destinationName, new Date(), {
+    const result = await deps.useCase.execute(originId, destinationId, new Date(), {
       ...usageContext(ctx),
       mode: "refresh",
     });
     await ctx.answerCallbackQuery();
-
-    if (result.type === "departures") {
-      await deliverDepartures(ctx, deps, t, result.data, editSender(ctx), new Date());
-    } else if (result.type === "no_more_today") {
-      const text = formatNoMoreToday(
-        t,
-        result.origin.name.value,
-        result.destination.name.value,
-        result.firstTomorrow,
-        result.routeLineName,
-      );
-      await editIgnoringNotModified(() => ctx.editMessageText(text, { parse_mode: "HTML" }));
-    }
+    await deliverOutcome(ctx, deps, t, result, editOutcome(ctx), {
+      record: false,
+      updatedAt: new Date(),
+    });
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Refresh — error");
     await ctx.answerCallbackQuery({ text: t("errUnknown") }).catch(() => undefined);

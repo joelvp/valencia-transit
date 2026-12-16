@@ -5,13 +5,13 @@ export class TransitDataImported extends ApplicationEvent {
   readonly eventName = ApplicationEventType.TRANSIT_DATA_IMPORTED;
 
   constructor(
-    readonly feedId: string,
+    readonly network: string,
     readonly stationsCount: number,
     readonly linesCount: number,
     readonly schedulesCount: number,
     readonly tripsCount: number,
     traceId?: string,
   ) {
-    super(feedId, "feed", traceId);
+    super(network, "network", traceId);
   }
 }

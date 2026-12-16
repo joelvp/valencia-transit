@@ -1,23 +1,17 @@
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { RouteRepository } from "@/core/domain/route/RouteRepository";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
-import type { TripRepository } from "@/core/domain/trip/TripRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
-import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
-import type { GtfsData } from "@/core/domain/shared/GtfsData";
 import { TransitDataImported } from "@/core/application/event/TransitDataImported";
-import { BuildLines } from "@/core/domain/line/BuildLines";
-import { DeduplicateTrips } from "@/core/domain/trip/DeduplicateTrips";
+import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
 import { DeriveStationTransportTypes } from "@/core/domain/station/DeriveStationTransportTypes";
-import type { Line } from "@/core/domain/line/Line";
-import type { Trip } from "@/core/domain/trip/Trip";
+import { BuildLines } from "@/core/domain/timetable/BuildLines";
+import { DeduplicateTrips } from "@/core/domain/timetable/DeduplicateTrips";
+import type { NetworkTimetable } from "@/core/domain/timetable/NetworkTimetable";
+import type { TimetableStore } from "@/core/domain/timetable/TimetableStore";
 import { createLogger } from "@/config/logger";
 
 const log = createLogger("ImportTransitData");
 
 export interface ImportSummary {
-  feedId: string;
+  network: string;
   stationsImported: number;
   routesImported: number;
   linesImported: number;
@@ -25,93 +19,58 @@ export interface ImportSummary {
   tripsImported: number;
 }
 
+export type ImportTransitDataResult =
+  | { type: "imported"; summary: ImportSummary }
+  | { type: "unknown_network"; network: string };
+
 export class ImportTransitData {
   constructor(
-    private readonly stationRepository: StationRepository,
-    private readonly routeRepository: RouteRepository,
-    private readonly lineRepository: LineRepository,
-    private readonly scheduleRepository: ScheduleRepository,
-    private readonly tripRepository: TripRepository,
+    private readonly timetableStore: TimetableStore,
+    private readonly networkCatalog: NetworkCatalog,
     private readonly eventBus: EventBus,
-    private readonly transactionManager: TransactionManager,
   ) {}
 
-  async execute(data: GtfsData, feedId: string): Promise<ImportSummary> {
-    log.info({ feedId }, "Starting import");
+  async execute(timetable: NetworkTimetable): Promise<ImportTransitDataResult> {
+    const network = timetable.network.value;
+    if (!this.networkCatalog.find(timetable.network)) return { type: "unknown_network", network };
+    log.info({ network }, "Starting import");
 
-    const trips = DeduplicateTrips.removeTruncatedCopies(data.trips);
-    const duplicatesRemoved = data.trips.length - trips.length;
+    const trips = DeduplicateTrips.removeTruncatedCopies(timetable.trips);
+    const duplicatesRemoved = timetable.trips.length - trips.length;
     if (duplicatesRemoved > 0) {
       log.info({ duplicatesRemoved }, "Dropped truncated duplicate trips");
     }
 
-    const lines = BuildLines.fromRoutesAndTrips(data.routes, trips);
+    const lines = BuildLines.fromRoutesAndTrips(
+      timetable.routes,
+      trips,
+      timetable.linePresentation,
+    );
+    const stations = DeriveStationTransportTypes.apply(timetable.stations, lines);
 
-    // All-or-nothing: a failure mid-import rolls back and keeps the previous feed intact.
-    await this.transactionManager.run(() => this.replaceFeedData(data, trips, lines, feedId));
+    await this.timetableStore.replace({ ...timetable, stations, trips }, lines);
 
-    // Published after commit, so subscribers never see a rolled-back import.
+    // Published after the store committed, so subscribers never see a rolled-back import.
     await this.eventBus.publish(
       new TransitDataImported(
-        feedId,
-        data.stations.length,
+        network,
+        stations.length,
         lines.length,
-        data.schedules.length,
+        timetable.schedules.length,
         trips.length,
       ),
     );
 
     return {
-      feedId,
-      stationsImported: data.stations.length,
-      routesImported: data.routes.length,
-      linesImported: lines.length,
-      schedulesImported: data.schedules.length,
-      tripsImported: trips.length,
+      type: "imported",
+      summary: {
+        network,
+        stationsImported: stations.length,
+        routesImported: timetable.routes.length,
+        linesImported: lines.length,
+        schedulesImported: timetable.schedules.length,
+        tripsImported: trips.length,
+      },
     };
-  }
-
-  private async replaceFeedData(
-    data: GtfsData,
-    trips: Trip[],
-    lines: Line[],
-    feedId: string,
-  ): Promise<void> {
-    // Delete in FK-safe order:
-    // trips (cascades passing_times) → routes (cascades route_stations, refs lines) → lines (cascades line_stations) → schedules → stations
-    log.info({ feedId }, "Clearing existing data");
-    await this.tripRepository.deleteByFeedId(feedId);
-    await this.routeRepository.deleteByFeedId(feedId);
-    await this.lineRepository.deleteByFeedId(feedId);
-    await this.scheduleRepository.deleteByFeedId(feedId);
-    await this.stationRepository.deleteByFeedId(feedId);
-
-    // Insert in FK-safe order:
-    // stations → schedules + exceptions → lines → routes + route_stations → trips + passing_times → line_stations
-    log.info({ count: data.stations.length }, "Importing stations");
-    await this.stationRepository.saveAll(data.stations, feedId);
-    log.info("Stations done");
-
-    log.info({ count: data.schedules.length }, "Importing schedules");
-    await this.scheduleRepository.saveAll(data.schedules, feedId);
-    log.info("Schedules done");
-
-    log.info({ count: lines.length }, "Importing lines");
-    await this.lineRepository.saveMany(lines, feedId);
-    log.info("Lines done");
-
-    log.info({ count: data.routes.length }, "Importing routes");
-    await this.routeRepository.saveMany(data.routes, feedId);
-    log.info("Routes done");
-
-    log.info({ count: trips.length }, "Importing trips");
-    await this.tripRepository.saveAll(trips, feedId);
-    log.info("Trips done");
-
-    // Post-process: derive station transport types from lines
-    log.info("Updating station transport types from lines");
-    const transportTypesByStation = DeriveStationTransportTypes.fromLines(lines);
-    await this.stationRepository.updateTransportTypes(transportTypesByStation, feedId);
-    log.info("Station transport types updated");
   }
 }

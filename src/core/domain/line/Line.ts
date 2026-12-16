@@ -1,9 +1,10 @@
 import type { LineId } from "./LineId";
+import type { NetworkId } from "@/core/domain/network/NetworkId";
 import type { LineName } from "./LineName";
 import type { LineStop } from "./LineStop";
 import type { LineColor } from "./LineColor";
 import type { StationId } from "@/core/domain/station/StationId";
-import { TransportType } from "@/core/domain/shared/TransportType";
+import { TransportType } from "@/core/domain/network/TransportType";
 
 export class Line {
   constructor(
@@ -13,6 +14,10 @@ export class Line {
     readonly color: LineColor | null = null,
     readonly transportType: TransportType = TransportType.METRO,
   ) {}
+
+  get network(): NetworkId {
+    return this.id.network;
+  }
 
   getSequence(stationId: StationId): number | undefined {
     const stop = this.stops.find((s) => s.stationId.equals(stationId));

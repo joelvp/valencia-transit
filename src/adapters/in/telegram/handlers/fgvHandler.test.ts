@@ -1,6 +1,9 @@
 import { describe, it, expect, mock } from "bun:test";
 import { fgvHandler } from "./fgvHandler";
-import type { LiveRouteControl, LiveRouteStatus } from "@/core/application/live/LiveRouteControl";
+import type {
+  LiveRouteControl,
+  LiveRouteStatus,
+} from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 
 const STATUS: LiveRouteStatus = {
   current: "proxy",

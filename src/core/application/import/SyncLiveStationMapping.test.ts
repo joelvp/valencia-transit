@@ -1,45 +1,44 @@
+import { TEST_NETWORK } from "@/core/domain/network/TestNetwork";
 import { describe, it, expect, mock } from "bun:test";
 import { SyncLiveStationMapping } from "./SyncLiveStationMapping";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { LiveStationCatalog } from "@/core/domain/shared/LiveStationCatalog";
-import type { LiveStationLinkRepository } from "@/core/domain/shared/LiveStationLinkRepository";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
+import type { LiveStationCatalog } from "@/core/domain/live/LiveStationCatalog";
+import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { LiveStationsSynced } from "@/core/application/event/LiveStationsSynced";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
-import { LiveStation } from "@/core/domain/shared/LiveStation";
-import { LiveStationLink } from "@/core/domain/shared/LiveStationLink";
-import { UnmatchedLiveStationReason } from "@/core/domain/shared/UnmatchedLiveStationReason";
+import { LiveStation } from "@/core/domain/live/LiveStation";
+import { LiveStationLink } from "@/core/domain/live/LiveStationLink";
+import { UnmatchedLiveStationReason } from "@/core/domain/live/UnmatchedLiveStationReason";
 import { NoLiveStationsMatchedError } from "@/core/domain/error/NoLiveStationsMatchedError";
+import { NetworkId } from "@/core/domain/network/NetworkId";
 import { StationId } from "@/core/domain/station/StationId";
 import { Station } from "@/core/domain/station/Station";
 import { StationLocation } from "@/core/domain/station/StationLocation";
 
 const xativa = new StationLocation(39.4667, -0.3775);
 const stations = [
-  Station.create("S1", "Xàtiva", xativa),
-  Station.create("S2", "Colón", new StationLocation(39.4699, -0.3707)),
+  Station.create("test:S1", "Xàtiva", xativa),
+  Station.create("test:S2", "Colón", new StationLocation(39.4699, -0.3707)),
 ];
 
-function makeRepo(): StationRepository {
+function makeRepo(): StationDirectory {
   return {
     findById: mock(() => Promise.resolve(null)),
-    findByName: mock(() => Promise.resolve(null)),
+    findByName: mock(() => Promise.resolve([])),
     searchByName: mock(() => Promise.resolve([])),
     findAll: mock(() => Promise.resolve(stations)),
-    save: mock(() => Promise.resolve()),
-    saveAll: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-    updateTransportTypes: mock(() => Promise.resolve()),
+    findByNetwork: mock(() => Promise.resolve(stations)),
   };
 }
 
 function makeCatalog(liveStations: LiveStation[]): LiveStationCatalog {
-  return { fetchAll: mock(() => Promise.resolve(liveStations)) };
+  return { network: TEST_NETWORK, fetchAll: mock(() => Promise.resolve(liveStations)) };
 }
 
 function makeLinkRepo(): LiveStationLinkRepository {
   return {
-    replaceAll: mock(() => Promise.resolve()),
+    replaceForNetwork: mock(() => Promise.resolve()),
     findLiveId: mock(() => Promise.resolve(null)),
   };
 }
@@ -67,7 +66,7 @@ describe("SyncLiveStationMapping", () => {
     const inside = { value: false };
     const linkRepo = makeLinkRepo();
     let insideAtWrite = false;
-    linkRepo.replaceAll = mock(() => {
+    linkRepo.replaceForNetwork = mock(() => {
       insideAtWrite = inside.value;
       return Promise.resolve();
     });
@@ -85,8 +84,8 @@ describe("SyncLiveStationMapping", () => {
       bus,
     ).execute();
 
-    expect(linkRepo.replaceAll).toHaveBeenCalledWith([
-      new LiveStationLink(new StationId("S1"), "10"),
+    expect(linkRepo.replaceForNetwork).toHaveBeenCalledWith(TEST_NETWORK, [
+      new LiveStationLink(StationId.of(TEST_NETWORK, "S1"), "10"),
     ]);
     expect(insideAtWrite).toBe(true);
     expect(report.mappedCount).toBe(1);
@@ -105,6 +104,33 @@ describe("SyncLiveStationMapping", () => {
     ]).toEqual([1, 1, 1]);
   });
 
+  it("should load only the catalog's network stations and replace only that network", async () => {
+    const other = new NetworkId("other");
+    const directory = makeRepo();
+    const linkRepo = makeLinkRepo();
+    const catalog: LiveStationCatalog = {
+      network: other,
+      fetchAll: mock(() => Promise.resolve([new LiveStation("10", "Xativa", xativa)])),
+    };
+    directory.findByNetwork = mock(() =>
+      Promise.resolve([Station.create("other:S1", "Xàtiva", xativa)]),
+    );
+
+    await new SyncLiveStationMapping(
+      directory,
+      catalog,
+      linkRepo,
+      makeTx({ value: false }),
+      makeBus(),
+    ).execute();
+
+    expect(directory.findByNetwork).toHaveBeenCalledWith(other);
+    expect(directory.findAll).not.toHaveBeenCalled();
+    expect(linkRepo.replaceForNetwork).toHaveBeenCalledWith(other, [
+      new LiveStationLink(StationId.of(other, "S1"), "10"),
+    ]);
+  });
+
   it("should throw and write nothing when no live station matches", async () => {
     const linkRepo = makeLinkRepo();
     const tx = makeTx({ value: false });
@@ -115,7 +141,7 @@ describe("SyncLiveStationMapping", () => {
 
     expect(promise).rejects.toThrow(NoLiveStationsMatchedError);
     await promise.catch(() => {});
-    expect(linkRepo.replaceAll).not.toHaveBeenCalled();
+    expect(linkRepo.replaceForNetwork).not.toHaveBeenCalled();
     expect(tx.run).not.toHaveBeenCalled();
     expect(bus.publish).not.toHaveBeenCalled();
   });
@@ -123,7 +149,10 @@ describe("SyncLiveStationMapping", () => {
   it("should propagate catalog errors and write nothing", async () => {
     const linkRepo = makeLinkRepo();
     const tx = makeTx({ value: false });
-    const catalog: LiveStationCatalog = { fetchAll: mock(() => Promise.reject(new Error("boom"))) };
+    const catalog: LiveStationCatalog = {
+      network: TEST_NETWORK,
+      fetchAll: mock(() => Promise.reject(new Error("boom"))),
+    };
 
     const promise = new SyncLiveStationMapping(
       makeRepo(),
@@ -135,6 +164,6 @@ describe("SyncLiveStationMapping", () => {
 
     expect(promise).rejects.toThrow("boom");
     await promise.catch(() => {});
-    expect(linkRepo.replaceAll).not.toHaveBeenCalled();
+    expect(linkRepo.replaceForNetwork).not.toHaveBeenCalled();
   });
 });

@@ -1,12 +1,14 @@
-import { Route } from "@/core/domain/route/Route.ts";
-import { RouteId } from "@/core/domain/route/RouteId.ts";
-import { RouteStation } from "@/core/domain/route/RouteStation.ts";
-import { LineId } from "@/core/domain/line/LineId.ts";
-import { StationId } from "@/core/domain/station/StationId.ts";
-import { TransportType } from "@/core/domain/shared/TransportType.ts";
+import { Route } from "@/core/domain/timetable/Route";
+import { RouteId } from "@/core/domain/timetable/RouteId";
+import { RouteStation } from "@/core/domain/timetable/RouteStation";
+import { LineId } from "@/core/domain/line/LineId";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+import { StationId } from "@/core/domain/station/StationId";
+import { TransportType } from "@/core/domain/network/TransportType";
 
 type RouteRow = {
   id: string;
+  feedId: string;
   transportType: string;
   lineId: string | null;
 };
@@ -35,25 +37,27 @@ export type RoutePersistenceResult = {
 
 export const RouteMapper = {
   toDomain(row: RouteRow, lineId: string, stationRows: RouteStationRow[]): Route {
+    const network = new NetworkId(row.feedId);
     return new Route(
       new RouteId(row.id),
-      new LineId(row.lineId ?? lineId),
-      stationRows.map((s) => new RouteStation(new StationId(s.stationId))),
+      LineId.of(network, row.lineId ?? lineId),
+      stationRows.map((s) => new RouteStation(StationId.of(network, s.stationId))),
       new TransportType(row.transportType),
     );
   },
 
-  toPersistence(route: Route, feedId: string): RoutePersistenceResult {
+  toPersistence(route: Route): RoutePersistenceResult {
+    const feedId = route.lineId.network.value;
     return {
       route: {
         id: route.id.value,
         feedId,
         transportType: route.transportType.value,
-        lineId: route.lineId.value,
+        lineId: route.lineId.code,
       },
       stations: route.stations.map((s) => ({
         routeId: route.id.value,
-        stationId: s.stationId.value,
+        stationId: s.stationId.code,
         feedId,
       })),
     };

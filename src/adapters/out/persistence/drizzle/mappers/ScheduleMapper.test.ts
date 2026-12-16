@@ -1,10 +1,10 @@
 import { describe, it, expect } from "bun:test";
 import { ScheduleMapper } from "./ScheduleMapper";
-import { Schedule } from "@/core/domain/schedule/Schedule";
-import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
-import { Weekdays } from "@/core/domain/schedule/Weekdays";
-import { DateRange } from "@/core/domain/schedule/DateRange";
-import { ScheduleException } from "@/core/domain/schedule/ScheduleException";
+import { Schedule } from "@/core/domain/timetable/Schedule";
+import { ScheduleId } from "@/core/domain/timetable/ScheduleId";
+import { Weekdays } from "@/core/domain/timetable/Weekdays";
+import { DateRange } from "@/core/domain/timetable/DateRange";
+import { ScheduleException } from "@/core/domain/timetable/ScheduleException";
 
 describe("ScheduleMapper", () => {
   describe("toDomain", () => {

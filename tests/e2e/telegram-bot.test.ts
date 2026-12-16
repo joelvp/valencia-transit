@@ -1,18 +1,17 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
-import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
-import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { clearDatabase } from "../helpers/db";
 import {
   stations,
@@ -24,8 +23,9 @@ import {
   trips,
   passingTimes,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 
 function makeCommandUpdate(text: string, chatId = 1, languageCode?: string): Update {
   return {
@@ -74,7 +74,10 @@ function makeTextUpdate(text: string, chatId = 1): Update {
   };
 }
 
+const CONVERSATION_TTL_MS = 60_000;
+
 describe("TelegramBot E2E", () => {
+  const clock = { now: Date.now() };
   let container: Container;
   let bot: TelegramBot;
   let replies: string[];
@@ -84,24 +87,22 @@ describe("TelegramBot E2E", () => {
     await initI18n();
     container = createContainer();
 
-    const searchNextDepartures = new SearchNextDepartures(
-      container.stationRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+    const getNextDepartures = new GetNextDepartures(
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
     );
-    const findStation = new FindStation(container.stationRepository);
+    const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
     const listLines = new ListLines(
-      container.lineRepository,
-      container.stationRepository,
+      container.lineCatalog,
+      container.stationDirectory,
       container.eventBus,
     );
     const getLineStations = new GetLineStations(
-      container.lineRepository,
-      container.stationRepository,
+      container.lineCatalog,
+      container.stationDirectory,
       container.eventBus,
     );
     const fakeBotInfo = {
@@ -114,27 +115,38 @@ describe("TelegramBot E2E", () => {
       supports_inline_queries: false,
     } as UserFromGetMe;
 
-    const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
-
-    bot = new TelegramBot(
-      "fake-token-for-testing",
-      searchNextDepartures,
-      findStation,
-      listLines,
-      getLineStations,
+    const changeUserLanguage = new ChangeUserLanguage(
+      container.userRepository,
+      container.transactionManager,
       container.eventBus,
-      new IdentifyUser(container.userRepository, container.eventBus),
-      changeUserLanguage,
-      container.publicConfig.contactEmail,
-      {
-        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
-        stationNameOf: async (id) =>
-          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
-      },
-      createFavorites(container),
-      { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
-      { botInfo: fakeBotInfo, disableRateLimit: true },
     );
+
+    bot = new TelegramBot({
+      token: "fake-token-for-testing",
+      useCases: {
+        resolveStation,
+        getNextDepartures,
+        listLines,
+        getLineStations,
+        identifyUser: new IdentifyUser(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
+        changeUserLanguage,
+      },
+      support: {
+        refresh: {
+          scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        },
+        favorites: createFavorites(container),
+      },
+      conversations: new InMemoryConversationStore(CONVERSATION_TTL_MS, () => clock.now),
+      eventBus: container.eventBus,
+      contactEmail: container.publicConfig.contactEmail,
+      admin: { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
+      options: { botInfo: fakeBotInfo, disableRateLimit: true },
+    });
 
     replies = [];
     bot["bot"].api.config.use((_prev, method, payload) => {
@@ -150,7 +162,7 @@ describe("TelegramBot E2E", () => {
     await clearDatabase(container.db);
     replies = [];
     apiCalls = [];
-    clearConversationState(1);
+    clock.now = Date.now();
 
     // Stations: ST1 "Colón", ST2 "Xàtiva", ST3 "Àngel Guimerà"
     await container.db.insert(stations).values([
@@ -176,14 +188,6 @@ describe("TelegramBot E2E", () => {
         name: "Àngel Guimerà",
         latitude: 39.4661,
         longitude: -0.381,
-        transportTypes: ["metro"],
-      },
-      {
-        id: "ST1b",
-        feedId: FEED_ID,
-        name: "Colón",
-        latitude: 39.4683,
-        longitude: -0.3766,
         transportTypes: ["metro"],
       },
     ]);
@@ -224,7 +228,7 @@ describe("TelegramBot E2E", () => {
     ]);
 
     // Madrid civil date, same as departureHandler — the UTC day would flake near midnight.
-    const today = container.serviceCalendar.serviceDateOf(new Date()).value;
+    const today = container.networkCatalog.find(METRO)!.calendar().serviceDateOf(new Date()).value;
     await container.db
       .insert(scheduleExceptions)
       .values([{ scheduleId: "WD", feedId: FEED_ID, date: today, isActive: true }]);
@@ -306,7 +310,7 @@ describe("TelegramBot E2E", () => {
     await bot.handleUpdate(makeCallbackUpdate(button.callback_data));
 
     expect(button.text).toBe("🔄 Actualizar");
-    expect(button.callback_data).toBe("rf|ST2|ST1");
+    expect(button.callback_data).toBe("rf|metrovalencia:ST2|metrovalencia:ST1");
     const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as { text: string };
     expect(edit.text).toContain("Xàtiva → Colón");
     expect(edit.text).toMatch(/🔄 Actualizado \d{2}:\d{2}/);
@@ -320,7 +324,7 @@ describe("TelegramBot E2E", () => {
     };
     const save = sent.reply_markup.inline_keyboard[1]![0]!;
     expect(save.text).toContain("⭐");
-    expect(save.callback_data).toBe("fv|s|ST2|ST1");
+    expect(save.callback_data).toBe("fv|s|metrovalencia:ST2|metrovalencia:ST1");
 
     await bot.handleUpdate(makeCallbackUpdate(save.callback_data));
     const edit = apiCalls.find((c) => c.method === "editMessageReplyMarkup")!.payload as {
@@ -328,7 +332,7 @@ describe("TelegramBot E2E", () => {
     };
     const saved = edit.reply_markup.inline_keyboard[1]![0]!;
     expect(saved.text).toContain("✅");
-    expect(saved.callback_data).toBe("fv|r|ST2|ST1");
+    expect(saved.callback_data).toBe("fv|r|metrovalencia:ST2|metrovalencia:ST1");
 
     apiCalls = [];
     await bot.handleUpdate(makeCommandUpdate("/favoritos"));
@@ -339,7 +343,7 @@ describe("TelegramBot E2E", () => {
     expect(list.text).toContain("Tus favoritos");
     const go = list.reply_markup.inline_keyboard[0]![0]!;
     expect(go.text).toBe("Xàtiva → Colón");
-    expect(go.callback_data).toBe("go|ST2|ST1");
+    expect(go.callback_data).toBe("go|metrovalencia:ST2|metrovalencia:ST1");
 
     apiCalls = [];
     await bot.handleUpdate(makeCallbackUpdate(go.callback_data));
@@ -376,7 +380,7 @@ describe("TelegramBot E2E", () => {
     it("should answer the return button with the reverse journey in a new message", async () => {
       await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
       const back = buttons(sentMessages()[0]!).find((b) => b.callback_data.startsWith("rv|"))!;
-      expect(back.callback_data).toBe("rv|ST2|ST1");
+      expect(back.callback_data).toBe("rv|metrovalencia:ST2|metrovalencia:ST1");
 
       apiCalls = [];
       await bot.handleUpdate(makeCallbackUpdate(back.callback_data));
@@ -387,11 +391,11 @@ describe("TelegramBot E2E", () => {
     });
 
     it("should rename a favourite via the edit submenu and show it in the list and Buscar", async () => {
-      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
+      await saveFavorite("metrovalencia:ST2", "metrovalencia:ST1", "Xàtiva - Colón");
 
       await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
-      await bot.handleUpdate(makeCallbackUpdate("fve|ST2|ST1"));
-      await bot.handleUpdate(makeCallbackUpdate("fvn|ST2|ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fve|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fvn|metrovalencia:ST2|metrovalencia:ST1"));
       apiCalls = [];
       await bot.handleUpdate(makeTextUpdate("Casa"));
 
@@ -403,18 +407,18 @@ describe("TelegramBot E2E", () => {
       await bot.handleUpdate(makeTextUpdate("🔎 Buscar"));
       const search = sentMessages().at(-1)!;
       const go = buttons(search).find((b) => b.text === "⭐ Casa")!;
-      expect(go.callback_data).toBe("go|ST2|ST1");
+      expect(go.callback_data).toBe("go|metrovalencia:ST2|metrovalencia:ST1");
     });
 
     it("should move the second favourite first with the move-up button", async () => {
-      await saveFavorite("ST2", "ST1", "Xàtiva - Colón");
-      await saveFavorite("ST1", "ST2", "Colón - Xàtiva");
+      await saveFavorite("metrovalencia:ST2", "metrovalencia:ST1", "Xàtiva - Colón");
+      await saveFavorite("metrovalencia:ST1", "metrovalencia:ST2", "Colón - Xàtiva");
 
       await bot.handleUpdate(makeCallbackUpdate("fvl|e"));
       const before = buttons(lastEdit()).map((b) => b.text);
       expect(before[0]).toContain("Xàtiva → Colón");
 
-      await bot.handleUpdate(makeCallbackUpdate("fvu|ST1|ST2"));
+      await bot.handleUpdate(makeCallbackUpdate("fvu|metrovalencia:ST1|metrovalencia:ST2"));
 
       const after = buttons(lastEdit()).map((b) => b.text);
       expect(after[0]).toContain("Colón → Xàtiva");
@@ -434,6 +438,47 @@ describe("TelegramBot E2E", () => {
 
     expect(replies).toHaveLength(1);
     expect(replies[0]!).toContain("Desde dónde");
+  });
+
+  describe("conversation TTL", () => {
+    it("should treat a journey typed after the TTL as a fresh message, not as the origin step", async () => {
+      await bot.handleUpdate(makeTextUpdate("🔎 Search"));
+      expect(replies[0]!).toContain("Desde dónde");
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("🚇 <b>Xàtiva → Colón</b>");
+      expect(replies[0]!).not.toContain("Hasta dónde");
+    });
+
+    it("should still use the pending step just before the TTL", async () => {
+      await bot.handleUpdate(makeTextUpdate("🔎 Search"));
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS - 1;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("Hasta dónde");
+      expect(replies[0]!).not.toContain("Próximas salidas");
+    });
+
+    it("should not take a journey typed after the TTL as the favourite name", async () => {
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+      await bot.handleUpdate(makeCallbackUpdate("fv|s|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fve|metrovalencia:ST2|metrovalencia:ST1"));
+      await bot.handleUpdate(makeCallbackUpdate("fvn|metrovalencia:ST2|metrovalencia:ST1"));
+      replies = [];
+
+      clock.now += CONVERSATION_TTL_MS;
+      await bot.handleUpdate(makeTextUpdate("Xàtiva - Colón"));
+
+      expect(replies).toHaveLength(1);
+      expect(replies[0]!).toContain("Próximas salidas");
+    });
   });
 
   it("should start the search flow when the Buscar button is pressed in any language", async () => {

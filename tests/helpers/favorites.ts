@@ -9,14 +9,19 @@ import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 
 export function createFavorites(container: Container): FavoritesSupport {
-  const { savedJourneysRepository: saved, stationRepository: stations, eventBus } = container;
+  const {
+    savedJourneysRepository: saved,
+    stationDirectory: stations,
+    eventBus,
+    transactionManager: tx,
+  } = container;
   return {
-    add: new AddFavoriteJourney(saved, stations, eventBus),
-    remove: new RemoveFavoriteJourney(saved, eventBus),
-    record: new RecordJourneySearch(saved),
+    add: new AddFavoriteJourney(saved, stations, tx, eventBus),
+    remove: new RemoveFavoriteJourney(saved, tx, eventBus),
+    record: new RecordJourneySearch(saved, tx),
     isFavorite: new IsFavoriteJourney(saved),
-    rename: new RenameFavoriteJourney(saved),
-    moveUp: new MoveFavoriteJourneyUp(saved),
+    rename: new RenameFavoriteJourney(saved, tx),
+    moveUp: new MoveFavoriteJourneyUp(saved, tx),
     list: new ListSavedJourneys(saved, stations),
   };
 }

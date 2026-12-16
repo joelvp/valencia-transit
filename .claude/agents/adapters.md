@@ -1,6 +1,6 @@
 ---
 name: adapters
-description: Adapters expert for Valencia Transit. Handles both Primary (Delivery/In: Telegram, REST, CLI) and Secondary (Persistence/Out: Drizzle ORM, GTFS import) adapters. Use when working with database, external APIs, UI, controllers, handlers, or dependency wiring in the container.
+description: Adapters expert for Valencia Transit. Handles both Primary (Delivery/In: Telegram, REST, CLI) and Secondary (Persistence/Out: Drizzle ORM, GTFS import, live providers) adapters. Use when working with database, external APIs, UI, controllers, handlers, or dependency wiring in the container.
 model: sonnet
 memory: project
 tools:
@@ -16,6 +16,7 @@ skills:
   - new-repository
   - gtfs-import
   - new-handler
+  - new-network
 ---
 
 > Follow `.claude/rules/token-efficiency.md` for mandatory token efficiency rules.
@@ -34,7 +35,7 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 - Create domain-to-persistence mappers
 - GTFS import pipeline and ETL
 - Implement event-bus adapters (`src/adapters/out/event-bus/`)
-- Wire dependencies in the composition root (`src/adapters/container.ts`)
+- Wire infrastructure in `src/adapters/container.ts` (ports only); use cases are built in `src/main.ts` and scripts
 
 ## Skill Routing
 
@@ -45,6 +46,7 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 | Domain-to-persistence mapper | `new-mapper` |
 | New repository implementation | `new-repository` |
 | GTFS import or ETL pipeline | `gtfs-import` |
+| New network, operator, city or live data source | `new-network` |
 
 ## Migration Rules — CRITICAL
 
@@ -58,11 +60,23 @@ You are the Delivery and Persistence specialist for Valencia Transit. You handle
 
 ## Key Rules
 - Schema is domain-driven, NOT GTFS-mirrored
-- All domain tables use composite PKs: `(id, feedId)`
+- **Networks**: transit tables use composite PKs `(id, feed_id)`; `feed_id` holds the network id (physical name kept). Domain ids are network-qualified (`StationId.of(network, code)`, serialised `"metrovalencia:123"`); every query filters by network + code
+- **Read vs write**: transit data is read through query ports (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by `TimetableStore.replace` (one transaction per network). Write-side repositories exist only for user aggregates (`UserRepository`, `SavedJourneysRepository`)
+- Filter in SQL, not in memory; service activity in SQL mirrors `Schedule.isActiveOn` (tested with `SCHEDULE_ACTIVITY_CASES`)
+- Networks are declared in public config (`networks`: id, name, timezone) and exposed through `NetworkCatalog`
+- Source formats (GTFS, FGV API…) stay inside their adapter folder; nothing source-specific in `core/`
+- **Live data per network**: `LiveDepartureProviderRegistry` maps network id → provider (FGV under `liveDepartures.network`); unregistered networks get `[]`. Live station links are replaced per network (`replaceForNetwork`). Provider ops such as FGV's `LiveRouteControl` live in the provider folder (`provider-fgv/`), not in `core/`
 - Repositories take `PostgresJsDatabase<typeof schema>` via constructor injection
 - Mappers have `toDomain()` and `toPersistence()` static methods
 - NEVER derive domain types from Drizzle (`typeof table.$inferSelect` is WRONG)
-- Import strategy is idempotent: truncate + re-insert
+- Import strategy is idempotent per network: delete the network + re-insert
+
+## Primary Adapters (Telegram today, web next)
+- Interface-agnostic core: use cases take ids and return plain views/result unions; ESLint forbids `grammy` and `@/adapters/**` in `core/`. Interface state (e.g. a chat's conversation step) stays in its adapter
+- Telegram `callback_data` only through `src/adapters/in/telegram/callbackData.ts` (typed union, 64-byte check, wire format frozen); `handlers/callbackHandler.ts` is one exhaustive switch
+- Conversation steps through the injected `ConversationStore` (in-memory with TTL; a Postgres one if the bot ever runs multi-instance)
+- `TelegramBot` takes one deps object; presentation (keyboards, texts) in `*Message.ts` modules
+- Details: `new-handler` skill
 
 ## Domain Model (Route vs Line)
 
@@ -86,10 +100,7 @@ Two distinct concepts — do not confuse them:
 - Keep canonical routes: those with ≥ 15% of the max trip count in the group
 - For each station: count % of total line trips that serve it — keep if ≥ 15%
 - Order by the longest canonical trip as sequence reference
-- Colors are hardcoded per line — do NOT derive from GTFS `route_color` (unreliable: shared track segments get adjacent line's color)
-
-### Hardcoded line colors (MetroValencia)
-`1=FEC601` `2=E60096` `3=DD052C` `4=014A99` `5=008F71` `6=8884BF` `7=F28D01` `8=82CEE6` `9=B8804F` `10=B7DD79`
+- Colours: the per-network override table in `src/adapters/out/transit-data/gtfs/` wins, then `route_color`, else none. Metrovalencia is fully overridden — its `route_color` is unreliable (shared track segments get the adjacent line's colour)
 
 ## Key Paths
 - Primary Adapters: `src/adapters/in/<type>/` (e.g., telegram, rest, cli)

@@ -4,7 +4,8 @@ import type { EventBus } from "@/core/application/event/EventBus";
 import type { ListLines } from "@/core/application/query/ListLines";
 import { getT } from "@/adapters/in/telegram/i18n";
 import { menuActionOf } from "@/adapters/in/telegram/mainMenu";
-import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
+import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
+import { encodeCallback, type ActionOf } from "@/adapters/in/telegram/callbackData";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { favoritesHandler, type FavoritesSupport } from "./favoriteHandler";
 import { lineHandler } from "./lineHandler";
@@ -19,6 +20,7 @@ export interface MenuDeps {
   listLines: ListLines;
   eventBus: EventBus;
   contactEmail: string;
+  conversations: ConversationStore;
 }
 
 async function settingsScreen(ctx: ExtendedContext): Promise<void> {
@@ -26,9 +28,9 @@ async function settingsScreen(ctx: ExtendedContext): Promise<void> {
   await ctx.reply(t("settingsTitle"), {
     parse_mode: "HTML",
     reply_markup: new InlineKeyboard()
-      .text(t("settingsLanguage"), "set|lang")
-      .text(t("settingsPrivacy"), "set|privacy")
-      .text(t("settingsHelp"), "set|help"),
+      .text(t("settingsLanguage"), encodeCallback({ type: "settings", screen: "lang" }))
+      .text(t("settingsPrivacy"), encodeCallback({ type: "settings", screen: "privacy" }))
+      .text(t("settingsHelp"), encodeCallback({ type: "settings", screen: "help" })),
   });
 }
 
@@ -38,11 +40,11 @@ export function menuHandler(deps: MenuDeps) {
   const lines = lineHandler(deps.listLines);
   return async (ctx: ExtendedContext): Promise<void> => {
     const chatId = ctx.chat?.id ?? 0;
-    clearConversationState(chatId);
+    deps.conversations.clear(chatId);
     deps.scheduler.cancel(chatId);
     switch (menuActionOf(ctx.message?.text)) {
       case "search":
-        return startSearchFlow(ctx, deps.favorites);
+        return startSearchFlow(ctx, deps.favorites, deps.conversations);
       case "favorites":
         return favorites(ctx);
       case "lines":
@@ -53,20 +55,15 @@ export function menuHandler(deps: MenuDeps) {
   };
 }
 
-/** Callback data: set|lang, set|privacy or set|help, from the settings screen. */
+/** Buttons of the settings screen. */
 export function settingsCallbackHandler(eventBus: EventBus, contactEmail: string) {
-  const screens: Record<string, (ctx: ExtendedContext) => Promise<void>> = {
+  const screens: Record<ActionOf<"settings">["screen"], (ctx: ExtendedContext) => Promise<void>> = {
     lang: languageHandler(),
     privacy: privacyHandler(contactEmail, eventBus),
     help: helpHandler(eventBus),
   };
-  return async (ctx: ExtendedContext): Promise<void> => {
-    const screen = screens[ctx.callbackQuery?.data?.split("|")[1] ?? ""];
-    if (!screen) {
-      await ctx.answerCallbackQuery({ text: getT(ctx.lang)("errInvalidData") });
-      return;
-    }
+  return async (ctx: ExtendedContext, { screen }: ActionOf<"settings">): Promise<void> => {
     await ctx.answerCallbackQuery();
-    await screen(ctx);
+    await screens[screen](ctx);
   };
 }

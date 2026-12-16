@@ -17,8 +17,8 @@ const log = createLogger("test-stations");
 const container = createContainer();
 
 const useCase = new ListLines(
-  container.lineRepository,
-  container.stationRepository,
+  container.lineCatalog,
+  container.stationDirectory,
   container.eventBus,
 );
 const result = await useCase.execute({ channel: "cli" });

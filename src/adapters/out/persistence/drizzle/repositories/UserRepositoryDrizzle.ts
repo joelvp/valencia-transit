@@ -30,6 +30,10 @@ export class UserRepositoryDrizzle implements UserRepository {
     return this.findWhere(eq(users.id, id.value));
   }
 
+  async findForChange(id: UserId): Promise<User | null> {
+    return this.findWhere(eq(users.id, id.value), { lock: true });
+  }
+
   async save(user: User): Promise<User> {
     const { user: userRow, identities } = UserMapper.toPersistence(user);
     try {
@@ -64,12 +68,16 @@ export class UserRepositoryDrizzle implements UserRepository {
   }
 
 
-  private async findWhere(condition: ReturnType<typeof eq>): Promise<User | null> {
-    const rows = await this.db
+  private async findWhere(
+    condition: ReturnType<typeof eq>,
+    { lock = false } = {},
+  ): Promise<User | null> {
+    const query = this.db
       .select({ user: users, identity: userIdentities })
       .from(users)
       .innerJoin(userIdentities, eq(userIdentities.userId, users.id))
       .where(condition);
+    const rows = await (lock ? query.for("update", { of: users }) : query);
     if (rows.length === 0) return null;
     return UserMapper.toDomain(
       rows[0]!.user,

@@ -1,18 +1,17 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
-import { clearConversationState } from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
-import { StationId } from "@/core/domain/station/StationId";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import {
   FgvApiClient,
@@ -30,8 +29,9 @@ import {
   passingTimes,
   fgvStationIds,
 } from "@/adapters/out/persistence/drizzle/schema";
+import { METRO } from "tests/helpers/network";
 
-const FEED_ID = "FV1";
+const FEED_ID = "metrovalencia";
 const LINK_FEED_ID = "metrovalencia";
 
 function makeCommandUpdate(text: string, chatId = 1): Update {
@@ -60,6 +60,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
     container = createContainer();
 
     const provider = new LiveDepartureProviderFgv(
+      METRO,
       container.liveStationLinkRepository,
       new FgvApiClient(
         (url, init) => {
@@ -70,14 +71,12 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         50,
       ),
     );
-    const searchNextDepartures = new SearchNextDepartures(
-      container.stationRepository,
-      container.lineRepository,
-      container.scheduleRepository,
-      container.tripRepository,
-      container.routeRepository,
+    const getNextDepartures = new GetNextDepartures(
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
       container.eventBus,
-      container.serviceCalendar,
       provider,
     );
     const fakeBotInfo = {
@@ -90,29 +89,44 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
       supports_inline_queries: false,
     } as UserFromGetMe;
 
-    bot = new TelegramBot(
-      "fake-token-for-testing",
-      searchNextDepartures,
-      new FindStation(container.stationRepository),
-      new ListLines(container.lineRepository, container.stationRepository, container.eventBus),
-      new GetLineStations(
-        container.lineRepository,
-        container.stationRepository,
-        container.eventBus,
-      ),
-      container.eventBus,
-      new IdentifyUser(container.userRepository, container.eventBus),
-      new ChangeUserLanguage(container.userRepository, container.eventBus),
-      container.publicConfig.contactEmail,
-      {
-        scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
-        stationNameOf: async (id) =>
-          (await container.stationRepository.findById(new StationId(id)))?.name.value ?? null,
+    bot = new TelegramBot({
+      token: "fake-token-for-testing",
+      useCases: {
+        resolveStation: new ResolveStation(container.stationDirectory, container.eventBus),
+        getNextDepartures,
+        listLines: new ListLines(
+          container.lineCatalog,
+          container.stationDirectory,
+          container.eventBus,
+        ),
+        getLineStations: new GetLineStations(
+          container.lineCatalog,
+          container.stationDirectory,
+          container.eventBus,
+        ),
+        identifyUser: new IdentifyUser(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
+        changeUserLanguage: new ChangeUserLanguage(
+          container.userRepository,
+          container.transactionManager,
+          container.eventBus,
+        ),
       },
-      createFavorites(container),
-      { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
-      { botInfo: fakeBotInfo, disableRateLimit: true },
-    );
+      support: {
+        refresh: {
+          scheduler: new LiveRetryScheduler(container.publicConfig.liveRetry, async () => false),
+        },
+        favorites: createFavorites(container),
+      },
+      conversations: new InMemoryConversationStore(60_000),
+      eventBus: container.eventBus,
+      contactEmail: container.publicConfig.contactEmail,
+      admin: { chatId: "999", liveRoute: undefined, timezone: "Europe/Madrid" },
+      options: { botInfo: fakeBotInfo, disableRateLimit: true },
+    });
 
     bot["bot"].api.config.use((_prev, method, payload) => {
       if (method === "sendMessage") {
@@ -126,7 +140,6 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
     await clearDatabase(container.db);
     replies = [];
     fgvCalls = 0;
-    clearConversationState(1);
 
     await container.db.insert(stations).values([
       {
@@ -173,7 +186,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         endDate: "2099-12-31",
       },
     ]);
-    const today = container.serviceCalendar.serviceDateOf(new Date()).value;
+    const today = container.networkCatalog.find(METRO)!.calendar().serviceDateOf(new Date()).value;
     await container.db
       .insert(scheduleExceptions)
       .values([{ scheduleId: "WD", feedId: FEED_ID, date: today, isActive: true }]);

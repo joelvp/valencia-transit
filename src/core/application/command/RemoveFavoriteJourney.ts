@@ -1,7 +1,8 @@
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { UserId } from "@/core/domain/user/UserId";
-import { StationId } from "@/core/domain/station/StationId";
+import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
+import { changeSavedJourneys } from "./changeSavedJourneys";
 import { Journey } from "@/core/domain/journey/Journey";
 
 export type RemoveFavoriteJourneyResult = { status: "removed" | "not_saved" };
@@ -9,6 +10,7 @@ export type RemoveFavoriteJourneyResult = { status: "removed" | "not_saved" };
 export class RemoveFavoriteJourney {
   constructor(
     private readonly savedJourneysRepository: SavedJourneysRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly eventBus: EventBus,
   ) {}
 
@@ -18,20 +20,23 @@ export class RemoveFavoriteJourney {
     destinationId: string,
     traceId?: string,
   ): Promise<RemoveFavoriteJourneyResult> {
-    // Same station can never be saved, so it is simply not a favorite.
-    if (originId === destinationId) return { status: "not_saved" };
+    // A malformed or same-station journey can never be saved, so it is simply not a favorite.
+    const journey = Journey.tryParse(originId, destinationId);
+    if (!journey) return { status: "not_saved" };
 
-    const saved = await this.savedJourneysRepository.findByUserId(userId);
-    const status = saved.removeFavorite(
-      new Journey(new StationId(originId), new StationId(destinationId)),
+    const status = await changeSavedJourneys(
+      {
+        savedJourneysRepository: this.savedJourneysRepository,
+        transactionManager: this.transactionManager,
+        eventBus: this.eventBus,
+      },
+      userId,
+      traceId,
+      (saved) => {
+        const result = saved.removeFavorite(journey);
+        return { result, changed: result === "removed" };
+      },
     );
-    if (status !== "removed") return { status };
-
-    await this.savedJourneysRepository.save(saved);
-    for (const event of saved.pullEvents()) {
-      event.correlateWith(traceId);
-      void this.eventBus.publish(event);
-    }
     return { status };
   }
 }

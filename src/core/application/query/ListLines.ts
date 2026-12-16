@@ -1,7 +1,7 @@
 import type { UsageContext } from "@/core/application/analytics/UsageContext";
 import type { Line } from "@/core/domain/line/Line";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
+import type { LineCatalog } from "@/core/domain/line/LineCatalog";
+import type { StationDirectory } from "@/core/domain/station/StationDirectory";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { LinesBrowsed } from "@/core/application/analytics/LinesBrowsed";
 
@@ -13,15 +13,15 @@ export interface LineWithTerminals {
 
 export class ListLines {
   constructor(
-    private readonly lineRepository: LineRepository,
-    private readonly stationRepository: StationRepository,
+    private readonly lineCatalog: LineCatalog,
+    private readonly stationDirectory: StationDirectory,
     private readonly eventBus: EventBus,
   ) {}
 
   async execute(context: UsageContext): Promise<LineWithTerminals[]> {
     const [lines, stations] = await Promise.all([
-      this.lineRepository.findAll(),
-      this.stationRepository.findAll(),
+      this.lineCatalog.findAll(),
+      this.stationDirectory.findAll(),
     ]);
 
     const stationNames = new Map<string, string>();
@@ -44,10 +44,10 @@ export class ListLines {
     }
 
     const sorted = results.sort((a, b) => {
-      const aNum = parseInt(a.line.id.value, 10);
-      const bNum = parseInt(b.line.id.value, 10);
+      const aNum = parseInt(a.line.id.code, 10);
+      const bNum = parseInt(b.line.id.code, 10);
       if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
-      return a.line.id.value.localeCompare(b.line.id.value);
+      return a.line.id.code.localeCompare(b.line.id.code);
     });
 
     void this.eventBus.publish(new LinesBrowsed(context));

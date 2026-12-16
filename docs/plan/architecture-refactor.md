@@ -3,6 +3,52 @@
 > Follows the architecture review of 2026-12-14. Approved by the owner the same day: **all phases
 > before the first prod deploy.**
 
+## Status
+
+Stacked local branches, one per phase, not pushed yet:
+
+| Phase | Branch                              | State                         |
+| ----- | ----------------------------------- | ----------------------------- |
+| 0     | `feature/arch-0-characterisation`   | done (commit `b3fed3a`)       |
+| 1     | `feature/arch-1-departure-board`    | done (commit `bf6f006`)       |
+| 2     | `feature/arch-2-networks`           | done (commit `b399194`)       |
+| 3     | `feature/arch-3-live-per-network`   | done (commit `3216c10`)       |
+| 4     | `feature/arch-4-telegram-next-to-web` | done (commit `6c0a17a`)     |
+| 5     | `feature/arch-5-saved-journeys-locking` | done (commit `d9e013e`)   |
+
+Phase 2 notes for whoever continues:
+- Migration `0020` rewrites `saved_journeys` station ids to `metrovalencia:<code>`: back up that
+  table before running it on a DB with real data.
+- Verified on the real Metrovalencia GTFS (Dec 2026): peak, early morning, Saturday night 24:xx
+  service and Christmas day give sensible departures.
+- Component/e2e tests seed raw rows; only the store/query tests use `tests/helpers/TimetableFixture`.
+
+Phase 3 notes:
+- Two networks sharing every raw code are covered (query, directory, store, departures, live sync).
+- `LiveDepartureProviderRegistry` maps network → provider; FGV is registered under
+  `liveDepartures.network` (public config, validated against `networks`).
+- `fgv_station_ids` stays FGV-only, replaced per network; no migration. See follow-ups.
+
+Phase 4 notes:
+- `callbackData.ts` owns every `callback_data` shape (20 actions); the wire format did not
+  change, so buttons in old messages keep working.
+- `ConversationStore` lives in the Telegram adapter, not in core: conversation steps are a chat
+  concern. In memory with a TTL (`telegram.conversationTtlMinutes`, 15).
+- ESLint forbids `grammy` / `@grammyjs/*` in `core/` (adapters were already forbidden).
+
+Phase 5 notes:
+- Pessimistic lock instead of optimistic versioning (see phase 5). Shared helper
+  `core/application/command/changeSavedJourneys.ts`; read-only queries keep `findByUserId`.
+- Same lock for the user: `UserRepository.findForChange`, used by `ChangeUserLanguage` and by
+  `IdentifyUser` for existing users, so saving `lastSeenAt` can't undo a language change.
+- Low risk today (grammY polling handles one update at a time); it matters for the web,
+  webhooks/runner or several bot instances.
+- Next: open the six PRs into `dev` in order (merge commits), then the first prod deploy.
+
+To resume: branch phase N+1 from the previous phase's branch, brief domain-expert → adapters →
+test-engineer with that phase's section below, run `/verify`, update the agents/skills listed in
+"Agents and skills", commit. Open the PRs into `dev` in order once the owner says so.
+
 ## Why
 
 The hexagonal skeleton is sound, but:
@@ -35,7 +81,7 @@ Non-goals: multimodal routing across networks, a web UI, implementing a second n
 | `NetworkId`         | A transit network with its own id space and data sources (`metrovalencia`, later `emt-valencia`). |
 | `StationId`/`LineId`| Qualified by network: `{ network, code }`, serialised `metrovalencia:123`.                   |
 | Read side           | Query ports returning read models (`TimetableQuery`, `StationDirectory`, `LineCatalog`).    |
-| Write side          | Real aggregates only where users change state: `User`, `SavedJourneys`. Import writes through one `TimetableStore` port. |
+| Write side          | Real aggregates only where users change state: `User`, `SavedJourneys`. Import writes through one `TimetableStore` port (`replace(timetable, lines)`). |
 | `DepartureBoard`    | Domain service: scheduled runs + live arrivals + now → ordered departures. Works with scheduled-only, live-only or both. |
 | Live sources        | `LiveArrivalsProvider` port; a registry adapter routes by `stationId.network`.              |
 
@@ -66,9 +112,9 @@ agents and skills it made stale.
 | 0   | Characterisation tests for search       | yes          | test-engineer                            |
 | 1   | `DepartureBoard` in domain, id-based use cases, results not exceptions | yes | domain-expert → adapters → test-engineer |
 | 2   | Network identity + read/write ports     | **yes** (changes stored ids; free while prod has no data) | domain-expert → adapters → test-engineer |
-| 3   | Live arrivals per network               | no           | domain-expert → adapters                 |
-| 4   | Telegram adapter ready to sit next to web | no         | adapters → test-engineer                 |
-| 5   | Optimistic locking on `SavedJourneys`   | no           | adapters                                 |
+| 3   | Live arrivals per network               | yes          | domain-expert → adapters                 |
+| 4   | Telegram adapter ready to sit next to web | yes        | adapters → test-engineer                 |
+| 5   | Locking on `SavedJourneys`              | yes          | domain-expert → adapters → test-engineer |
 
 ### 0 — Characterisation tests
 
@@ -108,7 +154,7 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
   weekly patterns. Rule: active if (weekday flag and inside the date range and not removed by an
   exception) or added by an exception. `Schedule.isActiveOn(date)` owns it in the domain; the SQL
   mirrors it and both are tested against the same cases. Queries also filter by network.
-- Write port: `TimetableStore.replace(network, NetworkTimetable)` replaces the per-entity
+- Write port: `TimetableStore.replace(timetable, lines)` replaces the per-entity
   `save/saveAll/deleteByFeedId`. `RouteRepository`, `ScheduleRepository` and `TripRepository` go.
 - `scripts/import-gtfs.ts` takes the network explicitly; `GtfsData` and GTFS mappings move to
   `adapters/out/transit-data/gtfs/`.
@@ -120,6 +166,8 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
 - `LiveArrivalsProvider` keyed by network through a registry adapter; FGV registers for
   `metrovalencia`. Unregistered networks return no live data.
 - Live station links are per network (the table already has the column).
+- `SyncLiveStationMapping` / `MatchLiveStations` match only against the provider's own network's
+  stations (today they take `findAll()`, which spans every network after phase 2).
 - `DepartureBoard` covers live-only networks (no timetable) with a test.
 - `LiveRouteControl` is FGV-specific: it moves to the FGV adapter, the `/fgv` admin command
   takes it from there.
@@ -132,10 +180,16 @@ no service, disambiguation. They must pass unchanged after phases 1–2.
 - `TelegramBot` takes a single dependencies object; presentation moves out of the router.
 - Rule: no use case may need Telegram types. Checked by a lint rule on `core/`.
 
-### 5 — Optimistic locking
+### 5 — Locking on `SavedJourneys`
 
-`saved_journeys` gets a version column; `save` fails on a stale version and the command retries
-once. Covers double taps and search + favourite at the same time.
+Commands do read → change → save on the whole aggregate; two at once for the same user lose an
+update or hit a duplicate key (double tap, search + favourite at the same time).
+
+Planned as optimistic locking (version column + one retry). Changed on 2026-12-15 by the owner
+to a **pessimistic lock in a transaction**: same guarantee, no migration, no retry, and the
+second command simply sees the first one's result. Each command runs
+`findForChange` (locks the user's `users` row: it exists whenever saving is possible, rows or
+not) → change → `save` inside `TransactionManager.run`; events are published after commit.
 
 ## Agents and skills
 
@@ -159,3 +213,13 @@ Updated at the end of the phase that changes them:
 - **Multi-tool agent setup.** The `.opencode/` mirror (plus `AGENTS.md`, `opencode.json`) was
   deleted in phase 0: it had drifted from `.claude/`. Rethink how to support more than one
   coding agent from a single source of truth (e.g. generate one from the other, or symlinks).
+- **Live-only networks in `GetNextDepartures`.** `DepartureBoard` handles a network with no
+  timetable, but the use case returns `no_active_service` / `no_service` before asking for live
+  data, and drops live arrivals whose line is not in `LineCatalog`. Needs a way to know a network
+  is live-capable (flag on `Network` or a port query). Do it when such a network exists.
+- **Generic live station links.** `fgv_station_ids` is FGV-only. When a second live provider
+  needs station links, decide between its own table and a shared one keyed by provider.
+- **Async `ConversationStore`.** It is synchronous today. A Postgres store (needed only if the
+  bot runs as more than one instance) makes it return promises at every call site.
+- **Favourite events have no subscriber.** `FavoriteJourneyAdded` / `Removed` are emitted and
+  dropped. Decide whether they feed analytics (or notifications) when that need appears.

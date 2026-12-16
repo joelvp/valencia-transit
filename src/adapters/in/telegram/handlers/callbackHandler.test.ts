@@ -1,33 +1,38 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { callbackHandler } from "./callbackHandler";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { makeFavorites, asFavorites } from "./favoritesTestSupport";
 import { initI18n } from "@/adapters/in/telegram/i18n";
-import type { SearchResult } from "@/core/application/query/SearchNextDepartures";
+import type { GetNextDeparturesResult } from "@/core/application/query/GetNextDepartures";
+import type { DepartureView } from "@/core/application/query/DepartureView";
 import type { GetLineStationsResult } from "@/core/application/query/GetLineStations";
+
+const conversations = new InMemoryConversationStore(60_000);
 
 const noRetry = {
   scheduler: new LiveRetryScheduler(
     { intervalSeconds: 30, maxAttempts: 4, maxConcurrent: 20 },
     async () => false,
   ),
-  stationNameOf: async (id: string) => id,
 };
 const mockEventBus = { publish: mock(() => Promise.resolve()) };
 const mockChangeUserLanguage = { execute: mock(() => Promise.resolve()) };
 
+const IDS: Record<string, string> = { Colón: "20", Xàtiva: "194" };
+
 function makeStation(name: string) {
-  return { name: { value: name }, id: { value: name.toLowerCase() } };
+  return { name, id: IDS[name]!, network: "metrovalencia" };
 }
 
-function makeDeparture(hours: number, minutes: number, lineName: string, minutesRemaining: number) {
+function makeDeparture(time: string, line: string, minutesRemaining: number): DepartureView {
   return {
-    departureTime: { hours, minutes },
-    lineName,
+    time,
+    line: { id: line, key: `metrovalencia:${line}`, color: null },
     minutesRemaining,
     headsign: null,
-    lineColor: null,
     durationMinutes: null,
+    source: "scheduled",
   };
 }
 
@@ -50,7 +55,9 @@ function makeNoopGetLineStations() {
 
 function makeGetLineStationsResult(lineId: string): GetLineStationsResult {
   return {
-    line: { id: { value: lineId } } as GetLineStationsResult["line"],
+    line: {
+      id: { code: lineId, value: `metrovalencia:${lineId}` },
+    } as GetLineStationsResult["line"],
     stations: [
       { id: "ST1", name: "Rafelbunyol", sequence: 1, latitude: 39.59, longitude: -0.34 },
       { id: "ST2", name: "Almàssera", sequence: 2, latitude: 39.52, longitude: -0.35 },
@@ -59,44 +66,28 @@ function makeGetLineStationsResult(lineId: string): GetLineStationsResult {
   };
 }
 
-function makeDepartureResult(originName: string, destName: string): SearchResult {
+function makeDepartureResult(originName: string, destName: string): GetNextDeparturesResult {
   return {
     type: "departures",
-    data: {
-      origin: makeStation(originName),
-      destination: makeStation(destName),
-      departures: [makeDeparture(14, 23, "3", 4)],
-      searchedAt: new Date(),
-      firstTomorrow: null,
-      routeLineName: null,
-    },
-  } as unknown as SearchResult;
+    origin: makeStation(originName),
+    destination: makeStation(destName),
+    departures: [makeDeparture("14:23", "3", 4)],
+    searchedAt: new Date(),
+    firstTomorrow: null,
+    lineId: null,
+    timezone: "Europe/Madrid",
+  };
 }
 
-function makeNoMoreTodayResult(originName: string, destName: string): SearchResult {
+function makeNoMoreTodayResult(originName: string, destName: string): GetNextDeparturesResult {
   return {
     type: "no_more_today",
     origin: makeStation(originName),
     destination: makeStation(destName),
-    firstTomorrow: {
-      departureTime: { hours: 5, minutes: 42 },
-      lineName: "3",
-      minutesRemaining: 0,
-      headsign: null,
-      lineColor: null,
-      durationMinutes: null,
-    },
-    routeLineName: null,
-  } as unknown as SearchResult;
-}
-
-function makeDisambiguationResult(): SearchResult {
-  return {
-    type: "disambiguation",
-    field: "origin",
-    candidates: [makeStation("Xàtiva"), makeStation("Xúquer")],
-    otherName: "Colón",
-  } as unknown as SearchResult;
+    firstTomorrow: makeDeparture("05:42", "3", 0),
+    lineId: null,
+    timezone: "Europe/Madrid",
+  };
 }
 
 const TEST_USER_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -111,19 +102,21 @@ describe("callbackHandler", () => {
       execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
     };
 
-    const ctx = makeCtx("sw|d|Colón|Xàtiva");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("sw|d|20|194");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+    expect(mockUseCase.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), {
       channel: "telegram",
       userId: TEST_USER_ID,
       traceId: "test-request-id",
@@ -131,24 +124,26 @@ describe("callbackHandler", () => {
     });
   });
 
-  it("should call execute with originName=parts[2] and destinationName=parts[3] for field 'o'", async () => {
+  it("should search from the picked candidate to the carried destination id for field 'o'", async () => {
     const mockUseCase = {
       execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
     };
 
-    const ctx = makeCtx("d|o|Xàtiva|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|o|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Xàtiva", "Colón", expect.any(Date), {
+    expect(mockUseCase.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), {
       channel: "telegram",
       userId: TEST_USER_ID,
       traceId: "test-request-id",
@@ -156,24 +151,26 @@ describe("callbackHandler", () => {
     });
   });
 
-  it("should call execute with originName=parts[3] and destinationName=parts[2] for field 'd'", async () => {
+  it("should search from the carried origin id to the picked candidate for field 'd'", async () => {
     const mockUseCase = {
       execute: mock(() => Promise.resolve(makeDepartureResult("Colón", "Xàtiva"))),
     };
 
-    const ctx = makeCtx("d|d|Xàtiva|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|d|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
-    expect(mockUseCase.execute).toHaveBeenCalledWith("Colón", "Xàtiva", expect.any(Date), {
+    expect(mockUseCase.execute).toHaveBeenCalledWith("20", "194", expect.any(Date), {
       channel: "telegram",
       userId: TEST_USER_ID,
       traceId: "test-request-id",
@@ -186,16 +183,18 @@ describe("callbackHandler", () => {
       execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
     };
 
-    const ctx = makeCtx("d|o|Xàtiva|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|o|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
@@ -214,16 +213,18 @@ describe("callbackHandler", () => {
       execute: mock(() => Promise.resolve(makeNoMoreTodayResult("Xàtiva", "Colón"))),
     };
 
-    const ctx = makeCtx("d|o|Xàtiva|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|o|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
@@ -236,47 +237,108 @@ describe("callbackHandler", () => {
     expect(opts.parse_mode).toBe("HTML");
   });
 
-  it("should edit message with new disambiguation keyboard when result is still ambiguous", async () => {
+  it("should edit the message with the no-connection text when the stations are not connected", async () => {
     const mockUseCase = {
-      execute: mock(() => Promise.resolve(makeDisambiguationResult())),
+      execute: mock(() =>
+        Promise.resolve({
+          type: "not_connected",
+          origin: makeStation("Xàtiva"),
+          destination: makeStation("Colón"),
+        }),
+      ),
     };
 
-    const ctx = makeCtx("d|o|X|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|o|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
+    const [text] = ctx.editMessageText.mock.calls[0] as unknown as [string];
+    expect(text).toContain("Xàtiva");
+    expect(text).toContain("Colón");
+  });
+
+  it("should remember the picked origin id and ask for the destination for sw|o", async () => {
+    const mockUseCase = { execute: mock(() => Promise.resolve()) };
+    const ctx = makeCtx("sw|o|194");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
+    await handler(ctx as never);
+
+    expect(conversations.get(1)).toEqual({ step: "awaiting_destination", originId: "194" });
+    expect(mockUseCase.execute).not.toHaveBeenCalled();
     expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
-    const [text, opts] = ctx.editMessageText.mock.calls[0] as unknown as [
+  });
+
+  it("should offer the pending destination candidates after sw|o when both names were ambiguous", async () => {
+    const mockUseCase = { execute: mock(() => Promise.resolve()) };
+    conversations.set(1, {
+      step: "choosing_origin",
+      destinationCandidates: [
+        { id: "10", network: "metrovalencia", name: "Colón" },
+        { id: "11", network: "metrovalencia", name: "Colón Sud" },
+      ],
+    });
+    const ctx = makeCtx("sw|o|194");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
+    await handler(ctx as never);
+
+    expect(conversations.get(1)).toBeUndefined();
+    expect(mockUseCase.execute).not.toHaveBeenCalled();
+    const [, options] = ctx.editMessageText.mock.calls[0] as unknown as [
       string,
-      { parse_mode: string; reply_markup: unknown },
+      { reply_markup: { inline_keyboard: { callback_data: string }[][] } },
     ];
-    expect(text).toContain("Varias estaciones");
-    expect(opts.parse_mode).toBe("HTML");
-    expect(opts.reply_markup).toBeDefined();
+    expect(options.reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([
+      "sw|d|10|194",
+      "sw|d|11|194",
+    ]);
   });
 
   it("should answerCallbackQuery with errInvalidData and not call execute when callback data is missing", async () => {
     const mockUseCase = { execute: mock(() => Promise.resolve()) };
 
     const ctx = makeCtx("bad_data");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -289,15 +351,17 @@ describe("callbackHandler", () => {
     const mockUseCase = { execute: mock(() => Promise.resolve()) };
 
     const ctx = makeCtx(undefined);
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(mockUseCase.execute).not.toHaveBeenCalled();
@@ -310,16 +374,18 @@ describe("callbackHandler", () => {
       execute: mock(() => Promise.reject(new Error("unexpected failure"))),
     };
 
-    const ctx = makeCtx("d|o|Xàtiva|Colón");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      makeNoopGetLineStations() as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("d|o|194|20");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: makeNoopGetLineStations() as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
@@ -328,25 +394,27 @@ describe("callbackHandler", () => {
     expect(text).toContain("Error");
   });
 
-  it("should call getLineStations and reply with station list for li|3", async () => {
+  it("should call getLineStations and reply with station list for li|metrovalencia:3", async () => {
     const mockUseCase = { execute: mock(() => Promise.resolve()) };
     const mockGetLineStations = {
       execute: mock(() => Promise.resolve(makeGetLineStationsResult("3"))),
     };
 
-    const ctx = makeCtx("li|3");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      mockGetLineStations as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const ctx = makeCtx("li|metrovalencia:3");
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: mockGetLineStations as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
-    expect(mockGetLineStations.execute).toHaveBeenCalledWith("3", {
+    expect(mockGetLineStations.execute).toHaveBeenCalledWith("metrovalencia:3", {
       channel: "telegram",
       userId: TEST_USER_ID,
       traceId: "test-request-id",
@@ -367,15 +435,17 @@ describe("callbackHandler", () => {
     };
 
     const ctx = makeCtx("li|unknown");
-    const handler = callbackHandler(
-      mockUseCase as never,
-      mockGetLineStations as never,
-      mockEventBus,
-      mock(() => Promise.resolve()),
-      mockChangeUserLanguage as never,
-      noRetry,
-      asFavorites(makeFavorites()),
-    );
+    const handler = callbackHandler({
+      getNextDepartures: mockUseCase as never,
+      getLineStations: mockGetLineStations as never,
+      eventBus: mockEventBus,
+      setCommandsForChat: mock(() => Promise.resolve()),
+      changeUserLanguage: mockChangeUserLanguage as never,
+      refresh: noRetry,
+      favorites: asFavorites(makeFavorites()),
+      conversations,
+      contactEmail: "privacy@example.com",
+    });
     await handler(ctx as never);
 
     expect(mockGetLineStations.execute).toHaveBeenCalledWith("unknown", {
@@ -400,20 +470,22 @@ describe("callbackHandler", () => {
       const mockUseCase = {
         execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
       };
-      const ctx = makeRefreshCtx("rf|xàtiva|colón");
-      const handler = callbackHandler(
-        mockUseCase as never,
-        makeNoopGetLineStations() as never,
-        mockEventBus,
-        mock(() => Promise.resolve()),
-        mockChangeUserLanguage as never,
-        noRetry,
-        asFavorites(makeFavorites()),
-      );
+      const ctx = makeRefreshCtx("rf|194|20");
+      const handler = callbackHandler({
+        getNextDepartures: mockUseCase as never,
+        getLineStations: makeNoopGetLineStations() as never,
+        eventBus: mockEventBus,
+        setCommandsForChat: mock(() => Promise.resolve()),
+        changeUserLanguage: mockChangeUserLanguage as never,
+        refresh: noRetry,
+        favorites: asFavorites(makeFavorites()),
+        conversations,
+        contactEmail: "privacy@example.com",
+      });
 
       await handler(ctx as never);
 
-      expect(mockUseCase.execute).toHaveBeenCalledWith("xàtiva", "colón", expect.any(Date), {
+      expect(mockUseCase.execute).toHaveBeenCalledWith("194", "20", expect.any(Date), {
         channel: "telegram",
         userId: TEST_USER_ID,
         traceId: "test-request-id",
@@ -426,17 +498,19 @@ describe("callbackHandler", () => {
       const mockUseCase = {
         execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
       };
-      const handler = callbackHandler(
-        mockUseCase as never,
-        makeNoopGetLineStations() as never,
-        mockEventBus,
-        mock(() => Promise.resolve()),
-        mockChangeUserLanguage as never,
-        noRetry,
-        asFavorites(makeFavorites()),
-      );
-      const first = makeRefreshCtx("rf|xàtiva|colón");
-      const second = makeRefreshCtx("rf|xàtiva|colón");
+      const handler = callbackHandler({
+        getNextDepartures: mockUseCase as never,
+        getLineStations: makeNoopGetLineStations() as never,
+        eventBus: mockEventBus,
+        setCommandsForChat: mock(() => Promise.resolve()),
+        changeUserLanguage: mockChangeUserLanguage as never,
+        refresh: noRetry,
+        favorites: asFavorites(makeFavorites()),
+        conversations,
+        contactEmail: "privacy@example.com",
+      });
+      const first = makeRefreshCtx("rf|194|20");
+      const second = makeRefreshCtx("rf|194|20");
 
       await handler(first as never);
       await handler(second as never);
@@ -450,16 +524,18 @@ describe("callbackHandler", () => {
       const mockUseCase = {
         execute: mock(() => Promise.resolve(makeDepartureResult("Xàtiva", "Colón"))),
       };
-      const ctx = makeCtx("sw|d|Colón|Xàtiva");
-      const handler = callbackHandler(
-        mockUseCase as never,
-        makeNoopGetLineStations() as never,
-        mockEventBus,
-        mock(() => Promise.resolve()),
-        mockChangeUserLanguage as never,
-        noRetry,
-        asFavorites(makeFavorites()),
-      );
+      const ctx = makeCtx("sw|d|20|194");
+      const handler = callbackHandler({
+        getNextDepartures: mockUseCase as never,
+        getLineStations: makeNoopGetLineStations() as never,
+        eventBus: mockEventBus,
+        setCommandsForChat: mock(() => Promise.resolve()),
+        changeUserLanguage: mockChangeUserLanguage as never,
+        refresh: noRetry,
+        favorites: asFavorites(makeFavorites()),
+        conversations,
+        contactEmail: "privacy@example.com",
+      });
 
       await handler(ctx as never);
 
@@ -467,7 +543,49 @@ describe("callbackHandler", () => {
         string,
         { reply_markup: { inline_keyboard: { callback_data: string }[][] } },
       ];
-      expect(extra.reply_markup.inline_keyboard[0]![0]!.callback_data).toBe("rf|xàtiva|colón");
+      expect(extra.reply_markup.inline_keyboard[0]![0]!.callback_data).toBe("rf|194|20");
+    });
+  });
+
+  describe("routing of former dedicated registrations", () => {
+    const makeHandler = () =>
+      callbackHandler({
+        getNextDepartures: { execute: mock(() => Promise.resolve()) } as never,
+        getLineStations: makeNoopGetLineStations() as never,
+        eventBus: mockEventBus,
+        setCommandsForChat: mock(() => Promise.resolve()),
+        changeUserLanguage: mockChangeUserLanguage as never,
+        refresh: noRetry,
+        favorites: asFavorites(makeFavorites()),
+        conversations,
+        contactEmail: "privacy@example.com",
+      });
+
+    it("should drop the pending conversation on the cancel button", async () => {
+      conversations.set(1, { step: "awaiting_origin" });
+      const ctx = { ...makeCtx("cx"), editMessageText: mock(() => Promise.resolve()) };
+
+      await makeHandler()(ctx as never);
+
+      expect(conversations.get(1)).toBeUndefined();
+      expect(ctx.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it("should open the settings screen picked", async () => {
+      const ctx = makeCtx("set|lang");
+
+      await makeHandler()(ctx as never);
+
+      expect((ctx.reply.mock.calls[0] as unknown as [string])[0]).toContain("idioma");
+    });
+
+    it("should reject an unknown language", async () => {
+      const ctx = makeCtx("lang|fr");
+
+      await makeHandler()(ctx as never);
+
+      expect(mockChangeUserLanguage.execute).not.toHaveBeenCalled();
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: "Datos inválidos" });
     });
   });
 });

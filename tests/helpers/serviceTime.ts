@@ -1,7 +1,7 @@
-import { ServiceCalendar } from "@/core/domain/shared/ServiceCalendar";
+import { ServiceCalendar } from "@/core/domain/time/ServiceCalendar";
 
 /**
- * Use when a test's `Date` will pass through ServiceCalendar (SearchNextDepartures' `now`,
+ * Use when a test's `Date` will pass through ServiceCalendar (GetNextDepartures' `now`,
  * seeding "today" for schedule_exceptions) — never hand-compute a UTC offset instead.
  * A plain `new Date()`/ISO string is still fine for timestamps nothing re-interprets
  * (occurredOn, createdAt...). Ambiguous/skipped during the ~1h yearly DST changeover —

@@ -9,7 +9,10 @@ Model strategy: @.claude/rules/model-strategy.md
 
 ## Project Overview
 
-Transit information system for Valencia's metro. Tells users next departures with line, time, and minutes remaining. Telegram bot first, designed for multi-transport, multi-interface growth.
+Transit information system, starting with Valencia's metro. Tells users next departures with line, time, and minutes remaining. Telegram bot first; built to grow to more **networks** (other operators, transport modes, cities — any data source, static and/or real-time) and more **interfaces** (web).
+
+- A **network** (`NetworkId`, e.g. `metrovalencia`) is declared in public config with its timezone; station and line ids are qualified by it (`metrovalencia:123`).
+- Plan and rationale of the current architecture: [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md).
 
 **Stack**: TypeScript (strict) + Bun · PostgreSQL · Drizzle ORM · grammY · Coolify (Hetzner VPS)
 **Architecture**: Hexagonal + DDD
@@ -24,11 +27,11 @@ IMPORTANT: Match user **intent**, not just technical keywords. Users often descr
 - If the user mentions **data storage, interfaces, APIs, or schema**, delegate to `adapters`.
 - If the user mentions **testing or verification**, delegate to `test-engineer`.
 
-| User intent                                                                                        | Delegate to     |
-| -------------------------------------------------------------------------------------------------- | --------------- |
-| Create, modify, or query any **business concept** — even if they never say "aggregate" or "entity" | `domain-expert` |
-| UI, Telegram commands, REST APIs, DI wiring, database schema, migrations, mappers, ETL             | `adapters`      |
-| Write/fix tests, test coverage, test strategy, mocking, DB test setup                              | `test-engineer` |
+| User intent                                                                                                                           | Delegate to     |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Create, modify, or query any **business concept** (incl. a new network or transport) — even if they never say "aggregate" or "entity" | `domain-expert` |
+| UI, Telegram commands, REST APIs, DI wiring, database schema, migrations, mappers, ETL, data sources                                  | `adapters`      |
+| Write/fix tests, test coverage, test strategy, mocking, DB test setup                                                                 | `test-engineer` |
 
 Agent definitions: `.claude/agents/`
 
@@ -70,7 +73,7 @@ bun test               # All tests
 bun test <file>        # Single test file
 bun run db:generate    # Generate Drizzle migrations
 bun run db:migrate     # Apply migrations (app DB)
-bun run import:gtfs    # GTFS import pipeline (app DB)
+bun run import:gtfs    # GTFS import: <zip> --network <id> (app DB)
 bun run sync:fgv       # Link stations to FGV live ids (app DB)
 ```
 
@@ -122,4 +125,5 @@ Need to import from `adapters/` in `core/`? **Create a port interface in domain.
 
 - **Branches**: `main` (prod) ← `dev` (staging) ← `feature/*`
 - **Commits**: Conventional Commits — `<type>(<scope>): <description>`
+- **Merges**: `feature/*` → `dev` and `dev` → `main` always with **Create a merge commit** (no squash: the `dev` rule forbids it and prod CD needs merge commits)
 - **Not in repo**: `CHANGELOG.md`, `.env`, `data/gtfs/`

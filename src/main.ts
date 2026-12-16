@@ -3,8 +3,8 @@ import { createContainer } from "@/adapters/container";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { logger } from "@/config/logger";
 import { registerGracefulShutdown } from "@/config/gracefulShutdown";
-import { SearchNextDepartures } from "@/core/application/query/SearchNextDepartures";
-import { FindStation } from "@/core/application/query/FindStation";
+import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
 import { IdentifyUser } from "@/core/application/command/IdentifyUser";
@@ -17,6 +17,7 @@ import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJo
 import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
 import { restoreLiveHealth } from "@/adapters/out/live-departures/provider-fgv/restoreLiveHealth";
@@ -53,72 +54,91 @@ const liveRouteProbe = liveDepartureProvider
   ? new LiveRouteProbe(container.liveRouter, container.publicConfig.liveDepartures.probe)
   : undefined;
 liveRouteProbe?.start();
-const searchNextDepartures = new SearchNextDepartures(
-  container.stationRepository,
-  container.lineRepository,
-  container.scheduleRepository,
-  container.tripRepository,
-  container.routeRepository,
+const getNextDepartures = new GetNextDepartures(
+  container.stationDirectory,
+  container.lineCatalog,
+  container.timetableQuery,
+  container.networkCatalog,
   container.eventBus,
-  container.serviceCalendar,
   liveDepartureProvider,
 );
-const findStation = new FindStation(container.stationRepository);
+const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
 const listLines = new ListLines(
-  container.lineRepository,
-  container.stationRepository,
+  container.lineCatalog,
+  container.stationDirectory,
   container.eventBus,
 );
 const getLineStations = new GetLineStations(
-  container.lineRepository,
-  container.stationRepository,
+  container.lineCatalog,
+  container.stationDirectory,
   container.eventBus,
 );
-const identifyUser = new IdentifyUser(container.userRepository, container.eventBus);
-const changeUserLanguage = new ChangeUserLanguage(container.userRepository, container.eventBus);
+const identifyUser = new IdentifyUser(
+  container.userRepository,
+  container.transactionManager,
+  container.eventBus,
+);
+const changeUserLanguage = new ChangeUserLanguage(
+  container.userRepository,
+  container.transactionManager,
+  container.eventBus,
+);
 
 const favorites = {
   add: new AddFavoriteJourney(
     container.savedJourneysRepository,
-    container.stationRepository,
+    container.stationDirectory,
+    container.transactionManager,
     container.eventBus,
   ),
-  remove: new RemoveFavoriteJourney(container.savedJourneysRepository, container.eventBus),
-  record: new RecordJourneySearch(container.savedJourneysRepository),
+  remove: new RemoveFavoriteJourney(
+    container.savedJourneysRepository,
+    container.transactionManager,
+    container.eventBus,
+  ),
+  record: new RecordJourneySearch(container.savedJourneysRepository, container.transactionManager),
   isFavorite: new IsFavoriteJourney(container.savedJourneysRepository),
-  rename: new RenameFavoriteJourney(container.savedJourneysRepository),
-  moveUp: new MoveFavoriteJourneyUp(container.savedJourneysRepository),
-  list: new ListSavedJourneys(container.savedJourneysRepository, container.stationRepository),
+  rename: new RenameFavoriteJourney(
+    container.savedJourneysRepository,
+    container.transactionManager,
+  ),
+  moveUp: new MoveFavoriteJourneyUp(
+    container.savedJourneysRepository,
+    container.transactionManager,
+  ),
+  list: new ListSavedJourneys(container.savedJourneysRepository, container.stationDirectory),
 };
 
 const liveRetryScheduler = new LiveRetryScheduler(
   container.publicConfig.liveRetry,
   async (stationId) =>
     liveDepartureProvider !== undefined &&
-    (await container.liveStationLinkRepository.findLiveId(new StationId(stationId))) !== null,
+    (await container.liveStationLinkRepository.findLiveId(StationId.parse(stationId))) !== null,
 );
-const stationNameOf = async (stationId: string) =>
-  (await container.stationRepository.findById(new StationId(stationId)))?.name.value ?? null;
 
 const botToken = "BOT_TOKEN" in container.secrets ? container.secrets.BOT_TOKEN : undefined;
-const bot = new TelegramBot(
-  botToken,
-  searchNextDepartures,
-  findStation,
-  listLines,
-  getLineStations,
-  container.eventBus,
-  identifyUser,
-  changeUserLanguage,
-  container.publicConfig.contactEmail,
-  { scheduler: liveRetryScheduler, stationNameOf },
-  favorites,
-  {
+const bot = new TelegramBot({
+  token: botToken,
+  useCases: {
+    resolveStation,
+    getNextDepartures,
+    listLines,
+    getLineStations,
+    identifyUser,
+    changeUserLanguage,
+  },
+  support: { refresh: { scheduler: liveRetryScheduler }, favorites },
+  conversations: new InMemoryConversationStore(
+    container.publicConfig.telegram.conversationTtlMinutes * 60_000,
+  ),
+  eventBus: container.eventBus,
+  contactEmail: container.publicConfig.contactEmail,
+  admin: {
     chatId: "ADMIN_CHAT_ID" in container.secrets ? container.secrets.ADMIN_CHAT_ID : undefined,
     liveRoute: liveDepartureProvider ? container.liveRouter : undefined,
     timezone: container.publicConfig.timezone,
   },
-);
+});
 
 const port = process.env["PORT"] ? parseInt(process.env["PORT"]) : 3000;
 const healthServer = serve({

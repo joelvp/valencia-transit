@@ -1,11 +1,10 @@
 import { describe, it, expect, mock, beforeAll, beforeEach } from "bun:test";
+import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { handleFavoriteEditCallback, handleFavoriteNameInput } from "./favoriteEditHandler";
 import { makeFavorites, asFavorites } from "./favoritesTestSupport";
-import {
-  clearConversationState,
-  getConversationState,
-} from "@/adapters/in/telegram/conversationStore";
 import { initI18n } from "@/adapters/in/telegram/i18n";
+
+const conversations = new InMemoryConversationStore(60_000);
 
 const CHAT = 4321;
 const view = (o: string, d: string, name: string | null = null) => ({
@@ -38,14 +37,19 @@ beforeAll(async () => {
   await initI18n();
 });
 
-beforeEach(() => clearConversationState(CHAT));
+beforeEach(() => conversations.clear(CHAT));
 
 describe("handleFavoriteEditCallback", () => {
   it("should open a submenu with rename, move up, remove and back", async () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("1", "2"), view("20", "194", "Casa")] });
 
-    await handleFavoriteEditCallback(ctx as never, "fve|20|194", asFavorites(favorites));
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_edit", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+      conversations,
+    );
 
     const [text, extra] = edited(ctx);
     expect(text).toBe("✏️ <b>Casa</b>\nN20 → N194");
@@ -61,7 +65,12 @@ describe("handleFavoriteEditCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("1", "2")] });
 
-    await handleFavoriteEditCallback(ctx as never, "fve|1|2", asFavorites(favorites));
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_edit", originId: "1", destinationId: "2" },
+      asFavorites(favorites),
+      conversations,
+    );
 
     const rows = edited(ctx)[1].reply_markup.inline_keyboard;
     expect(rows.flat().some((b) => b.callback_data.startsWith("fvu|"))).toBe(false);
@@ -71,7 +80,12 @@ describe("handleFavoriteEditCallback", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("1", "2")] });
 
-    await handleFavoriteEditCallback(ctx as never, "fvu|20|194", asFavorites(favorites));
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_move_up", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+      conversations,
+    );
 
     expect(favorites.moveUp.execute).toHaveBeenCalledTimes(1);
     expect(edited(ctx)[1].reply_markup.inline_keyboard[0]).toEqual([
@@ -82,9 +96,14 @@ describe("handleFavoriteEditCallback", () => {
   it("should ask for the name, keep the journey in state and offer cancel", async () => {
     const ctx = makeCtx();
 
-    await handleFavoriteEditCallback(ctx as never, "fvn|20|194", asFavorites(makeFavorites()));
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_rename", originId: "20", destinationId: "194" },
+      asFavorites(makeFavorites()),
+      conversations,
+    );
 
-    expect(getConversationState(CHAT)).toEqual({
+    expect(conversations.get(CHAT)).toEqual({
       step: "awaiting_favorite_name",
       originId: "20",
       destinationId: "194",
@@ -95,15 +114,6 @@ describe("handleFavoriteEditCallback", () => {
       [{ text: "✖️ Cancelar", callback_data: "cx" }],
     ]);
   });
-
-  it("should reject malformed callback data", async () => {
-    const ctx = makeCtx();
-    const favorites = makeFavorites();
-
-    await handleFavoriteEditCallback(ctx as never, "fvu|20|", asFavorites(favorites));
-
-    expect(favorites.moveUp.execute).not.toHaveBeenCalled();
-  });
 });
 
 describe("handleFavoriteNameInput", () => {
@@ -111,7 +121,14 @@ describe("handleFavoriteNameInput", () => {
     const ctx = makeCtx();
     const favorites = makeFavorites({ favorites: [view("20", "194", "Casa")] });
 
-    await handleFavoriteNameInput(ctx as never, asFavorites(favorites), "20", "194", "Casa");
+    await handleFavoriteNameInput(
+      ctx as never,
+      asFavorites(favorites),
+      conversations,
+      "20",
+      "194",
+      "Casa",
+    );
 
     expect(favorites.rename.execute.mock.calls[0]!.slice(1)).toEqual(["20", "194", "Casa"]);
     expect(ctx.reply.mock.calls[0]![0]).toBe("✅ Nombre guardado");
@@ -126,11 +143,23 @@ describe("handleFavoriteNameInput", () => {
     const favorites = makeFavorites();
     favorites.rename.execute = mock(() => Promise.resolve({ status: "invalid_name" }));
 
-    await handleFavoriteEditCallback(ctx as never, "fvn|20|194", asFavorites(favorites));
-    await handleFavoriteNameInput(ctx as never, asFavorites(favorites), "20", "194", "");
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_rename", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+      conversations,
+    );
+    await handleFavoriteNameInput(
+      ctx as never,
+      asFavorites(favorites),
+      conversations,
+      "20",
+      "194",
+      "",
+    );
 
     expect(ctx.reply.mock.calls[0]![0]).toContain("entre 1 y 30");
-    expect(getConversationState(CHAT)?.step).toBe("awaiting_favorite_name");
+    expect(conversations.get(CHAT)?.step).toBe("awaiting_favorite_name");
   });
 
   it("should clear the state and report an error when the favourite is gone", async () => {
@@ -138,10 +167,22 @@ describe("handleFavoriteNameInput", () => {
     const favorites = makeFavorites();
     favorites.rename.execute = mock(() => Promise.resolve({ status: "not_saved" }));
 
-    await handleFavoriteEditCallback(ctx as never, "fvn|20|194", asFavorites(favorites));
-    await handleFavoriteNameInput(ctx as never, asFavorites(favorites), "20", "194", "Casa");
+    await handleFavoriteEditCallback(
+      ctx as never,
+      { type: "favorite_rename", originId: "20", destinationId: "194" },
+      asFavorites(favorites),
+      conversations,
+    );
+    await handleFavoriteNameInput(
+      ctx as never,
+      asFavorites(favorites),
+      conversations,
+      "20",
+      "194",
+      "Casa",
+    );
 
-    expect(getConversationState(CHAT)).toBeUndefined();
+    expect(conversations.get(CHAT)).toBeUndefined();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
   });
 });

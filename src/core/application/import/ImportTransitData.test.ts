@@ -1,306 +1,163 @@
 import { describe, it, expect, mock } from "bun:test";
 import { ImportTransitData } from "./ImportTransitData";
-import type { StationRepository } from "@/core/domain/station/StationRepository";
-import type { RouteRepository } from "@/core/domain/route/RouteRepository";
-import type { LineRepository } from "@/core/domain/line/LineRepository";
-import type { ScheduleRepository } from "@/core/domain/schedule/ScheduleRepository";
-import type { TripRepository } from "@/core/domain/trip/TripRepository";
 import type { EventBus } from "@/core/application/event/EventBus";
-import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
-import type { GtfsData } from "@/core/domain/shared/GtfsData";
 import { TransitDataImported } from "@/core/application/event/TransitDataImported";
+import { Line } from "@/core/domain/line/Line";
+import { LineId } from "@/core/domain/line/LineId";
+import { Network } from "@/core/domain/network/Network";
+import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
+import { NetworkId } from "@/core/domain/network/NetworkId";
+import { TransportType } from "@/core/domain/network/TransportType";
 import { Station } from "@/core/domain/station/Station";
 import { StationId } from "@/core/domain/station/StationId";
-import { StationName } from "@/core/domain/station/StationName";
 import { StationLocation } from "@/core/domain/station/StationLocation";
-import { Route } from "@/core/domain/route/Route";
-import { RouteId } from "@/core/domain/route/RouteId";
-import { LineId } from "@/core/domain/line/LineId";
-import { TransportType } from "@/core/domain/shared/TransportType";
-import { Schedule } from "@/core/domain/schedule/Schedule";
-import { ScheduleId } from "@/core/domain/schedule/ScheduleId";
-import { Weekdays } from "@/core/domain/schedule/Weekdays";
-import { DateRange } from "@/core/domain/schedule/DateRange";
-import { Trip } from "@/core/domain/trip/Trip";
-import { TripId } from "@/core/domain/trip/TripId";
-import { PassingTime } from "@/core/domain/trip/PassingTime";
-import { TimeOfDay } from "@/core/domain/shared/TimeOfDay";
+import { StationName } from "@/core/domain/station/StationName";
+import { DateRange } from "@/core/domain/timetable/DateRange";
+import type { NetworkTimetable } from "@/core/domain/timetable/NetworkTimetable";
+import { PassingTime } from "@/core/domain/timetable/PassingTime";
+import { Route } from "@/core/domain/timetable/Route";
+import { RouteId } from "@/core/domain/timetable/RouteId";
+import { RouteStation } from "@/core/domain/timetable/RouteStation";
+import { Schedule } from "@/core/domain/timetable/Schedule";
+import { ScheduleId } from "@/core/domain/timetable/ScheduleId";
+import type { TimetableStore } from "@/core/domain/timetable/TimetableStore";
+import { Trip } from "@/core/domain/timetable/Trip";
+import { TripId } from "@/core/domain/timetable/TripId";
+import { Weekdays } from "@/core/domain/timetable/Weekdays";
+import { TimeOfDay } from "@/core/domain/time/TimeOfDay";
 
-function makeGtfsData(): GtfsData {
-  const s1 = new Station(
-    new StationId("S1"),
-    new StationName("Xàtiva"),
-    new StationLocation(39.47, -0.37),
-    [TransportType.METRO],
-  );
-  const s2 = new Station(
-    new StationId("S2"),
-    new StationName("Colón"),
-    new StationLocation(39.47, -0.36),
-    [TransportType.METRO],
-  );
-  const route = new Route(new RouteId("V1-1-3"), new LineId("1"), [], TransportType.METRO);
-  const schedule = new Schedule(
-    new ScheduleId("SC1"),
-    new Weekdays(true, true, true, true, true, false, false),
-    new DateRange("2026-01-01", "2026-12-31"),
-    [],
-  );
-  const trip = new Trip(new TripId("T1"), new RouteId("V1-1-3"), new ScheduleId("SC1"), []);
+const metro = new NetworkId("metrovalencia");
+const sid = (code: string) => new StationId(metro, code);
+const at = (code: string, time: string, sequence: number) =>
+  new PassingTime(sid(code), new TimeOfDay(time), new TimeOfDay(time), sequence);
+const station = (code: string, name: string) =>
+  new Station(sid(code), new StationName(name), new StationLocation(39.47, -0.37));
 
+function makeTimetable(trips?: Trip[]): NetworkTimetable {
   return {
-    stations: [s1, s2],
-    routes: [route],
-    schedules: [schedule],
-    trips: [trip],
+    network: metro,
+    stations: [station("S1", "Xàtiva"), station("S2", "Colón")],
+    routes: [
+      new Route(
+        new RouteId("R1"),
+        new LineId(metro, "1"),
+        [new RouteStation(sid("S1")), new RouteStation(sid("S2"))],
+        TransportType.METRO,
+      ),
+    ],
+    schedules: [
+      new Schedule(
+        new ScheduleId("SC1"),
+        new Weekdays(true, true, true, true, true, false, false),
+        new DateRange("2026-01-01", "2026-12-31"),
+        [],
+      ),
+    ],
+    trips: trips ?? [
+      new Trip(new TripId("T1"), new RouteId("R1"), new ScheduleId("SC1"), [
+        at("S1", "08:00:00", 1),
+        at("S2", "08:10:00", 2),
+      ]),
+    ],
   };
 }
 
-function makeMocks() {
-  const stationRepository: StationRepository = {
-    findById: mock(() => Promise.resolve(null)),
-    findByName: mock(() => Promise.resolve(null)),
-    searchByName: mock(() => Promise.resolve([])),
-    findAll: mock(() => Promise.resolve([])),
-    save: mock(() => Promise.resolve()),
-    saveAll: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-    updateTransportTypes: mock(() => Promise.resolve()),
+function setup(known = true) {
+  const timetableStore: TimetableStore = { replace: mock(() => Promise.resolve()) };
+  const networkCatalog: NetworkCatalog = {
+    find: mock(() => (known ? new Network(metro, "Metrovalencia", "Europe/Madrid") : null)),
+    all: mock(() => []),
   };
-  const routeRepository: RouteRepository = {
-    findLineIdsByRouteIds: mock(() => Promise.resolve(new Map())),
-    saveMany: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-  };
-  const lineRepository: LineRepository = {
-    findAll: mock(() => Promise.resolve([])),
-    findByStationIds: mock(() => Promise.resolve([])),
-    saveMany: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-  };
-  const scheduleRepository: ScheduleRepository = {
-    findById: mock(() => Promise.resolve(null)),
-    findActiveOn: mock(() => Promise.resolve([])),
-    save: mock(() => Promise.resolve()),
-    saveAll: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-  };
-  const tripRepository: TripRepository = {
-    findByRouteAndSchedule: mock(() => Promise.resolve([])),
-    findDeparturesFromStation: mock(() => Promise.resolve([])),
-    save: mock(() => Promise.resolve()),
-    saveAll: mock(() => Promise.resolve()),
-    deleteByFeedId: mock(() => Promise.resolve()),
-  };
-
-  const publishedEvents: unknown[] = [];
-  const eventBus: EventBus = {
-    publish: mock((event) => {
-      publishedEvents.push(event);
-      return Promise.resolve();
-    }),
-  };
-
-  const transactionManager: TransactionManager = {
-    run: mock((work: () => Promise<unknown>) => work()) as TransactionManager["run"],
-  };
-
+  const eventBus: EventBus = { publish: mock(() => Promise.resolve()) };
   return {
-    transactionManager,
-    stationRepository,
-    routeRepository,
-    lineRepository,
-    scheduleRepository,
-    tripRepository,
+    timetableStore,
     eventBus,
-    publishedEvents,
+    useCase: new ImportTransitData(timetableStore, networkCatalog, eventBus),
   };
 }
 
 describe("ImportTransitData", () => {
-  it("should return correct ImportSummary counts", async () => {
-    const mocks = makeMocks();
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-    const data = makeGtfsData();
+  it("should replace the network's data and report counts", async () => {
+    const { useCase, timetableStore } = setup();
 
-    const result = await useCase.execute(data, "feed-2026");
+    const result = await useCase.execute(makeTimetable());
 
     expect(result).toEqual({
-      feedId: "feed-2026",
-      stationsImported: 2,
-      routesImported: 1,
-      linesImported: 1,
-      schedulesImported: 1,
-      tripsImported: 1,
+      type: "imported",
+      summary: {
+        network: "metrovalencia",
+        stationsImported: 2,
+        routesImported: 1,
+        linesImported: 1,
+        schedulesImported: 1,
+        tripsImported: 1,
+      },
     });
+    expect(timetableStore.replace).toHaveBeenCalledTimes(1);
   });
 
-  it("should call deleteByFeedId on all repositories before saving", async () => {
-    const mocks = makeMocks();
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
+  it("should hand the store stations with transport types derived from the lines", async () => {
+    const { useCase, timetableStore } = setup();
 
-    await useCase.execute(makeGtfsData(), "feed-2026");
+    await useCase.execute(makeTimetable());
 
-    expect(mocks.stationRepository.deleteByFeedId).toHaveBeenCalledWith("feed-2026");
-    expect(mocks.routeRepository.deleteByFeedId).toHaveBeenCalledWith("feed-2026");
-    expect(mocks.lineRepository.deleteByFeedId).toHaveBeenCalledWith("feed-2026");
-    expect(mocks.scheduleRepository.deleteByFeedId).toHaveBeenCalledWith("feed-2026");
-    expect(mocks.tripRepository.deleteByFeedId).toHaveBeenCalledWith("feed-2026");
-
-    // Each save must come after deleteByFeedId — verify bulk save was called
-    expect(mocks.stationRepository.saveAll).toHaveBeenCalledTimes(1);
-    expect(mocks.routeRepository.saveMany).toHaveBeenCalledTimes(1);
-    expect(mocks.lineRepository.saveMany).toHaveBeenCalledTimes(1);
-    expect(mocks.scheduleRepository.saveAll).toHaveBeenCalledTimes(1);
-    expect(mocks.tripRepository.saveAll).toHaveBeenCalledTimes(1);
+    const [stored, lines] = (timetableStore.replace as ReturnType<typeof mock>).mock.calls[0] as [
+      NetworkTimetable,
+      Line[],
+    ];
+    expect(lines.map((l) => l.id.value)).toEqual(["metrovalencia:1"]);
+    expect(stored.stations.map((s) => s.transportTypes)).toEqual([
+      [TransportType.METRO],
+      [TransportType.METRO],
+    ]);
   });
 
-  it("should publish a TransitDataImported event after saving", async () => {
-    const mocks = makeMocks();
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-
-    await useCase.execute(makeGtfsData(), "feed-2026");
-
-    expect(mocks.eventBus.publish).toHaveBeenCalledTimes(1);
-    const published = mocks.publishedEvents[0];
-    expect(published).toBeInstanceOf(TransitDataImported);
-  });
-
-  it("should publish TransitDataImported event with the correct feedId", async () => {
-    const mocks = makeMocks();
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-
-    await useCase.execute(makeGtfsData(), "feed-2026");
-
-    const event = mocks.publishedEvents[0] as TransitDataImported;
-    expect(event.feedId).toBe("feed-2026");
-    expect(event.stationsCount).toBe(2);
-    expect(event.linesCount).toBe(1);
-    expect(event.schedulesCount).toBe(1);
-    expect(event.tripsCount).toBe(1);
-  });
-
-  it("should run every delete and save inside the transaction", async () => {
-    const mocks = makeMocks();
-    let insideTransaction = false;
-    const writesOutsideTransaction: string[] = [];
-    mocks.transactionManager.run = mock(async (work: () => Promise<unknown>) => {
-      insideTransaction = true;
-      try {
-        return await work();
-      } finally {
-        insideTransaction = false;
-      }
-    }) as TransactionManager["run"];
-    const trackWrite = (name: string) =>
-      mock(() => {
-        if (!insideTransaction) writesOutsideTransaction.push(name);
-        return Promise.resolve();
-      });
-    mocks.stationRepository.deleteByFeedId = trackWrite("stations.delete");
-    mocks.stationRepository.saveAll = trackWrite("stations.save");
-    mocks.stationRepository.updateTransportTypes = trackWrite("stations.updateTransportTypes");
-    mocks.scheduleRepository.deleteByFeedId = trackWrite("schedules.delete");
-    mocks.scheduleRepository.saveAll = trackWrite("schedules.save");
-    mocks.lineRepository.deleteByFeedId = trackWrite("lines.delete");
-    mocks.lineRepository.saveMany = trackWrite("lines.save");
-    mocks.routeRepository.deleteByFeedId = trackWrite("routes.delete");
-    mocks.routeRepository.saveMany = trackWrite("routes.save");
-    mocks.tripRepository.deleteByFeedId = trackWrite("trips.delete");
-    mocks.tripRepository.saveAll = trackWrite("trips.save");
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-
-    await useCase.execute(makeGtfsData(), "feed-2026");
-
-    expect(mocks.transactionManager.run).toHaveBeenCalledTimes(1);
-    expect(writesOutsideTransaction).toEqual([]);
-  });
-
-  it("should not publish TransitDataImported when the transaction fails", async () => {
-    const mocks = makeMocks();
-    mocks.transactionManager.run = mock(() => Promise.reject(new Error("db down")));
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-
-    await expect(useCase.execute(makeGtfsData(), "feed-2026")).rejects.toThrow("db down");
-    expect(mocks.eventBus.publish).not.toHaveBeenCalled();
-  });
-
-  it("should drop truncated copies of longer trips before importing", async () => {
-    const mocks = makeMocks();
-    const useCase = new ImportTransitData(
-      mocks.stationRepository,
-      mocks.routeRepository,
-      mocks.lineRepository,
-      mocks.scheduleRepository,
-      mocks.tripRepository,
-      mocks.eventBus,
-      mocks.transactionManager,
-    );
-    const data = makeGtfsData();
-    const at = (station: string, time: string, sequence: number) =>
-      new PassingTime(new StationId(station), new TimeOfDay(time), new TimeOfDay(time), sequence);
-    const full = new Trip(new TripId("FULL"), new RouteId("V1-1-3"), new ScheduleId("SC1"), [
+  it("should drop truncated copies of longer trips before storing", async () => {
+    const { useCase, timetableStore } = setup();
+    const full = new Trip(new TripId("FULL"), new RouteId("R1"), new ScheduleId("SC1"), [
       at("S1", "08:00:00", 1),
       at("S2", "08:10:00", 2),
     ]);
-    const truncated = new Trip(new TripId("CUT"), new RouteId("V1-1-3"), new ScheduleId("SC1"), [
+    const truncated = new Trip(new TripId("CUT"), new RouteId("R1"), new ScheduleId("SC1"), [
       at("S1", "08:00:00", 1),
     ]);
-    data.trips = [truncated, full];
 
-    const result = await useCase.execute(data, "feed-2026");
+    const result = await useCase.execute(makeTimetable([truncated, full]));
 
-    expect(result.tripsImported).toBe(1);
-    const saved = (mocks.tripRepository.saveAll as ReturnType<typeof mock>).mock
-      .calls[0]![0] as Trip[];
-    expect(saved.map((t) => t.id.value)).toEqual(["FULL"]);
+    expect(result.type === "imported" && result.summary.tripsImported).toBe(1);
+    const [stored] = (timetableStore.replace as ReturnType<typeof mock>).mock.calls[0] as [
+      NetworkTimetable,
+    ];
+    expect(stored.trips.map((t) => t.id.value)).toEqual(["FULL"]);
+  });
+
+  it("should publish TransitDataImported for the network after storing", async () => {
+    const { useCase, eventBus } = setup();
+
+    await useCase.execute(makeTimetable());
+
+    const published = (eventBus.publish as ReturnType<typeof mock>).mock.calls[0]![0];
+    expect(published).toBeInstanceOf(TransitDataImported);
+    expect(published.network).toBe("metrovalencia");
+  });
+
+  it("should not publish when the store fails", async () => {
+    const { useCase, timetableStore, eventBus } = setup();
+    (timetableStore.replace as ReturnType<typeof mock>).mockImplementation(() =>
+      Promise.reject(new Error("db down")),
+    );
+
+    await expect(useCase.execute(makeTimetable())).rejects.toThrow("db down");
+    expect(eventBus.publish).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a network that is not configured", async () => {
+    const { useCase, timetableStore, eventBus } = setup(false);
+
+    const result = await useCase.execute(makeTimetable());
+
+    expect(result).toEqual({ type: "unknown_network", network: "metrovalencia" });
+    expect(timetableStore.replace).not.toHaveBeenCalled();
+    expect(eventBus.publish).not.toHaveBeenCalled();
   });
 });
