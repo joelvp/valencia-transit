@@ -5,6 +5,7 @@ import { clearDatabase } from "../helpers/db";
 import { AddFavoriteJourney } from "@/core/application/command/AddFavoriteJourney";
 import { RecordJourneySearch } from "@/core/application/command/RecordJourneySearch";
 import { RenameFavoriteJourney } from "@/core/application/command/RenameFavoriteJourney";
+import { RemoveFavoriteJourney } from "@/core/application/command/RemoveFavoriteJourney";
 import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
 import type { EventBus, PublishableEvent } from "@/core/application/event/EventBus";
@@ -28,6 +29,7 @@ describe("Saved journeys concurrency Component Test", () => {
   let remember: RecordJourneySearch;
   let rename: RenameFavoriteJourney;
   let moveUp: MoveFavoriteJourneyUp;
+  let remove: RemoveFavoriteJourney;
   let list: ListSavedJourneys;
 
   beforeAll(() => {
@@ -68,6 +70,7 @@ describe("Saved journeys concurrency Component Test", () => {
     remember = new RecordJourneySearch(repo, tx);
     rename = new RenameFavoriteJourney(repo, tx);
     moveUp = new MoveFavoriteJourneyUp(repo, tx);
+    remove = new RemoveFavoriteJourney(repo, tx, eventBus);
     list = new ListSavedJourneys(repo, container.stationDirectory);
   });
 
@@ -150,6 +153,39 @@ describe("Saved journeys concurrency Component Test", () => {
       [id("S3"), null],
       [id("S2"), "Work"],
     ]);
+  });
+
+  it("should keep contiguous positions when a remove races with an add and a rename", async () => {
+    await add.execute(userId, id("S1"), id("S2"));
+    await add.execute(userId, id("S1"), id("S3"));
+    await add.execute(userId, id("S1"), id("S4"));
+
+    const [removed, added, renamed] = await Promise.all([
+      remove.execute(userId, id("S1"), id("S2")),
+      add.execute(userId, id("S1"), id("S5")),
+      rename.execute(userId, id("S1"), id("S4"), "Gym"),
+    ]);
+
+    expect(removed.status).toBe("removed");
+    expect(added.status).toBe("added");
+    expect(renamed.status).toBe("renamed");
+    const { favorites } = await list.execute(userId);
+    expect(favorites.map((f) => f.destinationId).sort()).toEqual([id("S3"), id("S4"), id("S5")]);
+    expect(favorites.find((f) => f.destinationId === id("S4"))!.name).toBe("Gym");
+    expect(await positions(userId, "favorite")).toEqual([0, 1, 2]);
+  });
+
+  it("should report a double remove once and keep contiguous positions", async () => {
+    await add.execute(userId, id("S1"), id("S2"));
+    await add.execute(userId, id("S1"), id("S3"));
+
+    const results = await Promise.all([
+      remove.execute(userId, id("S1"), id("S2")),
+      remove.execute(userId, id("S1"), id("S2")),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual(["not_saved", "removed"]);
+    expect(await positions(userId, "favorite")).toEqual([0]);
   });
 
   it("should let different users change their journeys in parallel", async () => {
