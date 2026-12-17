@@ -6,8 +6,6 @@ import { LiveDeparturesRecovered } from "./LiveDeparturesRecovered.ts";
 import { LiveRouteSwitched } from "./LiveRouteSwitched.ts";
 import { logger } from "@/config/logger";
 
-const ROUTE_LABELS: Record<string, string> = { direct: "directo", proxy: "proxy" };
-
 /** Tells the admin when live departures go down, recover or change route. Never throws. */
 export class NotifyAdminOfLiveHealthSubscriber implements EventSubscriber {
   private readonly clock: Intl.DateTimeFormat;
@@ -40,27 +38,23 @@ export class NotifyAdminOfLiveHealthSubscriber implements EventSubscriber {
       const since = this.clock.format(new Date(event.since));
       return {
         icon: "⚠️",
-        text: `FGV en directo caído (${label(event.route)}): ${event.reason} · ${event.failures} fallos desde ${since}`,
+        text: `FGV: ruta ${event.route} caída (${event.reason}) · ${event.failures} fallos desde ${since}`,
       };
     }
     if (event instanceof LiveDeparturesRecovered) {
       return {
         icon: "✅",
-        text: `FGV en directo recuperado (${label(event.route)}) tras ${formatDuration(event.downForMinutes)}`,
+        text: `FGV: ruta ${event.route} recuperada tras ${formatDuration(event.downForMinutes)}`,
       };
     }
     if (event instanceof LiveRouteSwitched) {
       return {
         icon: "🔀",
-        text: `FGV en directo: ruta ${label(event.from)} → ${label(event.to)} (${event.reason})`,
+        text: `FGV: cambio de ruta ${event.from} → ${event.to} (${event.reason})`,
       };
     }
     return null;
   }
-}
-
-function label(route: string): string {
-  return ROUTE_LABELS[route] ?? route;
 }
 
 /** "45 min", "2 h 5 min", "3 d 6 h": an outage can last days (e.g. a route refused since a deploy). */

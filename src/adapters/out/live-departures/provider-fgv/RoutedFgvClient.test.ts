@@ -36,6 +36,7 @@ function setup(
   const recorded: [string, FgvOutcome][] = [];
   const monitor = {
     record: (route: string, outcome: FgvOutcome) => void recorded.push([route, outcome]),
+    viaOf: (route: string) => (route === "direct" ? "direct" : "relay"),
     snapshot: () => ({
       state: "ok" as const,
       failuresInWindow: 0,
@@ -218,6 +219,7 @@ describe("RoutedFgvClient", () => {
       },
       {
         record: () => {},
+        viaOf: () => "relay" as const,
         snapshot: () => ({
           state: "ok" as const,
           failuresInWindow: 0,
@@ -376,6 +378,7 @@ describe("RoutedFgvClient", () => {
     );
     expect(client.status().routes[0]).toMatchObject({
       route: "direct",
+      via: "direct",
       state: "ok",
       failuresInWindow: 0,
       threshold: 5,

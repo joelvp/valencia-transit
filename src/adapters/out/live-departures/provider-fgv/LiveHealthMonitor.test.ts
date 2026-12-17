@@ -19,6 +19,21 @@ function setup() {
 }
 
 describe("LiveHealthMonitor", () => {
+  it("should say how each route reaches FGV in its outage events", () => {
+    const events: PublishableEvent[] = [];
+    const monitor = new LiveHealthMonitor(
+      { publish: async (event) => void events.push(event) },
+      { windowMinutes: 10, minLookups: 1 },
+      Date.now,
+      { proxy: "relay" },
+    );
+    monitor.record("proxy", FAIL);
+    monitor.record("direct", FAIL);
+
+    expect(events.map((e) => (e as LiveDeparturesUnavailable).via)).toEqual(["relay", "direct"]);
+    expect(monitor.viaOf("proxy")).toBe("relay");
+  });
+
   it("should go down once the window has minLookups failures and no success", () => {
     const { monitor, events } = setup();
     for (let i = 0; i < 4; i++) monitor.record("proxy", FAIL);

@@ -5,6 +5,8 @@ import type { PublishableEvent } from "@/core/application/event/EventBus";
 import type { SystemEventRepository } from "@/core/application/event/SystemEventRepository";
 import { StoredSystemEvent } from "@/core/application/event/StoredSystemEvent";
 import { ApplicationEventType } from "@/core/application/event/ApplicationEventType";
+import type { LiveRoute } from "@/config/environments";
+import type { LiveRouteVia } from "./LiveRouteControl";
 
 function stored(type: ApplicationEventType, body: Record<string, unknown>) {
   return new StoredSystemEvent(
@@ -25,11 +27,16 @@ const UNAVAILABLE = stored(ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE, {
   failures: 3,
 });
 
-function setup(latestFor: (route: string) => StoredSystemEvent | null | Error) {
+function setup(
+  latestFor: (route: string) => StoredSystemEvent | null | Error,
+  vias: Partial<Record<LiveRoute, LiveRouteVia>> = {},
+) {
   const published: PublishableEvent[] = [];
   const monitor = new LiveHealthMonitor(
     { publish: async (e) => void published.push(e) },
     { windowMinutes: 10, minLookups: 3 },
+    Date.now,
+    vias,
   );
   const repo = {
     findLatestBySubjectId: async (id: string) => {
@@ -75,6 +82,27 @@ describe("restoreLiveHealth", () => {
     expect(snap.lastFailureAt).toEqual(UNAVAILABLE.occurredOn);
     expect(snap.lastFailureReason).toBe("proxy_refused");
     expect(published).toHaveLength(0);
+  });
+
+  it("should ignore an outage recorded while the route reached FGV another way", async () => {
+    const { monitor, repo } = setup(() => UNAVAILABLE, { proxy: "relay" });
+
+    await restoreLiveHealth(monitor, repo, ["proxy"]);
+
+    expect(monitor.snapshot("proxy").state).toBe("no_data");
+    expect(monitor.snapshot("proxy").lastFailureAt).toBeNull();
+  });
+
+  it("should restore an outage recorded through the same way", async () => {
+    const viaRelay = stored(ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE, {
+      ...UNAVAILABLE.body,
+      via: "relay",
+    });
+    const { monitor, repo } = setup(() => viaRelay, { proxy: "relay" });
+
+    await restoreLiveHealth(monitor, repo, ["proxy"]);
+
+    expect(monitor.isDown("proxy")).toBe(true);
   });
 
   it("should not restore a route whose latest event is recovered", async () => {

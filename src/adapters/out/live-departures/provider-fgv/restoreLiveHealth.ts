@@ -7,7 +7,8 @@ import type { FgvFailureReason } from "./FgvFailure";
 
 /** After a restart, re-enters routes whose last stored transition was "unavailable" as down, silently,
  *  so the admin isn't alerted again for an outage they already know about. Routes that recovered
- *  keep their last outage as "last failure", so `/fgv` doesn't say "never" after a deploy. */
+ *  keep their last outage as "last failure", so `/fgv` doesn't say "never" after a deploy.
+ *  Outages recorded while the route reached FGV another way (e.g. WARP before the Worker) are ignored. */
 export async function restoreLiveHealth(
   monitor: LiveHealthMonitor,
   events: SystemEventRepository,
@@ -27,6 +28,7 @@ export async function restoreLiveHealth(
               ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE,
             ]);
       if (outage?.type !== ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE) continue;
+      if (viaOf(outage.body, route) !== monitor.viaOf(route)) continue;
 
       const lastFailure = {
         at: outage.occurredOn,
@@ -45,4 +47,10 @@ export async function restoreLiveHealth(
       logger.warn({ err, route }, "Could not restore live route health, starting fresh");
     }
   }
+}
+
+/** Events stored before `via` existed: the proxy route then always went through an HTTP proxy. */
+function viaOf(body: Record<string, unknown>, route: LiveRoute): string {
+  if (typeof body.via === "string") return body.via;
+  return route === "direct" ? "direct" : "http-proxy";
 }

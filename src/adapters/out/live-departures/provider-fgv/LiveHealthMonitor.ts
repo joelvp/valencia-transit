@@ -3,6 +3,7 @@ import { LiveDeparturesUnavailable } from "@/core/application/event/LiveDepartur
 import { LiveDeparturesRecovered } from "@/core/application/event/LiveDeparturesRecovered";
 import type { LiveRoute } from "@/config/environments";
 import type { FgvFailureReason, FgvOutcome } from "./FgvFailure";
+import type { LiveRouteVia } from "./LiveRouteControl";
 
 interface Lookup {
   at: number;
@@ -46,7 +47,13 @@ export class LiveHealthMonitor {
     private readonly eventBus: EventBus,
     private readonly thresholds: LiveHealthThresholds,
     private readonly now: () => number = Date.now,
+    private readonly vias: Partial<Record<LiveRoute, LiveRouteVia>> = {},
   ) {}
+
+  /** Events from before a route changed how it reaches FGV belong to the old setup. */
+  viaOf(route: LiveRoute): LiveRouteVia {
+    return this.vias[route] ?? (route === "direct" ? "direct" : "http-proxy");
+  }
 
   record(route: LiveRoute, outcome: FgvOutcome): void {
     const state = this.stateOf(route);
@@ -131,6 +138,7 @@ export class LiveHealthMonitor {
         last.failure!,
         new Date(first.at).toISOString(),
         failures.length,
+        this.viaOf(route),
       ),
     );
   }
