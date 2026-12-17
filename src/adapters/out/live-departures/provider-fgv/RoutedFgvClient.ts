@@ -49,6 +49,11 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
     return this.run((client, deadline) => client.fetchPrevisiones(fgvStationId, deadline));
   }
 
+  /** True while the route in use is declared down by the health monitor (outage confirmed). */
+  isDown(): boolean {
+    return this.monitor.snapshot(this.current).state === "down";
+  }
+
   get preferredRoute(): LiveRoute {
     return this.options.preferredRoute;
   }

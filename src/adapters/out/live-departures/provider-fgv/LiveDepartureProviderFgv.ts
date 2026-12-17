@@ -4,14 +4,18 @@ import { LineId } from "@/core/domain/line/LineId";
 import type { NetworkId } from "@/core/domain/network/NetworkId";
 import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import type { StationId } from "@/core/domain/station/StationId";
+import { LiveSourceDownError } from "@/core/domain/error/LiveSourceDownError";
 import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
+
+/** Fetches previsiones; `isDown` (optional) = the health monitor confirmed an outage on the route in use. */
+export type FgvLiveClient = Pick<FgvApiClient, "fetchPrevisiones"> & { isDown?(): boolean };
 
 /** LiveDepartureProvider backed by FGV's app API — see ./NOTES.md. */
 export class LiveDepartureProviderFgv implements LiveDepartureProvider {
   constructor(
     private readonly network: NetworkId,
     private readonly links: LiveStationLinkRepository,
-    private readonly client: Pick<FgvApiClient, "fetchPrevisiones">,
+    private readonly client: FgvLiveClient,
   ) {}
 
   async findLiveArrivals(stationId: StationId, now: Date): Promise<LiveArrival[]> {
@@ -20,7 +24,13 @@ export class LiveDepartureProviderFgv implements LiveDepartureProvider {
     const liveId = await this.links.findLiveId(stationId);
     if (liveId === null) return [];
 
-    const data = await this.client.fetchPrevisiones(Number(liveId));
+    let data: FgvPrevisionResponse;
+    try {
+      data = await this.client.fetchPrevisiones(Number(liveId));
+    } catch (error) {
+      if (this.client.isDown?.()) throw new LiveSourceDownError(this.network.value, error);
+      throw error;
+    }
     return this.toLiveArrivals(data);
   }
 

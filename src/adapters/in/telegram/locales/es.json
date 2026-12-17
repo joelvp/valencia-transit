@@ -12,6 +12,7 @@
   "refreshButton": "🔄 Actualizar",
   "updatedAt": "🔄 Actualizado {{time}}",
   "waitingLive": "⏳ Buscando datos en directo…",
+  "liveDown": "⚠️ FGV no está dando tiempos en directo ahora mismo. Te mostramos los horarios planificados.",
   "stationsHeader": "🚉 <b>Estaciones disponibles:</b>",
   "noStations": "ℹ️ No hay estaciones disponibles.",
   "disambiguationOrigin": "🔍 Varias estaciones encontradas como origen. ¿Cuál querías decir?",

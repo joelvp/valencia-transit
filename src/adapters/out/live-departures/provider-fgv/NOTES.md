@@ -104,6 +104,10 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
   session (`RoutedFgvClient`); `LiveHealthMonitor` alerts the admin on outages, recoveries and
   switches, and `LiveRouteProbe` checks every route every 5 min and moves traffic back to the
   preferred one. See [docs/plan/live-departures-monitoring.md](../../../../../docs/plan/live-departures-monitoring.md).
+- Users see the outage too: once the route in use is declared down (`health.minLookups` failed
+  lookups in a row within `windowMinutes`, 3 in 15 min), a failed lookup throws
+  `LiveSourceDownError`, the result carries `liveDown` and Telegram shows a notice instead of
+  the background retry. A one-off failure keeps the retry and no notice. Any success clears it.
 - Measured cost: ~+0.3 s latency. The ~1/10 hung requests happen equally without the proxy
   (FGV's own behaviour, handled by `hedgedFetch`).
 - Through WARP a normal answer takes 0.6–1.1 s, so the 600 ms hedge fired on almost every lookup

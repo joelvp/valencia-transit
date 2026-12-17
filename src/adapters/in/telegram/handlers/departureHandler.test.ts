@@ -88,6 +88,7 @@ function departuresResult(
     lineId: null,
     timezone: "Europe/Madrid",
     searchedAt: new Date(),
+    liveDown: false,
   };
 }
 

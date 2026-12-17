@@ -5,6 +5,7 @@ import { FgvApiError } from "./FgvApiError";
 import { LiveRouteSwitched } from "@/core/application/event/LiveRouteSwitched";
 import type { PublishableEvent } from "@/core/application/event/EventBus";
 import type { FgvPrevisionResponse } from "./FgvApiClient";
+import { LiveHealthMonitor } from "./LiveHealthMonitor";
 
 const RESPONSE: FgvPrevisionResponse = { previsiones: [] };
 const proxyRefused = () =>
@@ -392,5 +393,31 @@ describe("RoutedFgvClient", () => {
         .routes.map((r) => r.route)
         .sort(),
     ).toEqual(["direct", "proxy"]);
+  });
+
+  it("should report down only after the monitor confirms the outage, and up after a success", async () => {
+    let fail = true;
+    const direct = fakeClient(async () => {
+      if (fail) throw new FgvApiError("timeout", 0);
+      return RESPONSE;
+    });
+    const eventBus = { publish: async () => {} };
+    const monitor = new LiveHealthMonitor(eventBus, { windowMinutes: 15, minLookups: 3 });
+    const client = new RoutedFgvClient(
+      { clients: { direct }, startRoute: "direct", preferredRoute: "direct", timeoutMs: 1000 },
+      monitor,
+      eventBus,
+    );
+
+    const downAfter: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      await client.fetchPrevisiones(78).catch(() => {});
+      downAfter.push(client.isDown());
+    }
+    fail = false;
+    await client.fetchPrevisiones(78);
+
+    expect(downAfter).toEqual([false, false, true]);
+    expect(client.isDown()).toBe(false);
   });
 });
