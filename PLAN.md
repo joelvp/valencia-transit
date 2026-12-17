@@ -30,10 +30,9 @@ Test types, locations and mocking rules: [`.claude/rules/code-conventions.md`](.
 
 ## GTFS Data Source
 
-- **Portal**: NAP (National Access Point) — Spanish Ministry of Transport
-- **URL**: <https://nap.transportes.gob.es/Files/Detail/967>
+- **Source**: FGV publishes it at <http://www.metrovalencia.es/google_transit_feed/google_transit.zip> (also on the NAP, <https://nap.transportes.gob.es/Files/Detail/967>, and catalogued as [mdb-1054](https://mobilitydatabase.org/feeds/gtfs/mdb-1054))
 - **Format**: GTFS (ZIP with CSVs) — ~2.12 MB
-- **Login required**: Yes. Today the zip is downloaded by hand; [Phase 11](./docs/plan/phase-11-gtfs-auto-download.md) automates it with `NAP_USERNAME` / `NAP_PASSWORD`
+- **Login required**: No. The bot downloads it daily ([Phase 11](./docs/plan/phase-11-gtfs-auto-download.md))
 - **Volume**: ~144 stops, ~206 routes, ~21,695 trips, ~200K stop_times
 - **Validity period**: Typically 4-5 months per dataset
 - **Key files**: `stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar.txt`, `calendar_dates.txt`
@@ -108,12 +107,12 @@ Not prioritized yet — growth directions.
 
 ## Risks and Mitigations
 
-| Risk                                         | Mitigation                                                                                                                                 |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| MetroValencia GTFS unavailable or incomplete | Verify data source before starting Phase 4. Have sample fixtures for testing.                                                              |
-| Schedules don't match reality                | Disclaimer in bot: "Planned schedules. Real times may vary."                                                                               |
-| Ambiguous station names                      | Fuzzy search with confirmation. "Did you mean Xàtiva?"                                                                                     |
-| NAP portal login changes                     | Admin notification on failure. Manual import as fallback.                                                                                  |
-| GTFS times > 24:00:00                        | Handle in `TimeOfDay` VO (wrap to next day).                                                                                               |
-| Telegram rate limiting                       | `@grammyjs/ratelimiter` middleware.                                                                                                        |
-| FGV real-time endpoint blocks the server IP  | Fallback to timetable; proxy route through our Cloudflare Worker relay; see [infrastructure.md §9](./docs/infrastructure.md#9-open-items). |
+| Risk                                           | Mitigation                                                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| MetroValencia GTFS unavailable or incomplete   | Verify data source before starting Phase 4. Have sample fixtures for testing.                                                              |
+| Schedules don't match reality                  | Disclaimer in bot: "Planned schedules. Real times may vary."                                                                               |
+| Ambiguous station names                        | Fuzzy search with confirmation. "Did you mean Xàtiva?"                                                                                     |
+| GTFS URL changes or a broken feed is published | Daily check notifies the admin; a feed that fails the checks is never imported. Manual `import:gtfs` as fallback.                          |
+| GTFS times > 24:00:00                          | Handle in `TimeOfDay` VO (wrap to next day).                                                                                               |
+| Telegram rate limiting                         | `@grammyjs/ratelimiter` middleware.                                                                                                        |
+| FGV real-time endpoint blocks the server IP    | Fallback to timetable; proxy route through our Cloudflare Worker relay; see [infrastructure.md §9](./docs/infrastructure.md#9-open-items). |

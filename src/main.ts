@@ -23,6 +23,7 @@ import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/Live
 import { restoreLiveHealth } from "@/adapters/out/live-departures/provider-fgv/restoreLiveHealth";
 import { StationId } from "@/core/domain/station/StationId";
 import { initI18n } from "@/adapters/in/telegram/i18n";
+import { createTimetableUpdateJob } from "@/adapters/in/scheduler/createTimetableUpdateJob";
 
 const container = createContainer();
 
@@ -54,6 +55,10 @@ const liveRouteProbe = liveDepartureProvider
   ? new LiveRouteProbe(container.liveRouter, container.publicConfig.liveDepartures.probe)
   : undefined;
 liveRouteProbe?.start();
+const timetableUpdateJob = container.publicConfig.timetableUpdates.enabled
+  ? createTimetableUpdateJob(container)
+  : undefined;
+timetableUpdateJob?.start();
 const getNextDepartures = new GetNextDepartures(
   container.stationDirectory,
   container.lineCatalog,
@@ -158,6 +163,7 @@ logger.info({ port }, "Health check server listening");
 
 registerGracefulShutdown([
   { name: "live-route-probe", run: () => liveRouteProbe?.stop() },
+  { name: "timetable-update-job", run: () => timetableUpdateJob?.stop() },
   { name: "telegram-bot", run: () => bot.stop() },
   { name: "health-server", run: () => healthServer.stop() },
   { name: "container", run: () => container.dispose() },

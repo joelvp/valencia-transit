@@ -148,6 +148,13 @@
       "when": 1797266251502,
       "tag": "0020_qualify_saved_journey_station_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797531067337,
+      "tag": "0021_timetable_versions",
+      "breakpoints": true
     }
   ]
 }

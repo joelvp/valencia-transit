@@ -44,6 +44,13 @@ describe("GtfsParser", () => {
     if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
   });
 
+  it("should parse the same timetable from the ZIP's bytes", () => {
+    const fromBytes = new GtfsParser().parse(fs.readFileSync(zipPath), NETWORK);
+
+    expect(fromBytes.stations).toHaveLength(result.stations.length);
+    expect(fromBytes.trips).toHaveLength(result.trips.length);
+  });
+
   it("should parse 3 stations", () => {
     expect(result.stations).toHaveLength(3);
   });

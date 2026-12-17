@@ -42,6 +42,12 @@ import { LiveHealthMonitor } from "@/adapters/out/live-departures/provider-fgv/L
 import { TelegramAdminNotifier } from "@/adapters/out/notification/TelegramAdminNotifier";
 import { LoggingAdminNotifier } from "@/adapters/out/notification/LoggingAdminNotifier";
 import { NotifyAdminOfLiveHealthSubscriber } from "@/core/application/event/NotifyAdminOfLiveHealthSubscriber";
+import { NotifyAdminOfTimetableUpdatesSubscriber } from "@/core/application/event/NotifyAdminOfTimetableUpdatesSubscriber";
+import type { AdminNotifier } from "@/core/application/event/AdminNotifier";
+import { TimetableVersionRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/TimetableVersionRepositoryDrizzle";
+import type { TimetableVersionRepository } from "@/core/domain/timetable/TimetableVersionRepository";
+import type { TimetableSource } from "@/core/domain/timetable/TimetableSource";
+import { GtfsHttpTimetableSource } from "@/adapters/out/transit-data/gtfs/GtfsHttpTimetableSource";
 import { LiveDepartureProviderFgv } from "@/adapters/out/live-departures/provider-fgv/LiveDepartureProviderFgv";
 import { FgvLiveStationCatalog } from "@/adapters/out/live-departures/provider-fgv/FgvLiveStationCatalog";
 import { FgvStationIdRepositoryDrizzle } from "@/adapters/out/persistence/drizzle/repositories/FgvStationIdRepositoryDrizzle";
@@ -60,6 +66,9 @@ export interface Container {
   lineCatalog: LineCatalog;
   timetableQuery: TimetableQuery;
   timetableStore: TimetableStore;
+  /** Each network's published timetable, for the automatic update. */
+  timetableSource: TimetableSource;
+  timetableVersionRepository: TimetableVersionRepository;
   userRepository: UserRepository;
   savedJourneysRepository: SavedJourneysRepository;
   eventBus: EventBus;
@@ -71,6 +80,8 @@ export interface Container {
   liveRouter: RoutedFgvClient;
   liveHealthMonitor: LiveHealthMonitor;
   systemEventRepository: SystemEventRepository;
+  /** Admin chat in dev/prod, the log locally. */
+  adminNotifier: AdminNotifier;
   db: AppDatabase;
   /** Opens the live provider's session ahead of the first search. */
   warmUpLiveDepartures(): Promise<void>;
@@ -89,6 +100,16 @@ export function createContainer(): Container {
   const lineCatalog = new LineCatalogDrizzle(db);
   const timetableQuery = new TimetableQueryDrizzle(db);
   const timetableStore = new TimetableStoreDrizzle(db, transactionManager);
+  const timetableVersionRepository = new TimetableVersionRepositoryDrizzle(db);
+  const { feeds, download } = publicConfig.timetableUpdates;
+  const timetableSource = new GtfsHttpTimetableSource(
+    new Map(feeds.map(({ network, url }) => [network, url])),
+    {
+      attempts: download.attempts,
+      retryDelayMs: download.retryDelaySeconds * 1000,
+      timeoutMs: download.timeoutSeconds * 1000,
+    },
+  );
   const systemEventRepository = new SystemEventRepositoryDrizzle(db);
   const analyticsEventRepository = new AnalyticsEventRepositoryDrizzle(db);
   const userRepository = new UserRepositoryDrizzle(db);
@@ -105,7 +126,16 @@ export function createContainer(): Container {
     secrets.APP_ENV,
     publicConfig.timezone,
   );
-  const eventBus = new InMemoryEventBus([persistSystemEvents, persistAnalyticsEvents, notifyAdmin]);
+  const notifyAdminOfTimetables = new NotifyAdminOfTimetableUpdatesSubscriber(
+    adminNotifier,
+    secrets.APP_ENV,
+  );
+  const eventBus = new InMemoryEventBus([
+    persistSystemEvents,
+    persistAnalyticsEvents,
+    notifyAdmin,
+    notifyAdminOfTimetables,
+  ]);
 
   const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
   const liveNetwork = new NetworkId(publicConfig.liveDepartures.network);
@@ -161,6 +191,8 @@ export function createContainer(): Container {
     lineCatalog,
     timetableQuery,
     timetableStore,
+    timetableSource,
+    timetableVersionRepository,
     userRepository,
     savedJourneysRepository,
     eventBus,
@@ -171,6 +203,7 @@ export function createContainer(): Container {
     liveRouter,
     liveHealthMonitor,
     systemEventRepository,
+    adminNotifier,
     db,
     warmUpLiveDepartures: () => liveRouter.primeSession(),
     dispose: () => sql.end(),

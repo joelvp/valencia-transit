@@ -68,9 +68,12 @@ function reformatDate(gtfsDate: string): string {
 }
 
 export class GtfsParser {
-  parse(zipPath: string, network: NetworkId): NetworkTimetable {
-    const zip = new AdmZip(zipPath);
+  /** @param zip a path to the ZIP file or its bytes */
+  parse(zip: string | Buffer, network: NetworkId): NetworkTimetable {
+    return this.parseZip(new AdmZip(zip), network);
+  }
 
+  private parseZip(zip: AdmZip, network: NetworkId): NetworkTimetable {
     // Validate required files
     const entryNames = zip.getEntries().map((e) => e.entryName);
     for (const required of REQUIRED_FILES) {

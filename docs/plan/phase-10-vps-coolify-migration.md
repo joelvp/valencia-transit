@@ -30,7 +30,7 @@ Decided on 2026-11-11: the database is a Coolify-managed resource, not part of `
 - [x] WARP on the host (official `cloudflare-warp` package, proxy mode on `127.0.0.1:40000`); systemd unit `warp-proxy-bridge` (socat) exposes it only on the `coolify` network gateway. Apps use `FGV_PROXY_URL=http://10.0.1.1:40000` — verified from a container: FGV 200 via proxy, direct times out, port closed from the internet
 - [x] Confirm live departures work from the deployed bot through the proxy — `dev` verified from the bot 2026-12-13 (script check 2026-12-01: 3/5 live, 2/5 fell back to scheduled)
 - [x] `dev` data: GTFS `20261201_090122` imported by hand (`docker cp` + `import:gtfs` in the container; 144 stations, 16,902 trips) and `sync:fgv` mapped 144/144
-- [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `NAP_USERNAME`, `NAP_PASSWORD`, `ADMIN_CHAT_ID`, `APP_ENV` (+ `FGV_PROXY_URL` if needed)
+- [ ] Set the real environment variables in Coolify's dashboard: `BOT_TOKEN`, `DATABASE_URL`, `ADMIN_CHAT_ID`, `APP_ENV` (+ `FGV_PROXY_URL` if needed)
 - [x] Dockerfile runs migrations once (in `main.ts`); the duplicate `db:migrate` in `CMD` was removed
 - [ ] First deploy: verify the container builds and the `/health` endpoint responds
 

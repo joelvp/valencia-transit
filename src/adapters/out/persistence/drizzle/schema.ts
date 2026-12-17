@@ -213,16 +213,24 @@ export const fgvStationIds = pgTable(
   }),
 );
 
-// Application concern: Dataset versions
-export const datasetVersions = pgTable("dataset_versions", {
-  id: serial("id").primaryKey(),
-  feedId: text("feed_id").notNull(), // 'metrovalencia', 'emt'
-  detectedAt: timestamp("detected_at").notNull().defaultNow(),
-  validityStart: date("validity_start", { mode: "string" }),
-  validityEnd: date("validity_end", { mode: "string" }),
-  status: text("status").notNull(), // 'success', 'failed'
-  errorMessage: text("error_message"),
-});
+// Imported timetable versions: the automatic update compares the published file against the latest
+export const timetableVersions = pgTable(
+  "timetable_versions",
+  {
+    id: serial("id").primaryKey(),
+    feedId: text("feed_id").notNull(),
+    checksum: text("checksum").notNull(), // SHA-256 of the source file
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    validTo: date("valid_to", { mode: "string" }).notNull(),
+    stations: integer("stations").notNull(),
+    routes: integer("routes").notNull(),
+    trips: integer("trips").notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    feedImportedIdx: index("idx_timetable_versions_feed_imported").on(t.feedId, t.importedAt),
+  }),
+);
 
 // Users: provider-agnostic user records
 export const users = pgTable("users", {

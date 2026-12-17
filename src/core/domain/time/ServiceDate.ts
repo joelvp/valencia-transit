@@ -33,12 +33,26 @@ export class ServiceDate {
     return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay();
   }
 
+  /** Whole days from this date to `other`: negative when `other` is earlier. */
+  daysUntil(other: ServiceDate): number {
+    return Math.round((other.utcMidnight() - this.utcMidnight()) / MS_PER_DAY);
+  }
+
+  isBefore(other: ServiceDate): boolean {
+    return this.value < other.value;
+  }
+
   equals(other: ServiceDate): boolean {
     return this.value === other.value;
   }
 
   toString(): string {
     return this.value;
+  }
+
+  private utcMidnight(): number {
+    const [, year, month, day] = DATE_PATTERN.exec(this.value)!;
+    return Date.UTC(Number(year), Number(month) - 1, Number(day));
   }
 
   private shiftedBy(days: number): ServiceDate {

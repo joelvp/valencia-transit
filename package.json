@@ -17,6 +17,7 @@
     "test:db": "docker compose up -d --wait postgres-test",
     "db:studio": "drizzle-kit studio",
     "import:gtfs": "bun run scripts/import-gtfs.ts",
+    "update:gtfs": "bun run scripts/update-gtfs.ts",
     "sync:fgv": "bun run scripts/sync-fgv-station-ids.ts"
   },
   "dependencies": {

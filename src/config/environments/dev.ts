@@ -1,4 +1,5 @@
 import type { PublicConfig } from "./index";
+import { METROVALENCIA_GTFS_URL } from "./feeds";
 
 const config: PublicConfig = {
   networks: [{ id: "metrovalencia", name: "Metrovalencia", timezone: "Europe/Madrid" }],
@@ -16,6 +17,15 @@ const config: PublicConfig = {
   },
   liveRetry: { intervalSeconds: 3, maxAttempts: 20, maxConcurrent: 20 },
   telegram: { conversationTtlMinutes: 15 },
+  timetableUpdates: {
+    enabled: true,
+    dailyAt: "04:30",
+    startupDelaySeconds: 60,
+    feeds: [{ network: "metrovalencia", url: METROVALENCIA_GTFS_URL }],
+    minRetainedSharePercent: 50,
+    expiryWarningDays: 14,
+    download: { attempts: 3, retryDelaySeconds: 60, timeoutSeconds: 120 },
+  },
 };
 
 export default config;

@@ -1,31 +1,55 @@
 # Phase 11 — Automatic GTFS Download & Version Detection
 
-> Renumbered from Phase 10 (originally Phase 9) to make room for [Phase 9 — Live Departures](./done/phase-9-live-departures-fgv.md), reprioritized ahead of this. Postponed until [Phase 10 — VPS + Coolify Migration](./phase-10-vps-coolify-migration.md) is done — getting the bot running live again takes priority over this.
+Automate the full data pipeline: detect new GTFS versions, download, check, import, re-link FGV
+station ids, notify the admin.
 
-Automate the full data pipeline: detect new GTFS versions, download, import, notify.
+## Source
 
-## 11A — NAP Client
+No NAP account needed: FGV publishes the feed openly at
+`http://www.metrovalencia.es/google_transit_feed/google_transit.zip`. Mobility Database
+([mdb-1054](https://mobilitydatabase.org/feeds/gtfs/mdb-1054)) downloads it daily from there
+(2026-12-14 version: valid 2026-12-13 → 2027-06-30). `NAP_USERNAME` / `NAP_PASSWORD` were removed.
 
-- [ ] `NapClient.ts` — HTTP client for NAP portal:
-  - `login(username, password)` — POST to login endpoint, get session cookie
-  - `downloadZip(sessionCookie)` — GET download endpoint, save to disk
-- [ ] Tests with mocked HTTP
+- Plain `http`: `www.metrovalencia.es` serves an incomplete TLS chain (other projects bundle the
+  missing intermediate by hand). The checks below guard against a bad file.
+- The host is on FGV's network (193.145.206.187, next to `www.fgv.es`): an IP block on the server
+  would also stop the download. The current data keeps working and the admin is told; import by
+  hand meanwhile. Mobility Database's hosted copies are a possible mirror (not wired: their legacy
+  `latest` URL is stale and the current ones need the API).
 
-## 11B — Version Checker
+## How it works
 
-- [ ] `GtfsVersionChecker.ts` — fetch public NAP page, extract metadata (publication date, validity, file size)
-- [ ] `DatasetVersionRepository` — port interface in `core/domain/shared/`: `findLatest()`, `save(version)`
-- [ ] `DatasetVersionRepositoryDrizzle.ts` — implements `DatasetVersionRepository` port, persists to `dataset_versions`
-- [ ] `CheckDatasetVersion.ts` use case — compare metadata with `DatasetVersionRepository`, trigger import if new
-- [ ] **Anomaly detection** — before committing import, compare incoming counts against current DB (stations, lines, schedules). If any drops below a threshold (e.g. <50% of current), abort and notify admin instead of replacing good data with a truncated dataset.
+`TimetableUpdateJob` (in the bot, `timetableUpdates` in public config) runs one minute after start
+and daily at 04:30 Madrid; `bun run update:gtfs [--network <id>]` runs it once by hand.
 
-## 11C — Cron Job
+1. **Download** (`GtfsHttpTimetableSource`): 3 attempts, 60 s apart, 120 s timeout; must be a ZIP.
+2. **Detect** (`UpdateNetworkTimetable`): SHA-256 of the file against the latest
+   `timetable_versions` row. Same file → nothing to do.
+3. **Check** (`TimetableUpdatePolicy`): the feed must run today, and stations, routes and trips must
+   each be non-empty and at least 50 % of the current version. Otherwise rejected, data kept.
+4. **Import** with `ImportTransitData` (atomic), then save the version (service period from
+   `ServicePeriod.of`, counts, checksum).
+5. **Re-link** FGV station ids (`SyncLiveStationMapping`) as an independent step: if FGV fails the
+   previous mapping stays.
+6. **Notify** the admin chat for every outcome: updated, download/read failed, rejected (with the
+   reasons), sync failed or incomplete. Also when the current timetable has fewer than 14 service
+   days left (`TimetableExpiring`), daily until a new one arrives.
 
-- [ ] `config/cron.ts` — daily job (overnight) that runs `CheckDatasetVersion`
-- [ ] Full automated flow: detect → download → import → sync FGV station ids → notify admin
-- [ ] Run the `SyncLiveStationMapping` use case (same wiring as `scripts/sync-fgv-station-ids.ts`) as an independent step after each import: if FGV fails, notify admin and keep the previous mapping (no FK to `stations`, so imports never wipe it; `saveAll` is transactional)
-- [ ] Also run the FGV station-id sync on its own schedule (e.g. weekly) even without a new GTFS, to catch FGV-side changes (new stations, renumbered ids)
-- [ ] Single source for the Metrovalencia feed id: `import-gtfs.ts` derives it from the zip name and `container.ts` hardcodes `"metrovalencia"` for the FGV sync — unify in one constant/public config so they can't drift (a mismatch would silently break live departures). Same task: `SyncLiveStationMapping` calls `stationRepository.findAll()` across all feeds — once a second feed (e.g. EMT) exists, a same-named nearby stop could be matched and saved as `metrovalencia`; filter stations by the provider's feed id
-- [ ] `TelegramNotifier.ts` — notify admin of success/failure via Telegram
+The first run on a database without a recorded version imports whatever is published, so a fresh
+`prod` gets its data and FGV links without manual steps.
 
-**Exit criteria**: System automatically detects new GTFS versions, downloads, imports, and notifies admin. Manual intervention only needed if something fails.
+## Done
+
+- [x] Public source instead of NAP client; NAP secrets removed
+- [x] `timetable_versions` table (replaces the unused `dataset_versions`), repository + mapper
+- [x] `UpdateNetworkTimetable` use case, `TimetableUpdatePolicy`, `ServicePeriod`
+- [x] Daily job in the bot + `update:gtfs` script
+- [x] FGV station-id sync after each import, admin notifications
+
+## Later
+
+- [ ] Run the FGV station-id sync on its own schedule (e.g. weekly) even without a new GTFS, to
+      catch FGV-side changes (new stations, renumbered ids)
+- [ ] Single source for the Metrovalencia network id: `import-gtfs.ts` derives it from the zip name
+      and `liveDepartures.network` sets it for the FGV sync
+- [ ] A mirror source if FGV blocks the server's IP
