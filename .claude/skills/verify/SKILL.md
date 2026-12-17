@@ -5,14 +5,9 @@ user-invocable: true
 allowed-tools: Bash
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts verify
-```
-
 # Verify
 
-Run the full verification suite in order. All 4 steps must pass.
+Run the full verification suite in order. All 5 steps must pass.
 
 ## Steps
 

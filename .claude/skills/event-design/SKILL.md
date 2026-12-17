@@ -4,11 +4,6 @@ description: Design and wire domain, application and analytics events with subsc
 user-invocable: false
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts event-design
-```
-
 # Event Design
 
 There are three kinds of event. Pick the kind first: it decides the folder, the base class and the table.

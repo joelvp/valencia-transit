@@ -4,11 +4,6 @@ description: "GTFS data import pipeline: parse a network's GTFS ZIP into a Netwo
 user-invocable: false
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts gtfs-import
-```
-
 # GTFS Import
 
 ETL pipeline for importing a network's GTFS static data. GTFS is one source format among others: everything GTFS-specific lives in `src/adapters/out/transit-data/gtfs/`; `core/` only sees `NetworkTimetable`. For a network without GTFS see `new-network`.

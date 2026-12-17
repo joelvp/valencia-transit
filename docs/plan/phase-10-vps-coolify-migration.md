@@ -1,6 +1,6 @@
 # Phase 10 — Migrate Deployment: Northflank → Hetzner VPS + Coolify
 
-> Renumbered from Phase 9 — [Phase 9 (Live Departures)](./phase-9-live-departures-fgv.md) was reprioritized ahead of this: no point deploying a service that isn't ready yet, refine live/static departures first.
+> Renumbered from Phase 9 — [Phase 9 (Live Departures)](./done/phase-9-live-departures-fgv.md) was reprioritized ahead of this: no point deploying a service that isn't ready yet, refine live/static departures first.
 
 The project outgrew Railway (Phase 2) and later moved to Northflank, but free/cheap managed platforms have been too slow and limited. This phase moves deployment to a self-managed Hetzner VPS running Coolify, reusing the existing `Dockerfile` instead of platform-specific config.
 

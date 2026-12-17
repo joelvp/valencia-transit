@@ -5,11 +5,6 @@ user-invocable: true
 allowed-tools: Bash, Edit, Read
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts update-logs
-```
-
 # Update Logs
 
 This is the mandatory post-task step. Uses `/update-logs` after completing any task.

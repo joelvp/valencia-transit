@@ -4,11 +4,6 @@ description: Create a persistence adapter — a repository for a write-side aggr
 user-invocable: false
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-repository
-```
-
 # New Repository / Query Adapter
 
 First decide which side the data is on:

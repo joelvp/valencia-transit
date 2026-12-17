@@ -12,7 +12,7 @@ Model strategy: @.claude/rules/model-strategy.md
 Transit information system, starting with Valencia's metro. Tells users next departures with line, time, and minutes remaining. Telegram bot first; built to grow to more **networks** (other operators, transport modes, cities — any data source, static and/or real-time) and more **interfaces** (web).
 
 - A **network** (`NetworkId`, e.g. `metrovalencia`) is declared in public config with its timezone; station and line ids are qualified by it (`metrovalencia:123`).
-- Plan and rationale of the current architecture: [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md).
+- Current architecture: [`docs/architecture.md`](docs/architecture.md). Plan and rationale: [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md).
 
 **Stack**: TypeScript (strict) + Bun · PostgreSQL · Drizzle ORM · grammY · Coolify (Hetzner VPS)
 **Architecture**: Hexagonal + DDD

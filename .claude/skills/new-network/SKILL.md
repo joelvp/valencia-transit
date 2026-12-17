@@ -4,11 +4,6 @@ description: "Add a transit network or data source (another operator, transport 
 user-invocable: true
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-network
-```
-
 # New Network
 
 A network (`NetworkId`, e.g. `metrovalencia`) is one operator + mode + area with its own ids and

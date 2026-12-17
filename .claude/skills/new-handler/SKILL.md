@@ -4,11 +4,6 @@ description: Create an agnostic primary adapter handler (Telegram, REST, CLI) fo
 user-invocable: true
 ---
 
-**MANDATORY FIRST STEP — run this before anything else:**
-```bash
-bun ./.claude/hooks/echo_skill_start.ts new-handler
-```
-
 # New Handler
 
 Create an entry point handler (Primary Adapter) and wire its use case in the entry point. The handler name and type are provided via `$ARGUMENTS` (e.g., `/new-handler departures --type rest`).
