@@ -1,0 +1,8 @@
+{
+  "name": "valencia-transit-fgv-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // Served on <name>.<account>.workers.dev; no custom domain needed.
+  "workers_dev": true,
+  "observability": { "enabled": true },
+}
