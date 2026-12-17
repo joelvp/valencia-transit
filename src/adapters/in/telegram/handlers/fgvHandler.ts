@@ -72,7 +72,9 @@ function formatStatus(status: LiveRouteStatus, timezone: string): string {
   const mode = status.mode === "auto" ? "auto" : `forzado ${status.mode}`;
   const lines = [
     "FGV en vivo",
-    `Ruta actual: ${status.current} (preferida: ${status.preferred})`,
+    status.current === status.preferred
+      ? `Ruta en uso: ${status.current} (la preferida)`
+      : `Ruta en uso: ${status.current} (preferida: ${status.preferred})`,
     `Modo: ${mode}`,
     ...status.routes.map((r) => {
       const failure = r.lastFailureAt

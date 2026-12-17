@@ -53,6 +53,30 @@ describe("restoreLiveHealth", () => {
     expect(published).toHaveLength(0);
   });
 
+  it("should keep the last outage as last failure when the route has since recovered", async () => {
+    const published: PublishableEvent[] = [];
+    const monitor = new LiveHealthMonitor(
+      { publish: async (e) => void published.push(e) },
+      { windowMinutes: 10, minLookups: 3 },
+    );
+    const recovered = stored(ApplicationEventType.LIVE_DEPARTURES_RECOVERED, {
+      route: "proxy",
+      downForMinutes: 5,
+    });
+    const repo = {
+      findLatestBySubjectId: async (_id: string, types: ApplicationEventType[]) =>
+        types.includes(ApplicationEventType.LIVE_DEPARTURES_RECOVERED) ? recovered : UNAVAILABLE,
+    } as unknown as SystemEventRepository;
+
+    await restoreLiveHealth(monitor, repo, ["proxy"]);
+
+    const snap = monitor.snapshot("proxy");
+    expect(monitor.isDown("proxy")).toBe(false);
+    expect(snap.lastFailureAt).toEqual(UNAVAILABLE.occurredOn);
+    expect(snap.lastFailureReason).toBe("proxy_refused");
+    expect(published).toHaveLength(0);
+  });
+
   it("should not restore a route whose latest event is recovered", async () => {
     const { monitor, repo } = setup(() =>
       stored(ApplicationEventType.LIVE_DEPARTURES_RECOVERED, { route: "proxy", downForMinutes: 5 }),

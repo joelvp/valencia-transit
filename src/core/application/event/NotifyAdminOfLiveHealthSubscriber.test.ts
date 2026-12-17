@@ -36,6 +36,19 @@ describe("NotifyAdminOfLiveHealthSubscriber", () => {
     expect(sent).toEqual(["✅ [dev] FGV en directo recuperado (directo) tras 14 min"]);
   });
 
+  it("should say long outages in hours and days", async () => {
+    const { sent, subscriber } = setup();
+    for (const minutes of [60, 125, 1440, 4709]) {
+      await subscriber.handle(new LiveDeparturesRecovered("proxy", minutes));
+    }
+    expect(sent).toEqual([
+      "✅ [dev] FGV en directo recuperado (proxy) tras 1 h",
+      "✅ [dev] FGV en directo recuperado (proxy) tras 2 h 5 min",
+      "✅ [dev] FGV en directo recuperado (proxy) tras 1 d",
+      "✅ [dev] FGV en directo recuperado (proxy) tras 3 d 6 h",
+    ]);
+  });
+
   it("should announce a route switch", async () => {
     const { sent, subscriber } = setup();
     await subscriber.handle(new LiveRouteSwitched("proxy", "direct", "proxy_refused"));

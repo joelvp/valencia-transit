@@ -6,7 +6,8 @@ import type { LiveHealthMonitor } from "./LiveHealthMonitor";
 import type { FgvFailureReason } from "./FgvFailure";
 
 /** After a restart, re-enters routes whose last stored transition was "unavailable" as down, silently,
- *  so the admin isn't alerted again for an outage they already know about. */
+ *  so the admin isn't alerted again for an outage they already know about. Routes that recovered
+ *  keep their last outage as "last failure", so `/fgv` doesn't say "never" after a deploy. */
 export async function restoreLiveHealth(
   monitor: LiveHealthMonitor,
   events: SystemEventRepository,
@@ -18,15 +19,27 @@ export async function restoreLiveHealth(
         ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE,
         ApplicationEventType.LIVE_DEPARTURES_RECOVERED,
       ]);
-      if (latest?.type !== ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE) continue;
+      if (!latest) continue;
+      const outage =
+        latest.type === ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE
+          ? latest
+          : await events.findLatestBySubjectId(route, [
+              ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE,
+            ]);
+      if (outage?.type !== ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE) continue;
 
-      const since = new Date(String(latest.body.since));
+      const lastFailure = {
+        at: outage.occurredOn,
+        reason: String(outage.body.reason) as FgvFailureReason,
+      };
+      if (outage !== latest) {
+        monitor.restoreLastFailure(route, lastFailure);
+        continue;
+      }
+
+      const since = new Date(String(outage.body.since));
       if (Number.isNaN(since.getTime())) continue;
-      monitor.restoreDown(route, {
-        since,
-        reason: String(latest.body.reason) as FgvFailureReason,
-        lastFailureAt: latest.occurredOn,
-      });
+      monitor.restoreDown(route, { since, ...lastFailure });
       logger.info({ route, since }, "Live route restored as down from stored events");
     } catch (err) {
       logger.warn({ err, route }, "Could not restore live route health, starting fresh");

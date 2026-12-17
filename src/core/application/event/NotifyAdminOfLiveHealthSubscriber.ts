@@ -46,7 +46,7 @@ export class NotifyAdminOfLiveHealthSubscriber implements EventSubscriber {
     if (event instanceof LiveDeparturesRecovered) {
       return {
         icon: "✅",
-        text: `FGV en directo recuperado (${label(event.route)}) tras ${event.downForMinutes} min`,
+        text: `FGV en directo recuperado (${label(event.route)}) tras ${formatDuration(event.downForMinutes)}`,
       };
     }
     if (event instanceof LiveRouteSwitched) {
@@ -61,4 +61,13 @@ export class NotifyAdminOfLiveHealthSubscriber implements EventSubscriber {
 
 function label(route: string): string {
   return ROUTE_LABELS[route] ?? route;
+}
+
+/** "45 min", "2 h 5 min", "3 d 6 h": an outage can last days (e.g. a route refused since a deploy). */
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
 }

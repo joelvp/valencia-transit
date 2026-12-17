@@ -79,12 +79,19 @@ export class LiveHealthMonitor {
   /** Re-enters a route as down after a restart, without publishing: the alert already went out. */
   restoreDown(
     route: LiveRoute,
-    previous: { since: Date; reason: FgvFailureReason; lastFailureAt: Date },
+    previous: { since: Date; at: Date; reason: FgvFailureReason },
   ): void {
     const state = this.stateOf(route);
     state.downSince = previous.since.getTime();
     state.lastOutcome = "failure";
-    state.lastFailure = { at: previous.lastFailureAt.getTime(), reason: previous.reason };
+    this.restoreLastFailure(route, previous);
+  }
+
+  /** Remembers a failure from before a restart, for display only: health stays as it is. */
+  restoreLastFailure(route: LiveRoute, failure: { at: Date; reason: FgvFailureReason }): void {
+    const state = this.stateOf(route);
+    if (state.lastFailure && state.lastFailure.at >= failure.at.getTime()) return;
+    state.lastFailure = { at: failure.at.getTime(), reason: failure.reason };
   }
 
   isDown(route: LiveRoute): boolean {

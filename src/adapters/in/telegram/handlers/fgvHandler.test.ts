@@ -64,11 +64,18 @@ describe("fgvHandler", () => {
     const { run, reply } = setup(123);
     await run();
     const text = reply();
-    expect(text).toContain("Ruta actual: proxy (preferida: direct)");
+    expect(text).toContain("Ruta en uso: proxy (preferida: direct)");
     expect(text).toContain("Modo: auto");
     expect(text).toContain("direct: CAÍDA");
     expect(text).toContain("21:43:00 (proxy_refused)");
     expect(text).toContain("proxy: sin datos | último OK: nunca");
+  });
+
+  it("should say when the route in use is the preferred one", async () => {
+    const { control, run, reply } = setup(123);
+    control.status.mockReturnValue({ ...STATUS, current: "direct" });
+    await run();
+    expect(reply()).toContain("Ruta en uso: direct (la preferida)");
   });
 
   it.each([
