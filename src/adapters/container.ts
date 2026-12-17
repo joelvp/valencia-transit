@@ -35,6 +35,7 @@ import {
   FGV_BASE_URL,
 } from "@/adapters/out/live-departures/provider-fgv/FgvApiClient";
 import { proxiedFetch } from "@/adapters/out/live-departures/provider-fgv/proxiedFetch";
+import { relayedFetch } from "@/adapters/out/live-departures/provider-fgv/relayedFetch";
 import { hedgedFetch } from "@/adapters/out/live-departures/provider-fgv/hedgedFetch";
 import { RoutedFgvClient } from "@/adapters/out/live-departures/provider-fgv/RoutedFgvClient";
 import { LiveHealthMonitor } from "@/adapters/out/live-departures/provider-fgv/LiveHealthMonitor";
@@ -108,13 +109,16 @@ export function createContainer(): Container {
 
   const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
   const liveNetwork = new NetworkId(publicConfig.liveDepartures.network);
-  const proxyUrl = secrets.FGV_PROXY_URL;
-  if (route !== "direct" && !proxyUrl) {
-    logger.warn({ route }, "FGV_PROXY_URL is not set: live departures use the direct route");
+  const proxyFetch = createProxyRouteFetch(secrets);
+  if (route !== "direct" && !proxyFetch) {
+    logger.warn(
+      { route },
+      "Neither FGV_RELAY_URL + FGV_RELAY_KEY nor FGV_PROXY_URL is set: live departures use the direct route",
+    );
   }
   const fetchers: Partial<Record<LiveRoute, FgvFetch>> = {};
-  if (route !== "proxy" || !proxyUrl) fetchers.direct = fetch;
-  if (route !== "direct" && proxyUrl) fetchers.proxy = proxiedFetch(fetch, proxyUrl);
+  if (route !== "proxy" || !proxyFetch) fetchers.direct = fetch;
+  if (route !== "direct" && proxyFetch) fetchers.proxy = proxyFetch;
   const startRoute: LiveRoute = fetchers[preferredRoute]
     ? preferredRoute
     : fetchers.direct
@@ -171,4 +175,14 @@ export function createContainer(): Container {
     warmUpLiveDepartures: () => liveRouter.primeSession(),
     dispose: () => sql.end(),
   };
+}
+
+/** The `proxy` route's egress: the Cloudflare relay (ops/fgv-relay) if configured, else an HTTP proxy. */
+function createProxyRouteFetch(secrets: Secrets): FgvFetch | undefined {
+  const { FGV_RELAY_URL: relayUrl, FGV_RELAY_KEY: relayKey, FGV_PROXY_URL: proxyUrl } = secrets;
+  if (relayUrl && relayKey) return relayedFetch(fetch, relayUrl, relayKey);
+  if (relayUrl || relayKey) {
+    logger.warn("FGV_RELAY_URL and FGV_RELAY_KEY must both be set: the relay is not used");
+  }
+  return proxyUrl ? proxiedFetch(fetch, proxyUrl) : undefined;
 }

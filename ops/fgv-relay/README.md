@@ -1,11 +1,10 @@
-# FGV relay (Cloudflare Worker) — proof of concept
+# FGV relay (Cloudflare Worker)
 
-A possible replacement for the WARP `proxy` route (`docs/infrastructure.md` §9), not wired into the
-bot yet. Since 2026-12-14, FGV refuses WARP egress. Another project ([Xarxa](https://github.com/JieGH/vibe_VLCmetroMap),
-`docs/hosting-cloudflare.md`) calls `horarios-prevision-3` from a Cloudflare Worker, and that works
-(checked 2026-12-17). Their Worker runs in the Madrid colo because their users are in Spain. Ours
-would be called from the Hetzner server, so it would run in a colo near the server. This POC
-measures whether FGV answers from there, and how fast.
+The `proxy` route for FGV calls (`docs/infrastructure.md` §4c), replacing WARP, which FGV refuses
+since 2026-12-14. Another project ([Xarxa](https://github.com/JieGH/vibe_VLCmetroMap)) calls
+`horarios-prevision-3` from a Cloudflare Worker, and FGV answers it. The bot uses it when
+`FGV_RELAY_URL` and `FGV_RELAY_KEY` are set (`relayedFetch`). Deployed as
+`https://valencia-transit-fgv-relay.joelvp.workers.dev`; measurements in the infrastructure doc.
 
 ## What the Worker does
 

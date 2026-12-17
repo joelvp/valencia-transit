@@ -29,7 +29,8 @@ flowchart LR
   end
   bot -- long polling --> tg
   bot -- DATABASE_URL --> pg
-  bot -- FGV_PROXY_URL --> bridge --> warp
+  bot -- "FGV_RELAY_URL (proxy route)" --> relay[Cloudflare Worker<br/>valencia-transit-fgv-relay] --> fgv
+  bot -. "FGV_PROXY_URL (unused: FGV refuses WARP)" .-> bridge --> warp
   warp -- WireGuard tunnel --> cf[Cloudflare WARP edge] --> fgv[FGV API<br/>www.fgv.es]
   coolify -- GitHub App: clone --> gh[GitHub<br/>joelvp/valencia-transit]
   gh -- "CD job: Tailscale (tag:ci) → POST /api/v1/deploy" --> coolify
@@ -188,9 +189,8 @@ unit and `FGV_PROXY_URL`.
 
 ## 4b. Plan B candidate: home egress over Tailscale (not set up)
 
-**Status:** a candidate, not a decision. FGV's IP behaviour is still to be investigated (see
-[Open items](#9-open-items)) before picking a plan B. As of 2026-12-14 the direct route works and
-only WARP is refused, so nothing is built.
+**Status:** discarded on 2026-12-16 (no always-on device at home). The plan B is the Cloudflare
+Worker relay, [section 4c](#4c-cloudflare-worker-relay-proxy-route).
 
 **When:** FGV blocks the server IP **and** keeps refusing WARP (both `/fgv` routes `CAÍDA`).
 
@@ -230,6 +230,39 @@ device and connection being up (`auto` still tries direct first, and a home outa
 usual `proxy` alert). It adds ~home-upload latency; check `timeoutMs` still fits. Other options if
 home isn't possible: a Hetzner IP from an older range (e.g. `142.132.x`, a lottery, see section
 1), or a paid proxy with a fixed IP.
+
+## 4c. Cloudflare Worker relay (proxy route)
+
+**Why:** FGV refuses WARP egress since 2026-12-14, but answers requests from Cloudflare Workers
+(another project, [Xarxa](https://github.com/JieGH/vibe_VLCmetroMap), serves its live map that way).
+A small Worker in Joel's Cloudflare account forwards the bot's FGV calls, so the `proxy` route
+leaves from Cloudflare's IPs instead of the server's. It is for FGV blocking the server IP, not for
+FGV's own outages or hangs (those affect every route).
+
+**What it is:** `ops/fgv-relay/worker.js`, deployed as `valencia-transit-fgv-relay` on
+`https://valencia-transit-fgv-relay.joelvp.workers.dev` (free plan: 100,000 requests/day). It forwards
+only `GET .../estaciones` and `.../horarios-prevision-3/{id}`, requires the `x-relay-key` header
+(Worker secret `RELAY_KEY`), and passes cookies both ways so the FGV session works unchanged. Details
+and deploy steps: [ops/fgv-relay/README.md](../ops/fgv-relay/README.md).
+
+**Wiring:** Coolify env vars `FGV_RELAY_URL` and `FGV_RELAY_KEY` (runtime, literal). With both set,
+`relayedFetch` rewrites the proxy-route client's requests to the Worker and adds the key; they take
+precedence over `FGV_PROXY_URL`. With neither, the proxy route falls back to `FGV_PROXY_URL` (or
+none).
+
+**Measured (2026-12-17, 18:30, from bot-dev's network, 100 interleaved rounds, 2.5 s budget, no
+hedging):** direct 12/100 unanswered, p50 1031 ms, p95 1409 ms; relay 8/100 unanswered, p50 945 ms,
+p95 1729 ms. All failures were FGV not answering in time on both routes, no refusals. FGV was slow
+that afternoon (usual direct p50 ~350 ms). The Worker ran in Cloudflare's Warsaw colo (`WAW`), not
+Madrid: Cloudflare runs it where the server's request enters its network.
+
+**Check it:** `/fgv` in the admin chat shows `proxy` with the 5-min probe's result. By hand, from the
+laptop: `curl -s -o /dev/null -w '%{http_code}\n' -H "x-relay-key: <key>"
+https://valencia-transit-fgv-relay.joelvp.workers.dev/fgv/app/ca/api/v1/V/estaciones` (expect `200`;
+`401` = wrong key). Compare both routes from the server with `ops/fgv-relay/measure.sh`.
+
+**Rotate the key:** new value in the Worker (Settings → Variables and Secrets → `RELAY_KEY`, Deploy),
+then the same in Coolify's `FGV_RELAY_KEY` and restart.
 
 ## 5. Coolify
 
@@ -342,6 +375,7 @@ local files are copies.
 | GitHub App private key / secret | Coolify (source settings)                                  | Coolify → GitHub              | Regenerable in GitHub → Developer settings                           |
 | SSH key                         | Laptop `~/.ssh/id_ed25519`                                 | You, Claude                   | Registered in the Hetzner project                                    |
 | WARP registration               | `warp-svc` on the server                                   | Host                          | Re-register with `warp-cli registration new`                         |
+| FGV relay key (`RELAY_KEY`)     | Cloudflare Worker secret + Coolify `FGV_RELAY_KEY`; laptop copy `~/.config/valencia-transit-fgv-relay.key` (600) | Proxy route (section 4c) | Cloudflare never shows it again: keep it in the password manager |
 | Old Northflank secrets          | Northflank dashboard                                       | —                             | Decommission in 10D                                                  |
 
 Rules: never paste secrets in chat or commit them; stage them in `chmod 600` files and load them
@@ -381,15 +415,15 @@ ssh root@<SERVER_TS_IP> "c=\$(docker ps --format '{{.Names}}' -f name=<BOT_DEV_U
 in the output means it fell back to the timetable.
 
 **FGV live routes: check and switch.** Current choice (2026-12-14): trust the **direct** route;
-`FGV_PROXY_URL` stays set in `dev` so WARP is probed and reported (down, alert sent once).
+the proxy route is the Cloudflare Worker relay (`FGV_RELAY_URL` + `FGV_RELAY_KEY`, section 4c).
 
 | I want to…                         | Do this                                                         | Needs deploy? |
 | ---------------------------------- | --------------------------------------------------------------- | ------------- |
 | See each route's state             | `/fgv` in the admin chat (`sin datos` / `OK` / `FALLANDO (n/3)` / `CAÍDA`) | No |
 | Force a route right now            | `/fgv route direct` or `/fgv route proxy` (in memory)           | No            |
 | Go back to automatic               | `/fgv route auto` (also what a restart does)                    | No            |
-| Add / remove the proxy route       | Set / delete `FGV_PROXY_URL` in Coolify (runtime, literal)      | Restart       |
-| Point the proxy elsewhere (plan B) | Change `FGV_PROXY_URL` to the other proxy's bridge              | Restart       |
+| Add / remove the proxy route       | Set / delete `FGV_RELAY_URL` + `FGV_RELAY_KEY` in Coolify (runtime, literal) | Restart |
+| Use an HTTP proxy instead          | Delete the relay vars and set `FGV_PROXY_URL` (e.g. a fixed-IP proxy's bridge) | Restart |
 | Change the default strategy        | `liveDepartures.route` / `preferredRoute` in `src/config/environments/<env>.ts` | Commit + deploy |
 
 - `auto` = direct first; proxy only when direct can't connect; the 5-min probe moves traffic back.
@@ -468,10 +502,12 @@ Tracked in [phase-10-vps-coolify-migration.md](plan/phase-10-vps-coolify-migrati
 - Optional: Tailscale on the phone for emergencies.
 - Enable 2FA on the Hetzner account.
 - Real NAP credentials in `dev`.
-- **Investigate FGV's IP blocking, then choose a plan B.** Known so far: it dropped HTTPS from
+- **FGV's IP blocking.** Plan B chosen on 2026-12-17: the Cloudflare Worker relay (section 4c).
+  Known so far: it dropped HTTPS from
   recently transferred Hetzner ranges (`46.224.x`, `2.31.x`, `5.222.x`, 2026-11), later accepted
   `5.222.x` again, and on 2026-12-14 started refusing Cloudflare WARP egress. To find out: which
   ranges/ASNs it blocks (RIPEstat age, GeoIP country, reputation lists), whether it is a
   firewall drop or an explicit refusal, and how often it changes (the `/fgv` probe history in
-  `system_events` helps). Candidates: home egress over Tailscale (section 4b), a Hetzner IP from
-  an older range, a paid fixed-IP proxy, asking FGV for an allow-listed access.
+  `system_events` helps). If FGV ever refuses Cloudflare Workers too: a paid fixed-IP proxy via
+  `FGV_PROXY_URL`, a Hetzner IP from an older range, or asking FGV for an allow-listed access.
+  WARP can then be removed from the host (`ops/server-setup.sh`, section 4).
