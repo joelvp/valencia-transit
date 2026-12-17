@@ -127,14 +127,21 @@ jobs:
           [ "$STATUS" = "finished" ] || { echo "::error::Deployment still '$STATUS' after 5 min"; exit 1; }
 
           # Coolify reports "finished" once the new container starts, not when it is healthy;
-          # its status follows Sentinel's 60 s pushes (see docs/infrastructure.md → Coolify).
+          # its status follows Sentinel's 60 s pushes (see docs/infrastructure.md → Coolify), so
+          # right after a deploy it can still show the old, stopped container. A bad status only
+          # counts once it outlasts one push (18 × 5 s = 90 s).
+          BAD=0
           for _ in $(seq 1 36); do
             APP_STATUS=$(api "$COOLIFY_URL/api/v1/applications/$RESOURCE_UUID" | jq -r .status)
             echo "App status: $APP_STATUS"
             case "$APP_STATUS" in
               running:healthy) exit 0 ;;
               *unhealthy*|exited*|restarting*)
-                echo "::error::Container is $APP_STATUS — roll back (docs/infrastructure.md → Rollback)"; exit 1 ;;
+                BAD=$((BAD + 1))
+                if [ "$BAD" -ge 18 ]; then
+                  echo "::error::Container is $APP_STATUS — roll back (docs/infrastructure.md → Rollback)"; exit 1
+                fi ;;
+              *) BAD=0 ;;
             esac
             sleep 5
           done
