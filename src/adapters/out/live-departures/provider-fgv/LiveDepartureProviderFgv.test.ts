@@ -4,6 +4,7 @@ import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
 import type { LiveStationLinkRepository } from "@/core/domain/live/LiveStationLinkRepository";
 import { StationId } from "@/core/domain/station/StationId";
 import { NetworkId } from "@/core/domain/network/NetworkId";
+import { LiveSourceDownError } from "@/core/domain/error/LiveSourceDownError";
 
 const NETWORK = new NetworkId("metrovalencia");
 
@@ -107,5 +108,16 @@ describe("LiveDepartureProviderFgv", () => {
     await expect(
       provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date()),
     ).rejects.toThrow();
+  });
+
+  it("should throw LiveSourceDownError when a lookup fails while the source is confirmed down", async () => {
+    const failing = (isDown: boolean) =>
+      new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, {
+        fetchPrevisiones: () => Promise.reject(new Error("timeout")),
+        isDown: () => isDown,
+      }).findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
+
+    await expect(failing(true)).rejects.toBeInstanceOf(LiveSourceDownError);
+    await expect(failing(false)).rejects.not.toBeInstanceOf(LiveSourceDownError);
   });
 });

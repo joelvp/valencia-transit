@@ -86,6 +86,7 @@ function buildView(
       data.lineId,
     ),
   ];
+  if (data.liveDown) parts.push(t("liveDown"));
   if (options.updatedAt)
     parts.push(t("updatedAt", { time: formatClock(options.updatedAt, data.timezone) }));
   if (options.waiting) parts.push(t("waitingLive"));
@@ -128,7 +129,8 @@ export const editSender =
     return ctx.callbackQuery?.message?.message_id;
   };
 
-/** Sends a departures result and, if it has no live data but could get some, retries in background. */
+/** Sends a departures result and, if it has no live data but could get some, retries in background.
+ *  No retry while the live source is confirmed down: the message says so instead. */
 export async function deliverDepartures(
   ctx: ExtendedContext,
   deps: DeliveryDeps,
@@ -140,7 +142,9 @@ export async function deliverDepartures(
 ): Promise<void> {
   const chatId = ctx.chat?.id ?? 0;
   const scheduledOnly =
-    data.departures.length > 0 && data.departures.every((d) => d.source === "scheduled");
+    !data.liveDown &&
+    data.departures.length > 0 &&
+    data.departures.every((d) => d.source === "scheduled");
   const waiting = scheduledOnly && (await deps.scheduler.canStart(data.origin.id));
 
   const state = saved ?? {
@@ -201,11 +205,16 @@ async function retryOnce(
   if (result.type !== "departures" || info.isCancelled()) return "done";
 
   const hasLive = result.departures.some((d) => d.source === "live");
-  const waiting = !hasLive && result.departures.length > 0 && !info.isLast;
+  const waiting = !hasLive && !result.liveDown && result.departures.length > 0 && !info.isLast;
   if (hasLive) {
     logger.info(
       { originId: previous.origin.id, attempt: info.attempt },
       "Live retry recovered live departures",
+    );
+  } else if (result.liveDown) {
+    logger.info(
+      { originId: previous.origin.id, attempt: info.attempt },
+      "Live retry stopped: live source is down",
     );
   } else if (!waiting) {
     logger.info({ originId: previous.origin.id, attempt: info.attempt }, "Live retry gave up");

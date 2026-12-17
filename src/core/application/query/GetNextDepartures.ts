@@ -4,6 +4,7 @@ import { DepartureSearched } from "@/core/application/analytics/DepartureSearche
 import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
 import type { DepartureSearchFailureReason } from "@/core/application/analytics/DepartureSearchFailed";
 import type { EventBus } from "@/core/application/event/EventBus";
+import { LiveSourceDownError } from "@/core/domain/error/LiveSourceDownError";
 import { DepartureBoard } from "@/core/domain/departure/DepartureBoard";
 import type { Departure } from "@/core/domain/departure/Departure";
 import { LineAttribution } from "@/core/domain/departure/LineAttribution";
@@ -37,6 +38,8 @@ export type GetNextDeparturesResult =
       lineId: string | null;
       timezone: string;
       searchedAt: Date;
+      /** The live source is confirmed down (not a one-off failure): times are scheduled only. */
+      liveDown: boolean;
     }
   | {
       type: "no_more_today";
@@ -156,7 +159,7 @@ export class GetNextDepartures {
       };
     }
 
-    const live = await this.tryLiveArrivals(origin.id, now);
+    const { live, liveDown } = await this.tryLiveArrivals(origin.id, now);
     const departures = this.board.build({
       today: todayRuns.map((r) => toScheduledRun(r, servingLines)),
       crossover: crossoverRuns.map((r) => toScheduledRun(r, servingLines)),
@@ -188,20 +191,27 @@ export class GetNextDepartures {
       lineId,
       timezone: network.timezone,
       searchedAt: now,
+      liveDown,
     };
   }
 
   /** Live data is optional: any failure falls back to scheduled-only. */
-  private async tryLiveArrivals(originId: StationId, now: Date): Promise<LiveArrival[]> {
-    if (!this.liveDepartureProvider) return [];
+  private async tryLiveArrivals(
+    originId: StationId,
+    now: Date,
+  ): Promise<{ live: LiveArrival[]; liveDown: boolean }> {
+    if (!this.liveDepartureProvider) return { live: [], liveDown: false };
     try {
-      return await this.liveDepartureProvider.findLiveArrivals(originId, now);
+      return {
+        live: await this.liveDepartureProvider.findLiveArrivals(originId, now),
+        liveDown: false,
+      };
     } catch (error) {
       logger.warn(
         { originId: originId.value, err: error instanceof Error ? error.message : String(error) },
         "Live departures failed, falling back to scheduled",
       );
-      return [];
+      return { live: [], liveDown: error instanceof LiveSourceDownError };
     }
   }
 }

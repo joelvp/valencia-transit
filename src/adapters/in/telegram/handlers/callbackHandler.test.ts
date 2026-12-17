@@ -73,6 +73,7 @@ function makeDepartureResult(originName: string, destName: string): GetNextDepar
     destination: makeStation(destName),
     departures: [makeDeparture("14:23", "3", 4)],
     searchedAt: new Date(),
+    liveDown: false,
     firstTomorrow: null,
     lineId: null,
     timezone: "Europe/Madrid",

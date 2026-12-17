@@ -12,6 +12,7 @@
   "refreshButton": "🔄 Refresh",
   "updatedAt": "🔄 Updated {{time}}",
   "waitingLive": "⏳ Looking for live data…",
+  "liveDown": "⚠️ FGV isn't providing live times right now. Showing scheduled times instead.",
   "stationsHeader": "🚉 <b>Available stations:</b>",
   "noStations": "ℹ️ No stations available.",
   "disambiguationOrigin": "🔍 Multiple stations found as origin. Which one did you mean?",

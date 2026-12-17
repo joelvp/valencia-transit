@@ -8,6 +8,7 @@ import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProv
 import { LiveArrival } from "@/core/domain/live/LiveArrival";
 import { DepartureSearched } from "@/core/application/analytics/DepartureSearched";
 import { DepartureSearchFailed } from "@/core/application/analytics/DepartureSearchFailed";
+import { LiveSourceDownError } from "@/core/domain/error/LiveSourceDownError";
 import { Network } from "@/core/domain/network/Network";
 import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
 import { NetworkId } from "@/core/domain/network/NetworkId";
@@ -140,6 +141,7 @@ describe("GetNextDepartures", () => {
       lineId: "3",
       timezone: "Europe/Madrid",
       searchedAt: now,
+      liveDown: false,
     });
   });
 
@@ -262,6 +264,26 @@ describe("GetNextDepartures", () => {
       "scheduled",
     ]);
     expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should flag liveDown only when the live source is confirmed down", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    const failing = (error: Error) =>
+      build({ live: { findLiveArrivals: () => Promise.reject(error) } });
+
+    const down = await failing(
+      new LiveSourceDownError("test", new Error("timeout")),
+    ).useCase.execute("test:S1", "test:S2", now, TG);
+    const oneOff = await failing(new Error("timeout")).useCase.execute(
+      "test:S1",
+      "test:S2",
+      now,
+      TG,
+    );
+
+    expect(down.type === "departures" && down.liveDown).toBe(true);
+    expect(oneOff.type === "departures" && oneOff.liveDown).toBe(false);
     warn.mockRestore();
   });
 

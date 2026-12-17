@@ -39,6 +39,7 @@ function makeData(sources: ("live" | "scheduled")[]): DeparturesResult {
     lineId: null,
     timezone: "Europe/Madrid",
     searchedAt: new Date(),
+    liveDown: false,
   };
 }
 
@@ -259,6 +260,26 @@ describe("deliverDepartures", () => {
     expect(scheduler.start).not.toHaveBeenCalled();
   });
 
+  it("should show the outage notice and not retry while live is confirmed down", async () => {
+    const ctx = makeCtx();
+    const { scheduler } = makeScheduler(true);
+
+    await deliver(ctx, { ...makeData(["scheduled"]), liveDown: true }, scheduler);
+
+    expect(replyArgs(ctx)[0]).toContain("⚠️ FGV no está dando tiempos en directo");
+    expect(replyArgs(ctx)[0]).not.toContain("⏳");
+    expect(scheduler.start).not.toHaveBeenCalled();
+  });
+
+  it("should not show the outage notice on a one-off live failure", async () => {
+    const ctx = makeCtx();
+    const { scheduler } = makeScheduler(true);
+
+    await deliver(ctx, makeData(["scheduled"]), scheduler);
+
+    expect(replyArgs(ctx)[0]).not.toContain("⚠️");
+  });
+
   it("should not start a retry when the message id is unknown", async () => {
     const ctx = makeCtx({ reply: mock(() => Promise.resolve(undefined)) });
     const { scheduler } = makeScheduler();
@@ -345,6 +366,14 @@ describe("live retry attempt", () => {
 
     expect(await attempt(info(false))).toBe("pending");
     expect(edited(ctx)[2]).toContain("⏳");
+  });
+
+  it("should stop waiting and show the outage notice once live is confirmed down", async () => {
+    const { attempt, ctx } = await startRetry({ ...makeData(["scheduled"]), liveDown: true });
+
+    expect(await attempt(info(false))).toBe("done");
+    expect(edited(ctx)[2]).toContain("⚠️ FGV no está dando tiempos en directo");
+    expect(edited(ctx)[2]).not.toContain("⏳");
   });
 
   it("should drop the waiting line on the last attempt", async () => {
