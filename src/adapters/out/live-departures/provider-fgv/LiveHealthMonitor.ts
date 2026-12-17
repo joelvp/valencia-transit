@@ -3,6 +3,7 @@ import { LiveDeparturesUnavailable } from "@/core/application/event/LiveDepartur
 import { LiveDeparturesRecovered } from "@/core/application/event/LiveDeparturesRecovered";
 import type { LiveRoute } from "@/config/environments";
 import type { FgvFailureReason, FgvOutcome } from "./FgvFailure";
+import type { LiveRouteVia } from "./LiveRouteControl";
 
 interface Lookup {
   at: number;
@@ -46,7 +47,13 @@ export class LiveHealthMonitor {
     private readonly eventBus: EventBus,
     private readonly thresholds: LiveHealthThresholds,
     private readonly now: () => number = Date.now,
+    private readonly vias: Partial<Record<LiveRoute, LiveRouteVia>> = {},
   ) {}
+
+  /** Events from before a route changed how it reaches FGV belong to the old setup. */
+  viaOf(route: LiveRoute): LiveRouteVia {
+    return this.vias[route] ?? (route === "direct" ? "direct" : "http-proxy");
+  }
 
   record(route: LiveRoute, outcome: FgvOutcome): void {
     const state = this.stateOf(route);
@@ -79,12 +86,19 @@ export class LiveHealthMonitor {
   /** Re-enters a route as down after a restart, without publishing: the alert already went out. */
   restoreDown(
     route: LiveRoute,
-    previous: { since: Date; reason: FgvFailureReason; lastFailureAt: Date },
+    previous: { since: Date; at: Date; reason: FgvFailureReason },
   ): void {
     const state = this.stateOf(route);
     state.downSince = previous.since.getTime();
     state.lastOutcome = "failure";
-    state.lastFailure = { at: previous.lastFailureAt.getTime(), reason: previous.reason };
+    this.restoreLastFailure(route, previous);
+  }
+
+  /** Remembers a failure from before a restart, for display only: health stays as it is. */
+  restoreLastFailure(route: LiveRoute, failure: { at: Date; reason: FgvFailureReason }): void {
+    const state = this.stateOf(route);
+    if (state.lastFailure && state.lastFailure.at >= failure.at.getTime()) return;
+    state.lastFailure = { at: failure.at.getTime(), reason: failure.reason };
   }
 
   isDown(route: LiveRoute): boolean {
@@ -124,6 +138,7 @@ export class LiveHealthMonitor {
         last.failure!,
         new Date(first.at).toISOString(),
         failures.length,
+        this.viaOf(route),
       ),
     );
   }

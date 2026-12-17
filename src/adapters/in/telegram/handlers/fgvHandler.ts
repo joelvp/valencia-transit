@@ -4,9 +4,15 @@ import type {
   LiveRouteHealth,
   LiveRouteMode,
   LiveRouteStatus,
+  LiveRouteVia,
 } from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 
 const MODES: readonly LiveRouteMode[] = ["direct", "proxy", "auto"];
+const VIA_LABELS: Record<LiveRouteVia, string> = {
+  direct: "",
+  relay: " (Worker)",
+  "http-proxy": " (proxy HTTP)",
+};
 const USAGE = "Uso: /fgv  |  /fgv route direct|proxy|auto";
 
 /** Admin-only `/fgv`: live route status and manual route override. Silent for everyone else. */
@@ -72,13 +78,14 @@ function formatStatus(status: LiveRouteStatus, timezone: string): string {
   const mode = status.mode === "auto" ? "auto" : `forzado ${status.mode}`;
   const lines = [
     "FGV en vivo",
-    `Ruta actual: ${status.current} (preferida: ${status.preferred})`,
+    `Ruta en uso: ${status.current}`,
+    `Ruta preferida: ${status.preferred}`,
     `Modo: ${mode}`,
     ...status.routes.map((r) => {
       const failure = r.lastFailureAt
         ? `${at(r.lastFailureAt)} (${r.lastFailureReason ?? "?"})`
         : "nunca";
-      return `${r.route}: ${routeLabel(r)} | último OK: ${at(r.lastSuccessAt)} | último fallo: ${failure}`;
+      return `${r.route}${VIA_LABELS[r.via]}: ${routeLabel(r)} | último OK: ${at(r.lastSuccessAt)} | último fallo: ${failure}`;
     }),
   ];
   return lines.join("\n");

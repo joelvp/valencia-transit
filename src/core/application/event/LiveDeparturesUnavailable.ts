@@ -9,6 +9,8 @@ export class LiveDeparturesUnavailable extends ApplicationEvent {
     readonly reason: string,
     readonly since: string,
     readonly failures: number,
+    /** How the route reached FGV (direct, relay, http-proxy). */
+    readonly via?: string,
   ) {
     super(route, "live_route");
   }

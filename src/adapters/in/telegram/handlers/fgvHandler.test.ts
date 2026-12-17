@@ -12,6 +12,7 @@ const STATUS: LiveRouteStatus = {
   routes: [
     {
       route: "direct",
+      via: "direct",
       state: "down",
       failuresInWindow: 5,
       threshold: 5,
@@ -21,6 +22,7 @@ const STATUS: LiveRouteStatus = {
     },
     {
       route: "proxy",
+      via: "relay",
       state: "no_data",
       failuresInWindow: 0,
       threshold: 5,
@@ -64,11 +66,21 @@ describe("fgvHandler", () => {
     const { run, reply } = setup(123);
     await run();
     const text = reply();
-    expect(text).toContain("Ruta actual: proxy (preferida: direct)");
+    expect(text).toContain("Ruta en uso: proxy\nRuta preferida: direct");
     expect(text).toContain("Modo: auto");
     expect(text).toContain("direct: CAÍDA");
     expect(text).toContain("21:43:00 (proxy_refused)");
-    expect(text).toContain("proxy: sin datos | último OK: nunca");
+    expect(text).toContain("proxy (Worker): sin datos | último OK: nunca");
+  });
+
+  it("should name how the proxy route reaches FGV", async () => {
+    const { control, run, reply } = setup(123);
+    control.status.mockReturnValue({
+      ...STATUS,
+      routes: [{ ...STATUS.routes[1]!, via: "http-proxy" }],
+    });
+    await run();
+    expect(reply()).toContain("proxy (proxy HTTP): sin datos");
   });
 
   it.each([
@@ -83,7 +95,7 @@ describe("fgvHandler", () => {
       routes: [{ ...STATUS.routes[1]!, state, failuresInWindow: failures }],
     });
     await run();
-    expect(reply()).toContain(`proxy: ${label} |`);
+    expect(reply()).toContain(`proxy (Worker): ${label} |`);
   });
 
   it("should apply a route mode and reply with the new status", async () => {

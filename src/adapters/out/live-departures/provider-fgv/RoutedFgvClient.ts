@@ -31,7 +31,7 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
 
   constructor(
     private readonly options: RoutedFgvClientOptions,
-    private readonly monitor: Pick<LiveHealthMonitor, "record" | "snapshot">,
+    private readonly monitor: Pick<LiveHealthMonitor, "record" | "snapshot" | "viaOf">,
     private readonly eventBus: EventBus,
   ) {
     this.current = options.startRoute;
@@ -90,7 +90,11 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
       current: this.current,
       preferred: this.options.preferredRoute,
       mode: this.forced ?? "auto",
-      routes: this.routes.map((route) => ({ route, ...this.monitor.snapshot(route) })),
+      routes: this.routes.map((route) => ({
+        route,
+        via: this.monitor.viaOf(route),
+        ...this.monitor.snapshot(route),
+      })),
     };
   }
 

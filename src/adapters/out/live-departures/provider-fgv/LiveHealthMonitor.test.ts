@@ -19,6 +19,21 @@ function setup() {
 }
 
 describe("LiveHealthMonitor", () => {
+  it("should say how each route reaches FGV in its outage events", () => {
+    const events: PublishableEvent[] = [];
+    const monitor = new LiveHealthMonitor(
+      { publish: async (event) => void events.push(event) },
+      { windowMinutes: 10, minLookups: 1 },
+      Date.now,
+      { proxy: "relay" },
+    );
+    monitor.record("proxy", FAIL);
+    monitor.record("direct", FAIL);
+
+    expect(events.map((e) => (e as LiveDeparturesUnavailable).via)).toEqual(["relay", "direct"]);
+    expect(monitor.viaOf("proxy")).toBe("relay");
+  });
+
   it("should go down once the window has minLookups failures and no success", () => {
     const { monitor, events } = setup();
     for (let i = 0; i < 4; i++) monitor.record("proxy", FAIL);
@@ -230,7 +245,7 @@ describe("LiveHealthMonitor", () => {
     const restored = (now: number) => ({
       since: new Date(now - 30 * 60_000),
       reason: "proxy_refused" as const,
-      lastFailureAt: new Date(now - 60_000),
+      at: new Date(now - 60_000),
     });
 
     it("should mark the route down without publishing", () => {
@@ -261,6 +276,32 @@ describe("LiveHealthMonitor", () => {
 
       expect(events).toHaveLength(0);
       expect(monitor.isDown("proxy")).toBe(true);
+    });
+  });
+
+  describe("restoreLastFailure", () => {
+    const failure = { at: new Date("2026-01-01T14:19:00Z"), reason: "timeout" as const };
+
+    it("should show the restored failure without changing the route's health", () => {
+      const { monitor, events } = setup();
+
+      monitor.restoreLastFailure("direct", failure);
+
+      const snap = monitor.snapshot("direct");
+      expect(snap.state).toBe("no_data");
+      expect(snap.lastFailureAt).toEqual(failure.at);
+      expect(snap.lastFailureReason).toBe("timeout");
+      expect(monitor.isDown("direct")).toBe(false);
+      expect(events).toHaveLength(0);
+    });
+
+    it("should not replace a newer failure", () => {
+      const { monitor } = setup();
+      monitor.record("direct", FAIL);
+
+      monitor.restoreLastFailure("direct", failure);
+
+      expect(monitor.snapshot("direct").lastFailureAt).not.toEqual(failure.at);
     });
   });
 });

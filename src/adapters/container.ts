@@ -39,6 +39,7 @@ import { relayedFetch } from "@/adapters/out/live-departures/provider-fgv/relaye
 import { hedgedFetch } from "@/adapters/out/live-departures/provider-fgv/hedgedFetch";
 import { RoutedFgvClient } from "@/adapters/out/live-departures/provider-fgv/RoutedFgvClient";
 import { LiveHealthMonitor } from "@/adapters/out/live-departures/provider-fgv/LiveHealthMonitor";
+import type { LiveRouteVia } from "@/adapters/out/live-departures/provider-fgv/LiveRouteControl";
 import { TelegramAdminNotifier } from "@/adapters/out/notification/TelegramAdminNotifier";
 import { LoggingAdminNotifier } from "@/adapters/out/notification/LoggingAdminNotifier";
 import { NotifyAdminOfLiveHealthSubscriber } from "@/core/application/event/NotifyAdminOfLiveHealthSubscriber";
@@ -139,16 +140,16 @@ export function createContainer(): Container {
 
   const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
   const liveNetwork = new NetworkId(publicConfig.liveDepartures.network);
-  const proxyFetch = createProxyRouteFetch(secrets);
-  if (route !== "direct" && !proxyFetch) {
+  const proxy = createProxyRoute(secrets);
+  if (route !== "direct" && !proxy) {
     logger.warn(
       { route },
       "Neither FGV_RELAY_URL + FGV_RELAY_KEY nor FGV_PROXY_URL is set: live departures use the direct route",
     );
   }
   const fetchers: Partial<Record<LiveRoute, FgvFetch>> = {};
-  if (route !== "proxy" || !proxyFetch) fetchers.direct = fetch;
-  if (route !== "direct" && proxyFetch) fetchers.proxy = proxyFetch;
+  if (route !== "proxy" || !proxy) fetchers.direct = fetch;
+  if (route !== "direct" && proxy) fetchers.proxy = proxy.fetch;
   const startRoute: LiveRoute = fetchers[preferredRoute]
     ? preferredRoute
     : fetchers.direct
@@ -168,7 +169,10 @@ export function createContainer(): Container {
       timeoutMs,
     );
   }
-  const liveHealthMonitor = new LiveHealthMonitor(eventBus, health);
+  const liveHealthMonitor = new LiveHealthMonitor(eventBus, health, Date.now, {
+    direct: "direct",
+    proxy: proxy?.via,
+  });
   const liveRouter = new RoutedFgvClient(
     { clients, startRoute, preferredRoute, timeoutMs },
     liveHealthMonitor,
@@ -211,11 +215,11 @@ export function createContainer(): Container {
 }
 
 /** The `proxy` route's egress: the Cloudflare relay (ops/fgv-relay) if configured, else an HTTP proxy. */
-function createProxyRouteFetch(secrets: Secrets): FgvFetch | undefined {
+function createProxyRoute(secrets: Secrets): { fetch: FgvFetch; via: LiveRouteVia } | undefined {
   const { FGV_RELAY_URL: relayUrl, FGV_RELAY_KEY: relayKey, FGV_PROXY_URL: proxyUrl } = secrets;
-  if (relayUrl && relayKey) return relayedFetch(fetch, relayUrl, relayKey);
+  if (relayUrl && relayKey) return { fetch: relayedFetch(fetch, relayUrl, relayKey), via: "relay" };
   if (relayUrl || relayKey) {
     logger.warn("FGV_RELAY_URL and FGV_RELAY_KEY must both be set: the relay is not used");
   }
-  return proxyUrl ? proxiedFetch(fetch, proxyUrl) : undefined;
+  return proxyUrl ? { fetch: proxiedFetch(fetch, proxyUrl), via: "http-proxy" } : undefined;
 }
