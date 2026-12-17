@@ -94,6 +94,7 @@ function build({
         { 17: crossover, 18: today, 19: tomorrow }[dayOf(date) as 17 | 18 | 19] ?? [],
       ),
     ),
+    runsFrom: mock(() => Promise.resolve([])),
     hasServiceOn: mock((_n: NetworkId, date: ServiceDate) =>
       Promise.resolve(activeDays.includes(dayOf(date))),
     ),

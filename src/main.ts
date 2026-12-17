@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { logger } from "@/config/logger";
 import { registerGracefulShutdown } from "@/config/gracefulShutdown";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
@@ -60,6 +61,14 @@ const timetableUpdateJob = container.publicConfig.timetableUpdates.enabled
   : undefined;
 timetableUpdateJob?.start();
 const getNextDepartures = new GetNextDepartures(
+  container.stationDirectory,
+  container.lineCatalog,
+  container.timetableQuery,
+  container.networkCatalog,
+  container.eventBus,
+  liveDepartureProvider,
+);
+const getStationDepartures = new GetStationDepartures(
   container.stationDirectory,
   container.lineCatalog,
   container.timetableQuery,
@@ -127,6 +136,7 @@ const bot = new TelegramBot({
   useCases: {
     resolveStation,
     getNextDepartures,
+    getStationDepartures,
     listLines,
     getLineStations,
     identifyUser,

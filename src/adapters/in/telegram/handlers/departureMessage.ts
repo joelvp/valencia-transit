@@ -11,7 +11,7 @@ import type {
   RetryAttemptInfo,
 } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { encodeCallback } from "@/adapters/in/telegram/callbackData";
-import { formatDepartures } from "./formatters";
+import { formatClock, formatDepartures } from "./formatters";
 import { logger } from "@/config/logger";
 
 type Translate = ReturnType<typeof getT>;
@@ -59,16 +59,6 @@ export function resultKeyboard(
         destinationId,
       }),
     );
-}
-
-/** The clock the user reads is the network's own. */
-function formatClock(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("es-ES", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(date);
 }
 
 function buildView(

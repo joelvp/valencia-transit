@@ -40,6 +40,7 @@ function makeLineRepo(lines: Line[]): LineCatalog {
     findAll: mock(() => Promise.resolve(lines)),
     findById: mock((id: LineId) => Promise.resolve(lines.find((l) => l.id.equals(id)) ?? null)),
     servingBoth: mock(() => Promise.resolve([])),
+    servingStation: mock(() => Promise.resolve([])),
   };
 }
 

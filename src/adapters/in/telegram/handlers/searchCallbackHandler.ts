@@ -8,6 +8,7 @@ import { logger } from "@/config/logger";
 import type { DeliveryDeps } from "./departureMessage";
 import { buildWizardDestinationKeyboard, formatDisambiguation } from "./disambiguation";
 import { deliverOutcome, editOutcome } from "./searchOutcome";
+import { allDeparturesButton } from "./stationBoardHandler";
 
 /** Runs a search from a button and edits the message that carried it. */
 async function searchFromCallback(
@@ -67,7 +68,9 @@ export async function handleWizardOriginCallback(
     return;
   }
   conversations.set(chatId, { step: "awaiting_destination", originId });
-  await ctx.editMessageText(t("askDestination"));
+  await ctx.editMessageText(t("askDestination"), {
+    reply_markup: allDeparturesButton(t, originId),
+  });
 }
 
 /** Destination picked in the search flow: the journey is complete, search. */

@@ -2,6 +2,7 @@ import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { ResolveStation } from "@/core/application/query/ResolveStation";
+import type { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import type { SearchMode } from "@/core/application/analytics/SearchMode";
 import { getT } from "@/adapters/in/telegram/i18n";
 import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
@@ -12,6 +13,7 @@ import { deliverOutcome, replyOutcome } from "./searchOutcome";
 import type { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { deliveryDeps, type FavoritesSupport } from "./favoriteHandler";
 import { handleFavoriteNameInput } from "./favoriteEditHandler";
+import { allDeparturesButton, handleStationInput } from "./stationBoardHandler";
 import { logger } from "@/config/logger";
 import {
   formatDisambiguation,
@@ -26,6 +28,7 @@ export function departureHandler(
   scheduler: LiveRetryScheduler,
   favorites: FavoritesSupport,
   conversations: ConversationStore,
+  getStationDepartures: GetStationDepartures,
 ) {
   const deps = deliveryDeps(getNextDepartures, scheduler, favorites);
   return async (ctx: ExtendedContext): Promise<void> => {
@@ -57,6 +60,11 @@ export function departureHandler(
         return;
       }
 
+      if (state?.step === "awaiting_station") {
+        await handleStationInput(ctx, text, resolveStation, getStationDepartures, conversations);
+        return;
+      }
+
       if (state?.step === "awaiting_origin") {
         const input = text.trim();
         const result = await resolveStation.execute(input);
@@ -77,7 +85,9 @@ export function departureHandler(
           step: "awaiting_destination",
           originId: result.station.id,
         });
-        await ctx.reply(t("askDestination"));
+        await ctx.reply(t("askDestination"), {
+          reply_markup: allDeparturesButton(t, result.station.id),
+        });
         return;
       }
 

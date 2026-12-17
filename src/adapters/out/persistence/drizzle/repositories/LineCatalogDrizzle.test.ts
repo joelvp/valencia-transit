@@ -121,4 +121,19 @@ describe("LineCatalogDrizzle", () => {
       expect(await catalog.servingBoth(station("ST1"), foreign)).toEqual([]);
     });
   });
+
+  describe("servingStation", () => {
+    it("should return every line that stops at the station", async () => {
+      const result = await catalog.servingStation(station("ST2"));
+
+      expect(result.map((l) => l.id.value).sort()).toEqual([
+        "metrovalencia:L1",
+        "metrovalencia:L2",
+      ]);
+    });
+
+    it("should return an empty array for a station no line serves", async () => {
+      expect(await catalog.servingStation(station("NOPE"))).toEqual([]);
+    });
+  });
 });

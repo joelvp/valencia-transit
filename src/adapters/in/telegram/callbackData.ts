@@ -26,6 +26,7 @@ export type CallbackAction =
   | { type: "wizard_destination"; originId: string; destinationId: string }
   | { type: "pick_origin"; originId: string; destinationId: string }
   | { type: "pick_destination"; originId: string; destinationId: string }
+  | { type: "station_board"; stationId: string; refresh: boolean }
   | { type: "settings"; screen: SettingsScreen }
   | { type: "cancel" };
 
@@ -83,6 +84,8 @@ function wireFormat(action: CallbackAction): string {
       return `d|o|${action.originId}|${action.destinationId}`;
     case "pick_destination":
       return `d|d|${action.destinationId}|${action.originId}`;
+    case "station_board":
+      return `sb|${action.refresh ? "r" : "o"}|${action.stationId}`;
     case "settings":
       return `set|${action.screen}`;
     case "cancel":
@@ -135,6 +138,10 @@ export function decodeCallback(data: string): CallbackAction | null {
       if (n !== 4 || !b || !c) return null;
       if (a === "o") return { type: "pick_origin", originId: b, destinationId: c };
       return a === "d" ? { type: "pick_destination", destinationId: b, originId: c } : null;
+    case "sb":
+      return n === 3 && (a === "o" || a === "r") && b
+        ? { type: "station_board", stationId: b, refresh: a === "r" }
+        : null;
     case "set":
       return n === 2 && a && SCREENS.includes(a)
         ? { type: "settings", screen: a as SettingsScreen }

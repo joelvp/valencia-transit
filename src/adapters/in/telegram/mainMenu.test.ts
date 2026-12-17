@@ -8,6 +8,7 @@ beforeAll(async () => {
 
 describe("menuActionOf", () => {
   const cases = [
+    ["menuStation", "station"],
     ["menuSearch", "search"],
     ["menuFavorites", "favorites"],
     ["menuLines", "lines"],
@@ -26,6 +27,12 @@ describe("menuActionOf", () => {
     expect(menuActionOf(`  ${getT("en")("menuSearch")}\n`)).toBe("search");
   });
 
+  it("should keep the old Search labels opening the journey search", () => {
+    for (const label of ["🔎 Buscar", "🔎 Cercar", "🔎 Search"]) {
+      expect(menuActionOf(label)).toBe("search");
+    }
+  });
+
   it("should return undefined for ordinary text", () => {
     expect(menuActionOf("Xàtiva - Colón")).toBeUndefined();
     expect(menuActionOf(undefined)).toBeUndefined();
@@ -33,13 +40,14 @@ describe("menuActionOf", () => {
 });
 
 describe("mainKeyboard", () => {
-  it("should be a persistent, resized 2x2 keyboard in the given language", () => {
+  it("should be a persistent, resized keyboard in the given language", () => {
     const kb = mainKeyboard("en");
     expect(kb.is_persistent).toBe(true);
     expect(kb.resize_keyboard).toBe(true);
     expect(kb.keyboard.map((row) => row.map((b) => (b as { text: string }).text))).toEqual([
-      ["🔎 Search", "⭐ Favourites"],
-      ["🚇 Lines", "⚙️ Settings"],
+      ["🔎 Station", "🧭 Journey"],
+      ["⭐ Favourites", "🚇 Lines"],
+      ["⚙️ Settings"],
     ]);
   });
 });

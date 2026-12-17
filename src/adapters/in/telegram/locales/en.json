@@ -1,6 +1,6 @@
 {
   "usage": "⚠️ Usage: /departure &lt;origin&gt; - &lt;destination&gt;",
-  "helpText": "🤖 <b>Valencia Transit</b> — next metros in Valencia\n\n✍️ <b>Fastest: type the journey</b>\n· <code>Nou d'Octubre to Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nCapitals and accents don't matter: <i>nou octubre to xativa</i> works too.\n\n📱 <b>Or use the buttons below</b>\n🔎 <b>Search</b> — your favourites and recent searches in one tap, or type origin and destination step by step\n⭐ <b>Favourites</b> — your saved journeys\n🚇 <b>Lines</b> — lines and stops\n⚙️ <b>Settings</b> — language, privacy and help\n\n<b>Under each result</b>\n🔄 refreshes the times · ⭐ saves the journey",
+  "helpText": "🤖 <b>Valencia Transit</b> — next metros in Valencia\n\n✍️ <b>Fastest: type the journey</b>\n· <code>Nou d'Octubre to Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nCapitals and accents don't matter: <i>nou octubre to xativa</i> works too.\n\n📱 <b>Or use the buttons below</b>\n🔎 <b>Station</b> — every departure from a station, by line and direction\n🧭 <b>Journey</b> — your favourites and recent searches in one tap, or type origin and destination step by step\n⭐ <b>Favourites</b> — your saved journeys\n🚇 <b>Lines</b> — lines and stops\n⚙️ <b>Settings</b> — language, privacy and help\n\n<b>Under each result</b>\n🔄 refreshes the times · ⭐ saves the journey",
   "privacyText": "🔒 <b>Privacy</b>\n\nTo work and to improve the bot we store:\n· Your Telegram id, to remember your language.\n· The stations and lines you look up, with the date, for usage statistics.\n· Your favourite journeys and the last 5 you searched, to offer them again, with any names you give them. They are deleted together with your data.\n\nWe do not store your name, your username or your phone number, and we share nothing with third parties. Live times are requested from FGV without sending any of your data.\n\nTo view or delete your data, write to {{email}}",
   "privacyCode": "Include your user code in the email:\n<code>{{code}}</code>",
   "nextDepartures": "Next departures:",
@@ -47,7 +47,7 @@
   "favoritesEmpty": "You have no favourites yet. Tap ⭐ under a result to save it.",
   "recentsTitle": "🕘 <b>Recent searches</b>",
   "removeFavoriteButton": "✖️ Remove",
-  "menuSearch": "🔎 Search",
+  "menuSearch": "🧭 Journey",
   "menuFavorites": "⭐ Favourites",
   "menuLines": "🚇 Lines",
   "menuSettings": "⚙️ Settings",
@@ -69,5 +69,11 @@
   "backButton": "↩️ Back",
   "askFavoriteName": "✏️ Type the name (max. 30 characters).",
   "favoriteNameInvalid": "The name must be 1 to 30 characters. Try again.",
-  "favoriteRenamed": "✅ Name saved"
+  "favoriteRenamed": "✅ Name saved",
+  "menuStation": "🔎 Station",
+  "askStation": "🚉 Which station? Type its name.",
+  "stationBoardTitle": "🚉 <b>{{station}}</b>",
+  "stationBoardWindow": "Departures in the next {{minutes}} min:",
+  "stationBoardEmpty": "🚉 <b>{{station}}</b>\n\nNo trains leave in the next {{minutes}} min.",
+  "allDeparturesButton": "🚉 All departures from this station"
 }

@@ -7,7 +7,7 @@ import {
 } from "@/adapters/in/telegram/lineEmoji";
 
 /** "HH:MM" where HH may be 24+ for post-midnight service-day times. */
-function formatTime(time: string): string {
+export function formatTime(time: string): string {
   const [hours = 0, minutes = 0] = time.split(":").map(Number);
   return `${String(hours % 24).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
@@ -30,9 +30,21 @@ function formatHeader(
   return `${emoji} <b>${origin} → ${destination}</b>${duration}`;
 }
 
-const SOURCE_ICON: Record<DepartureView["source"], string> = { live: "📡", scheduled: "🕒" };
+/** The clock the user reads is the network's own. */
+export function formatClock(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
 
-function legendKey(departures: DepartureView[]): "legendLive" | "legendMixed" | "legendScheduled" {
+export const SOURCE_ICON: Record<DepartureView["source"], string> = { live: "📡", scheduled: "🕒" };
+
+export function legendKey(
+  departures: DepartureView[],
+): "legendLive" | "legendMixed" | "legendScheduled" {
   const live = departures.filter((d) => d.source === "live").length;
   if (live === 0) return "legendScheduled";
   return live === departures.length ? "legendLive" : "legendMixed";

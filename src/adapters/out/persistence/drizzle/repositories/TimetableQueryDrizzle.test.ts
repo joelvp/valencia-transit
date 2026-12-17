@@ -51,6 +51,33 @@ describe("TimetableQueryDrizzle", () => {
       .schedule(weekdaySchedule("WD"));
   }
 
+  describe("runsFrom", () => {
+    it("should return every line and direction leaving the station inside the window", async () => {
+      await base()
+        .trip("T1", "R1", "WD", "Alameda", [["A", "08:00"], ["B", "08:07"], ["C", "08:12"]])
+        .trip("T2", "R2", "WD", "Colón", [["B", "08:10"], ["A", "08:16"]])
+        .trip("T3", "R1", "WD", "Alameda", [["A", "09:30"], ["B", "09:37"]])
+        .seed(container.timetableStore);
+
+      const runs = await container.timetableQuery.runsFrom(B, MONDAY, at("08:00"), at("09:00"));
+
+      expect(runs.map((r) => [r.departsAt.value, r.routeLineId?.value, r.headsign])).toEqual([
+        ["08:07:00", "metrovalencia:1", "Alameda"],
+        ["08:10:00", "metrovalencia:2", "Colón"],
+      ]);
+    });
+
+    it("should skip trips that end at the station", async () => {
+      await base()
+        .trip("T1", "R2", "WD", "Xàtiva", [["A", "08:00"], ["B", "08:06"]])
+        .seed(container.timetableStore);
+
+      expect(await container.timetableQuery.runsFrom(B, MONDAY, at("07:00"), at("09:00"))).toEqual(
+        [],
+      );
+    });
+  });
+
   describe("runsBetween", () => {
     it("should return runs after the given time, ordered by departure, with line and headsign", async () => {
       await base()
