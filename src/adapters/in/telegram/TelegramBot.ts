@@ -3,6 +3,7 @@ import { limit } from "@grammyjs/ratelimiter";
 import type { Update, UserFromGetMe } from "grammy/types";
 import type { ResolveStation } from "@/core/application/query/ResolveStation";
 import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import type { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import type { ListLines } from "@/core/application/query/ListLines";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
@@ -50,6 +51,7 @@ export interface TelegramBotOptions {
 export interface TelegramBotUseCases {
   resolveStation: ResolveStation;
   getNextDepartures: GetNextDepartures;
+  getStationDepartures: GetStationDepartures;
   listLines: ListLines;
   getLineStations: GetLineStations;
   identifyUser: IdentifyUser;
@@ -77,7 +79,7 @@ export class TelegramBot {
 
   constructor(deps: TelegramBotDeps) {
     const { useCases, support, conversations, eventBus, contactEmail } = deps;
-    const { resolveStation, getNextDepartures, listLines } = useCases;
+    const { resolveStation, getNextDepartures, getStationDepartures, listLines } = useCases;
     const { favorites } = support;
     const options = deps.options ?? {};
     this.token = deps.token;
@@ -144,6 +146,7 @@ export class TelegramBot {
         this.refresh.scheduler,
         favorites,
         conversations,
+        getStationDepartures,
       ),
     );
     this.bot.command(
@@ -154,6 +157,7 @@ export class TelegramBot {
         this.refresh.scheduler,
         favorites,
         conversations,
+        getStationDepartures,
       ),
     );
     this.bot.command(allCancels, async (ctx) => {
@@ -194,6 +198,7 @@ export class TelegramBot {
       callbackHandler({
         getNextDepartures,
         getLineStations: useCases.getLineStations,
+        getStationDepartures,
         eventBus,
         changeUserLanguage: useCases.changeUserLanguage,
         setCommandsForChat: this.setCommandsForChat.bind(this),
@@ -211,6 +216,7 @@ export class TelegramBot {
         this.refresh.scheduler,
         favorites,
         conversations,
+        getStationDepartures,
       ),
     );
   }

@@ -4,6 +4,7 @@ import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
@@ -94,6 +95,14 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
       useCases: {
         resolveStation: new ResolveStation(container.stationDirectory, container.eventBus),
         getNextDepartures,
+        getStationDepartures: new GetStationDepartures(
+          container.stationDirectory,
+          container.lineCatalog,
+          container.timetableQuery,
+          container.networkCatalog,
+          container.eventBus,
+          provider,
+        ),
         listLines: new ListLines(
           container.lineCatalog,
           container.stationDirectory,

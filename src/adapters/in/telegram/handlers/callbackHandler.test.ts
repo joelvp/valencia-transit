@@ -107,6 +107,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -134,6 +135,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -161,6 +163,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -188,6 +191,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -218,6 +222,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -253,6 +258,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -275,6 +281,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -303,6 +310,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -332,6 +340,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -355,6 +364,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -379,6 +389,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: makeNoopGetLineStations() as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -405,6 +416,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: mockGetLineStations as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -439,6 +451,7 @@ describe("callbackHandler", () => {
     const handler = callbackHandler({
       getNextDepartures: mockUseCase as never,
       getLineStations: mockGetLineStations as never,
+      getStationDepartures: {} as never,
       eventBus: mockEventBus,
       setCommandsForChat: mock(() => Promise.resolve()),
       changeUserLanguage: mockChangeUserLanguage as never,
@@ -475,6 +488,7 @@ describe("callbackHandler", () => {
       const handler = callbackHandler({
         getNextDepartures: mockUseCase as never,
         getLineStations: makeNoopGetLineStations() as never,
+        getStationDepartures: {} as never,
         eventBus: mockEventBus,
         setCommandsForChat: mock(() => Promise.resolve()),
         changeUserLanguage: mockChangeUserLanguage as never,
@@ -502,6 +516,7 @@ describe("callbackHandler", () => {
       const handler = callbackHandler({
         getNextDepartures: mockUseCase as never,
         getLineStations: makeNoopGetLineStations() as never,
+        getStationDepartures: {} as never,
         eventBus: mockEventBus,
         setCommandsForChat: mock(() => Promise.resolve()),
         changeUserLanguage: mockChangeUserLanguage as never,
@@ -529,6 +544,7 @@ describe("callbackHandler", () => {
       const handler = callbackHandler({
         getNextDepartures: mockUseCase as never,
         getLineStations: makeNoopGetLineStations() as never,
+        getStationDepartures: {} as never,
         eventBus: mockEventBus,
         setCommandsForChat: mock(() => Promise.resolve()),
         changeUserLanguage: mockChangeUserLanguage as never,
@@ -553,6 +569,7 @@ describe("callbackHandler", () => {
       callbackHandler({
         getNextDepartures: { execute: mock(() => Promise.resolve()) } as never,
         getLineStations: makeNoopGetLineStations() as never,
+        getStationDepartures: {} as never,
         eventBus: mockEventBus,
         setCommandsForChat: mock(() => Promise.resolve()),
         changeUserLanguage: mockChangeUserLanguage as never,

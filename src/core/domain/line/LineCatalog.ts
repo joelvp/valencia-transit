@@ -8,4 +8,6 @@ export interface LineCatalog {
   findById(id: LineId): Promise<Line | null>;
   /** Lines of the stations' network that stop at both, origin first. */
   servingBoth(origin: StationId, destination: StationId): Promise<Line[]>;
+  /** Lines of the station's network that stop there. */
+  servingStation(station: StationId): Promise<Line[]>;
 }

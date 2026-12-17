@@ -1,6 +1,7 @@
 import type { ExtendedContext } from "@/adapters/in/telegram/middleware/userMiddleware";
 import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { GetLineStations } from "@/core/application/query/GetLineStations";
+import type { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import type { EventBus } from "@/core/application/event/EventBus";
 import type { ChangeUserLanguage } from "@/core/application/command/ChangeUserLanguage";
 import { assertNever, decodeCallback } from "@/adapters/in/telegram/callbackData";
@@ -23,6 +24,7 @@ import { handleFavoriteEditCallback } from "./favoriteEditHandler";
 import { handleLanguageCallback } from "./languageHandler";
 import { handleLineStationsCallback, handleLocationCallback } from "./lineStationsHandler";
 import { settingsCallbackHandler } from "./menuHandler";
+import { handleStationBoardCallback } from "./stationBoardHandler";
 import { handleCancelCallback } from "./searchPrompt";
 import {
   handlePickCallback,
@@ -33,6 +35,7 @@ import {
 export interface CallbackDeps {
   getNextDepartures: GetNextDepartures;
   getLineStations: GetLineStations;
+  getStationDepartures: GetStationDepartures;
   eventBus: EventBus;
   changeUserLanguage: ChangeUserLanguage;
   setCommandsForChat: (chatId: number, lang: Lang) => Promise<void>;
@@ -93,6 +96,14 @@ export function callbackHandler(deps: CallbackDeps) {
       case "pick_origin":
       case "pick_destination":
         return handlePickCallback(ctx, action, delivery);
+      case "station_board":
+        return handleStationBoardCallback(
+          ctx,
+          action,
+          deps.getStationDepartures,
+          deps.conversations,
+          isDebounced,
+        );
       case "settings":
         return settings(ctx, action);
       case "cancel":

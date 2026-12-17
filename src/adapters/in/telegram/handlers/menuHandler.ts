@@ -13,6 +13,7 @@ import { helpHandler } from "./helpHandler";
 import { languageHandler } from "./languageHandler";
 import { privacyHandler } from "./privacyHandler";
 import { startSearchFlow } from "./searchPrompt";
+import { startStationFlow } from "./stationBoardHandler";
 
 export interface MenuDeps {
   scheduler: LiveRetryScheduler;
@@ -43,6 +44,8 @@ export function menuHandler(deps: MenuDeps) {
     deps.conversations.clear(chatId);
     deps.scheduler.cancel(chatId);
     switch (menuActionOf(ctx.message?.text)) {
+      case "station":
+        return startStationFlow(ctx, deps.conversations);
       case "search":
         return startSearchFlow(ctx, deps.favorites, deps.conversations);
       case "favorites":

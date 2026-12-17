@@ -46,6 +46,21 @@ export class LineCatalogDrizzle implements LineCatalog {
     return this.withStops(rows);
   }
 
+  async servingStation(station: StationId): Promise<Line[]> {
+    const network = station.network.value;
+    const stops = await this.db
+      .select({ lineId: lineStations.lineId })
+      .from(lineStations)
+      .where(and(eq(lineStations.stationId, station.code), eq(lineStations.feedId, network)));
+    if (stops.length === 0) return [];
+
+    const rows = await this.db
+      .select()
+      .from(lines)
+      .where(and(eq(lines.feedId, network), inArray(lines.id, stops.map((r) => r.lineId))));
+    return this.withStops(rows);
+  }
+
   /** One query for the stops of all the given lines, not one per line. */
   private async withStops(lineRows: LineRow[]): Promise<Line[]> {
     if (lineRows.length === 0) return [];

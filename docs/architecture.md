@@ -37,7 +37,7 @@ skill.
 | `station`, `line`      | Read models (`Station`, `Line`) and their query ports (`StationDirectory`, `LineCatalog`) |
 | `timetable`            | `NetworkTimetable` (what an import produces), `TimetableRun`, query/store ports  |
 | `time`                 | `TimeOfDay` (GTFS times past 24:00), `ServiceDate`, `ServiceCalendar`            |
-| `departure`            | `DepartureBoard`: next departures, live/scheduled merge, midnight crossover      |
+| `departure`            | `DepartureBoard`: next departures, live/scheduled merge, midnight crossover; `StationBoard`: every departure from one station, by line and direction |
 | `live`                 | `LiveArrival`, `LiveDepartureProvider` port, station matching for live ids       |
 | `user`, `journey`      | Write-side aggregates: `User`, `SavedJourneys` (favourites + recents)            |
 
@@ -51,7 +51,7 @@ change: `UserRepository`, `SavedJourneysRepository`. Commands that change them t
 
 | Folder      | Use cases                                                                       |
 | ----------- | ------------------------------------------------------------------------------- |
-| `query`     | `ResolveStation`, `GetNextDepartures`, `ListLines`, `GetLineStations`, `ListSavedJourneys`, `IsFavoriteJourney` |
+| `query`     | `ResolveStation`, `GetNextDepartures`, `GetStationDepartures`, `ListLines`, `GetLineStations`, `ListSavedJourneys`, `IsFavoriteJourney` |
 | `command`   | `IdentifyUser`, `ChangeUserLanguage`, `RecordJourneySearch`, favourite add/remove/rename/move |
 | `import`    | `ImportTransitData`, `SyncLiveStationMapping`                                   |
 | `event`     | Application events (live health, imports) and their subscribers                 |

@@ -1,4 +1,5 @@
 import type { TimeOfDay } from "@/core/domain/time/TimeOfDay";
+import type { StationRun } from "@/core/domain/timetable/StationRun";
 import type { TimetableRun } from "@/core/domain/timetable/TimetableRun";
 import type { LineRef } from "./LineRef";
 
@@ -13,6 +14,10 @@ export class ScheduledRun {
 
   static fromTimetableRun(run: TimetableRun, line: LineRef | null): ScheduledRun {
     return new ScheduledRun(run.departsAt, run.arrivesAt, line, run.headsign);
+  }
+
+  static fromStationRun(run: StationRun, line: LineRef | null): ScheduledRun {
+    return new ScheduledRun(run.departsAt, null, line, run.headsign);
   }
 
   durationMinutes(): number | null {

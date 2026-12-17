@@ -37,6 +37,7 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
     useCases: {
       resolveStation: mockResolveStation as never,
       getNextDepartures: mockGetNextDepartures as never,
+      getStationDepartures: { execute: mock(() => Promise.resolve(null)) } as never,
       listLines: mockListLines as never,
       getLineStations: mockGetLineStations as never,
       identifyUser: mockIdentifyUser as never,

@@ -4,6 +4,7 @@ import type { Update, UserFromGetMe } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
+import { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
 import { ResolveStation } from "@/core/application/query/ResolveStation";
 import { ListLines } from "@/core/application/query/ListLines";
 import { GetLineStations } from "@/core/application/query/GetLineStations";
@@ -94,6 +95,13 @@ describe("TelegramBot E2E", () => {
       container.networkCatalog,
       container.eventBus,
     );
+    const getStationDepartures = new GetStationDepartures(
+      container.stationDirectory,
+      container.lineCatalog,
+      container.timetableQuery,
+      container.networkCatalog,
+      container.eventBus,
+    );
     const resolveStation = new ResolveStation(container.stationDirectory, container.eventBus);
     const listLines = new ListLines(
       container.lineCatalog,
@@ -126,6 +134,7 @@ describe("TelegramBot E2E", () => {
       useCases: {
         resolveStation,
         getNextDepartures,
+        getStationDepartures,
         listLines,
         getLineStations,
         identifyUser: new IdentifyUser(
@@ -488,6 +497,46 @@ describe("TelegramBot E2E", () => {
     expect(replies[0]!).toContain("Desde dónde");
   });
 
+  describe("station board", () => {
+    type Sent = {
+      text: string;
+      reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] };
+    };
+    const sent = (): Sent[] =>
+      apiCalls.filter((c) => c.method === "sendMessage").map((c) => c.payload as Sent);
+
+    it("should ask for a station and show its board from the Estación button", async () => {
+      await bot.handleUpdate(makeTextUpdate("🔎 Estación"));
+      expect(replies[0]!).toContain("¿Qué estación?");
+
+      await bot.handleUpdate(makeTextUpdate("xativa"));
+
+      const board = sent().at(-1)!;
+      expect(board.text).toContain("🚉 <b>Xàtiva</b>");
+      expect(board.reply_markup!.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([
+        "sb|r|metrovalencia:ST2",
+      ]);
+    });
+
+    it("should offer all departures of the origin while asking for the destination", async () => {
+      await bot.handleUpdate(makeTextUpdate("🧭 Trayecto"));
+      await bot.handleUpdate(makeTextUpdate("Colón"));
+
+      const ask = sent().at(-1)!;
+      expect(ask.text).toContain("¿Hasta dónde?");
+      expect(ask.reply_markup!.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([
+        "sb|o|metrovalencia:ST1",
+      ]);
+    });
+
+    it("should open the board from a button, replacing the message", async () => {
+      await bot.handleUpdate(makeCallbackUpdate("sb|o|metrovalencia:ST1"));
+
+      const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as Sent;
+      expect(edit.text).toContain("🚉 <b>Colón</b>");
+    });
+  });
+
   it("should open the settings screen from the Ajustes button", async () => {
     await bot.handleUpdate(makeTextUpdate("⚙️ Ajustes"));
 
@@ -500,7 +549,7 @@ describe("TelegramBot E2E", () => {
 
     expect(replies).toHaveLength(1);
     const reply = replies[0]!;
-    expect(reply).toContain("Buscar");
+    expect(reply).toContain("Trayecto");
     expect(reply).toContain("Nou d'Octubre a Xàtiva");
   });
 

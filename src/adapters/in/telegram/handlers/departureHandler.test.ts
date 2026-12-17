@@ -112,6 +112,7 @@ function makeHandler(
     scheduler as never,
     asFavorites(favorites),
     conversations,
+    {} as never,
   );
 }
 

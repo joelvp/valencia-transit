@@ -24,7 +24,7 @@ describe("helpHandler", () => {
 
     expect(ctx.reply).toHaveBeenCalledTimes(1);
     const response = (ctx.reply.mock.calls[0] as unknown as [string])[0];
-    for (const label of ["Buscar", "Favoritos", "Líneas", "Ajustes"]) {
+    for (const label of ["Estación", "Trayecto", "Favoritos", "Líneas", "Ajustes"]) {
       expect(response).toContain(label);
     }
     expect(response).toContain("Nou d'Octubre a Xàtiva");
