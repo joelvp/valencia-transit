@@ -63,4 +63,25 @@ describe("ServiceDate.dayOfWeek", () => {
     expect(new ServiceDate("2026-03-09").dayOfWeek()).toBe(1);
     expect(new ServiceDate("2026-03-14").dayOfWeek()).toBe(6);
   });
+
+  describe("daysUntil", () => {
+    it("should count whole days forward and backward", () => {
+      const date = new ServiceDate("2026-12-17");
+
+      expect(date.daysUntil(new ServiceDate("2026-12-17"))).toBe(0);
+      expect(date.daysUntil(new ServiceDate("2027-01-01"))).toBe(15);
+      expect(date.daysUntil(new ServiceDate("2026-12-10"))).toBe(-7);
+    });
+
+    it("should stay exact across a DST change", () => {
+      expect(new ServiceDate("2026-03-28").daysUntil(new ServiceDate("2026-03-30"))).toBe(2);
+    });
+  });
+
+  describe("isBefore", () => {
+    it("should compare calendar order", () => {
+      expect(new ServiceDate("2026-12-17").isBefore(new ServiceDate("2026-12-18"))).toBe(true);
+      expect(new ServiceDate("2026-12-17").isBefore(new ServiceDate("2026-12-17"))).toBe(false);
+    });
+  });
 });

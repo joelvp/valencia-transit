@@ -73,7 +73,8 @@ bun test               # All tests
 bun test <file>        # Single test file
 bun run db:generate    # Generate Drizzle migrations
 bun run db:migrate     # Apply migrations (app DB)
-bun run import:gtfs    # GTFS import: <zip> --network <id> (app DB)
+bun run update:gtfs    # Download + check + import the published GTFS, then sync FGV (app DB)
+bun run import:gtfs    # GTFS import of a given zip: <zip> --network <id> (app DB)
 bun run sync:fgv       # Link stations to FGV live ids (app DB)
 ```
 

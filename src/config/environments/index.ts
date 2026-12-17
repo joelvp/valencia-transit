@@ -4,6 +4,7 @@ import devConfig from "./dev";
 import prodConfig from "./prod";
 
 export type LiveRoute = "direct" | "proxy";
+
 export type LiveRouteSetting = LiveRoute | "auto";
 
 export interface NetworkConfig {
@@ -53,6 +54,22 @@ export interface PublicConfig {
     /** A half-finished search flow (waiting for a station name) is forgotten after this long. */
     conversationTtlMinutes: number;
   };
+  /** Automatic download and import of each network's published timetable (static GTFS). */
+  timetableUpdates: {
+    /** Run the check inside the bot. `bun run update:gtfs` works either way. */
+    enabled: boolean;
+    /** Daily check, "HH:MM" in `timezone`. */
+    dailyAt: string;
+    /** The bot also checks once this long after it starts, so a fresh database gets data. */
+    startupDelaySeconds: number;
+    /** Where each network publishes its GTFS ZIP; every network must be declared. */
+    feeds: Array<{ network: string; url: string }>;
+    /** Reject an update when stations, routes or trips drop below this % of the current ones. */
+    minRetainedSharePercent: number;
+    /** Warn the admin when the current timetable has fewer service days left than this. */
+    expiryWarningDays: number;
+    download: { attempts: number; retryDelaySeconds: number; timeoutSeconds: number };
+  };
 }
 
 function assertPositiveIntegers(section: string, values: Record<string, number>): void {
@@ -70,6 +87,36 @@ function assertLiveNetwork(config: PublicConfig): void {
       `Invalid public config: liveDepartures.network "${network}" is not a declared network`,
     );
   }
+}
+
+function assertTimetableUpdates(config: PublicConfig): void {
+  const updates = config.timetableUpdates;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(updates.dailyAt)) {
+    throw new Error(
+      `Invalid public config: timetableUpdates.dailyAt "${updates.dailyAt}" must be HH:MM`,
+    );
+  }
+  for (const { network, url } of updates.feeds) {
+    if (!config.networks.some(({ id }) => id === network)) {
+      throw new Error(
+        `Invalid public config: timetableUpdates.feeds network "${network}" is not a declared network`,
+      );
+    }
+    if (!URL.canParse(url)) {
+      throw new Error(`Invalid public config: timetableUpdates.feeds.${network} url is invalid`);
+    }
+  }
+  if (updates.minRetainedSharePercent > 100) {
+    throw new Error(
+      "Invalid public config: timetableUpdates.minRetainedSharePercent must be <= 100",
+    );
+  }
+  assertPositiveIntegers("timetableUpdates", {
+    startupDelaySeconds: updates.startupDelaySeconds,
+    minRetainedSharePercent: updates.minRetainedSharePercent,
+    expiryWarningDays: updates.expiryWarningDays,
+  });
+  assertPositiveIntegers("timetableUpdates.download", updates.download);
 }
 
 function assertNetworks(networks: NetworkConfig[]): void {
@@ -96,6 +143,7 @@ export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   assertLiveNetwork(config);
   assertPositiveIntegers("liveRetry", config.liveRetry);
   assertPositiveIntegers("telegram", config.telegram);
+  assertTimetableUpdates(config);
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);
   return config;

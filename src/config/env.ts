@@ -14,8 +14,6 @@ export interface DevSecrets {
   DATABASE_URL: string;
   BOT_TOKEN: string;
   ADMIN_CHAT_ID: string;
-  NAP_USERNAME: string;
-  NAP_PASSWORD: string;
   FGV_PROXY_URL?: string;
   FGV_RELAY_URL?: string;
   FGV_RELAY_KEY?: string;
@@ -26,8 +24,6 @@ export interface ProdSecrets {
   DATABASE_URL: string;
   BOT_TOKEN: string;
   ADMIN_CHAT_ID: string;
-  NAP_USERNAME: string;
-  NAP_PASSWORD: string;
   FGV_PROXY_URL?: string;
   FGV_RELAY_URL?: string;
   FGV_RELAY_KEY?: string;
@@ -78,8 +74,6 @@ export function loadSecrets(): Secrets {
         FGV_RELAY_KEY: optionalEnv("FGV_RELAY_KEY"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
-        NAP_USERNAME: requireEnv("NAP_USERNAME"),
-        NAP_PASSWORD: requireEnv("NAP_PASSWORD"),
       };
     case "prod":
       return {
@@ -90,8 +84,6 @@ export function loadSecrets(): Secrets {
         FGV_RELAY_KEY: optionalEnv("FGV_RELAY_KEY"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
-        NAP_USERNAME: requireEnv("NAP_USERNAME"),
-        NAP_PASSWORD: requireEnv("NAP_PASSWORD"),
       };
   }
 }

@@ -119,13 +119,13 @@ bun run dev
 The bot starts with an empty timetable. To load real data:
 
 ```bash
-# 1. Download the Metrovalencia GTFS zip from the NAP (free account):
-#    https://nap.transportes.gob.es/Files/Detail/967 — keep it under data/gtfs/ (gitignored)
-# 2. Import it (replaces that network's timetable atomically)
-bun run import:gtfs data/gtfs/metrovalencia.zip --network metrovalencia
-# 3. Link stations to FGV's real-time ids (without this, no live times)
-bun run sync:fgv
+# Downloads Metrovalencia's published GTFS, imports it (atomically, after sanity checks)
+# and links stations to FGV's real-time ids
+bun run update:gtfs
 ```
+
+In `dev` and `prod` the bot does this by itself after starting and every night. To import a
+specific zip instead: `bun run import:gtfs <zip> --network metrovalencia`, then `bun run sync:fgv`.
 
 ### Tests
 
@@ -160,14 +160,15 @@ Working with Claude Code: [CLAUDE.md](CLAUDE.md) and [docs/agents/](docs/agents/
 ## Acknowledgements
 
 - [FGV / Metrovalencia](https://www.metrovalencia.es/) for publishing the timetable as open data.
-- Spain's [National Access Point](https://nap.transportes.gob.es/) for hosting it.
+- [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1054) for cataloguing it.
 - [grammY](https://grammy.dev/), [Drizzle ORM](https://orm.drizzle.team/) and [Bun](https://bun.sh/).
 
 ## Data, disclaimer and license
 
-- **Timetables**: the Metrovalencia GTFS feed published by FGV on Spain's National Access Point
-  ([NAP](https://nap.transportes.gob.es/Files/Detail/967)), subject to the licence shown on that
-  dataset page. It is not included in this repository.
+- **Timetables**: the Metrovalencia GTFS feed published by FGV at
+  `www.metrovalencia.es/google_transit_feed/google_transit.zip` (also listed on Spain's
+  [National Access Point](https://nap.transportes.gob.es/Files/Detail/967), subject to the licence
+  shown there). It is not included in this repository.
 - **Real-time arrivals**: FGV's public website endpoint, undocumented and unofficial. It can change
   or stop answering at any time.
 - This project is not affiliated with, endorsed by or connected to Ferrocarrils de la Generalitat

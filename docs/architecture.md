@@ -86,8 +86,9 @@ on `type`; they never throw for expected outcomes and know nothing about Telegra
 ## Data flow
 
 ```
-NAP GTFS zip ──import:gtfs──▶ ImportTransitData ──▶ TimetableStore (Postgres, per network)
-FGV stations ──sync:fgv────▶ SyncLiveStationMapping ──▶ fgv_station_ids
+Published GTFS ──daily job / update:gtfs──▶ UpdateNetworkTimetable ──▶ ImportTransitData ──▶ TimetableStore
+GTFS zip file ──import:gtfs────────────────────────────────────────────▶ ImportTransitData (manual)
+FGV stations ──sync:fgv / after each update──▶ SyncLiveStationMapping ──▶ fgv_station_ids
 FGV real time ─────────────▶ LiveDepartureProvider (on each search, never stored)
 ```
 

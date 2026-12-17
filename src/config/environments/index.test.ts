@@ -6,12 +6,14 @@ const original = {
   health: { ...localConfig.liveDepartures.health },
   probe: { ...localConfig.liveDepartures.probe },
   telegram: { ...localConfig.telegram },
+  timetableUpdates: { ...localConfig.timetableUpdates },
 };
 
 afterEach(() => {
   Object.assign(localConfig.liveDepartures.health, original.health);
   Object.assign(localConfig.liveDepartures.probe, original.probe);
   Object.assign(localConfig.telegram, original.telegram);
+  Object.assign(localConfig.timetableUpdates, original.timetableUpdates);
 });
 
 describe("loadPublicConfig", () => {
@@ -99,5 +101,29 @@ describe("loadPublicConfig networks", () => {
     localConfig.networks = [];
     expect(() => loadPublicConfig("local")).toThrow("networks");
     restore();
+  });
+
+  describe("timetableUpdates", () => {
+    for (const bad of ["4:30", "24:00", "04:60", "0430"]) {
+      it(`should reject dailyAt = "${bad}"`, () => {
+        localConfig.timetableUpdates.dailyAt = bad;
+        expect(() => loadPublicConfig("local")).toThrow("timetableUpdates.dailyAt");
+      });
+    }
+
+    it("should reject a feed for a network that is not declared", () => {
+      localConfig.timetableUpdates.feeds = [{ network: "emt", url: "http://example.test/g.zip" }];
+      expect(() => loadPublicConfig("local")).toThrow("timetableUpdates.feeds");
+    });
+
+    it("should reject a feed with an invalid url", () => {
+      localConfig.timetableUpdates.feeds = [{ network: "metrovalencia", url: "not a url" }];
+      expect(() => loadPublicConfig("local")).toThrow("timetableUpdates.feeds.metrovalencia");
+    });
+
+    it("should reject a retained share above 100%", () => {
+      localConfig.timetableUpdates.minRetainedSharePercent = 101;
+      expect(() => loadPublicConfig("local")).toThrow("minRetainedSharePercent");
+    });
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: gtfs-import
-description: "GTFS data import pipeline: parse a network's GTFS ZIP into a NetworkTimetable and replace it atomically. Use when implementing or modifying the GTFS ETL (Valencia's NAP or any other GTFS network)."
+description: "GTFS data import pipeline: parse a network's GTFS ZIP into a NetworkTimetable and replace it atomically. Use when implementing or modifying the GTFS ETL (Metrovalencia's published feed, its automatic daily update, or any other GTFS network)."
 user-invocable: false
 ---
 
@@ -11,8 +11,8 @@ ETL pipeline for importing a network's GTFS static data. GTFS is one source form
 ## Architecture
 
 ```
-GTFS ZIP (NAP download or file)
-  → GtfsParser.parse(zip, network)   (adapter: CSV → NetworkTimetable, qualified ids)
+GTFS ZIP (downloaded by GtfsHttpTimetableSource, or a file)
+  → GtfsParser.parse(zip, network)   (path or bytes)   (adapter: CSV → NetworkTimetable, qualified ids)
     → ImportTransitData               (use case: dedup trips, BuildLines, transport types)
       → TimetableStore.replace(...)   (one transaction: delete the network, insert all)
 ```
@@ -47,15 +47,25 @@ hard-code a network's colours or line codes in `core/`.
 - **Service activity**: keep both `calendar.txt` (weekdays + range) and `calendar_dates.txt` (exceptions); `Schedule.isActiveOn` and the SQL apply the full GTFS rule
   - **Metrovalencia quirk**: every `calendar.txt` row has all weekday flags at 0; service runs only on dates listed in `calendar_dates.txt` (all `exception_type=1`). The full rule yields the same result; keep the "exception-only schedule" cases in `ScheduleActivityCases.ts`
 
+## Automatic update
+
+`UpdateNetworkTimetable` wraps `ImportTransitData` for the daily job (`TimetableUpdateJob`, `bun run update:gtfs`):
+download the feed URL from public config (`timetableUpdates.feeds`), compare its SHA-256 with the
+latest `timetable_versions` row, check it with `TimetableUpdatePolicy` (runs today; stations, routes,
+trips ≥ `minRetainedSharePercent` of the current version), import, save the version, then the job
+re-runs `SyncLiveStationMapping`. Outcomes are events the admin is notified of. Details:
+`docs/plan/phase-11-gtfs-auto-download.md`.
+
 ## Key Components
 - `src/adapters/out/transit-data/gtfs/GtfsParser.ts` — CSV → `NetworkTimetable` (also `route_type` → `TransportType`)
 - `src/core/application/import/ImportTransitData.ts` — orchestrator use case
 - `src/core/domain/timetable/` — `NetworkTimetable`, `TimetableStore`, `BuildLines`, `DeduplicateTrips`
 - `src/adapters/out/persistence/drizzle/repositories/TimetableStoreDrizzle.ts` — atomic replace
-- `scripts/import-gtfs.ts` — `bun run import:gtfs <zip> --network <id>`
+- `scripts/import-gtfs.ts` — `bun run import:gtfs <zip> --network <id>` (manual, a specific file)
+- `src/core/application/import/UpdateNetworkTimetable.ts`, `src/adapters/in/scheduler/TimetableUpdateJob.ts`, `scripts/update-gtfs.ts` — automatic update
 
 ## Data Flow
-1. Download ZIP from NAP endpoint
+1. Download the ZIP from the network's feed URL (Metrovalencia: `metrovalencia.es/google_transit_feed/google_transit.zip`, plain http) or take a local file
 2. Extract CSV files (stops.txt, routes.txt, trips.txt, stop_times.txt, calendar.txt, calendar_dates.txt)
 3. Parse each CSV with `GtfsParser.parse(zip, network)`:
    - `stations` from stops.txt
