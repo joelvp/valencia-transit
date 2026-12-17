@@ -33,7 +33,7 @@ export interface PublicConfig {
     timeoutMs: number;
     /** Resend an unanswered FGV request after this long (see provider-fgv/NOTES.md). */
     hedgeAfterMs: number;
-    /** Egress for FGV: `auto` fails over between direct and proxy; needs FGV_PROXY_URL to use the proxy. */
+    /** Egress for FGV: `auto` fails over between direct and proxy; the proxy route needs FGV_RELAY_URL + FGV_RELAY_KEY or FGV_PROXY_URL. */
     route: LiveRouteSetting;
     /** Route `auto` starts on and returns to. */
     preferredRoute: LiveRoute;

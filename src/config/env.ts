@@ -5,6 +5,8 @@ export interface LocalSecrets {
   APP_ENV: "local";
   DATABASE_URL: string;
   FGV_PROXY_URL?: string;
+  FGV_RELAY_URL?: string;
+  FGV_RELAY_KEY?: string;
 }
 
 export interface DevSecrets {
@@ -15,6 +17,8 @@ export interface DevSecrets {
   NAP_USERNAME: string;
   NAP_PASSWORD: string;
   FGV_PROXY_URL?: string;
+  FGV_RELAY_URL?: string;
+  FGV_RELAY_KEY?: string;
 }
 
 export interface ProdSecrets {
@@ -25,6 +29,8 @@ export interface ProdSecrets {
   NAP_USERNAME: string;
   NAP_PASSWORD: string;
   FGV_PROXY_URL?: string;
+  FGV_RELAY_URL?: string;
+  FGV_RELAY_KEY?: string;
 }
 
 export type Secrets = LocalSecrets | DevSecrets | ProdSecrets;
@@ -60,12 +66,16 @@ export function loadSecrets(): Secrets {
         APP_ENV: "local",
         DATABASE_URL: requireEnv("DATABASE_URL"),
         FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
+        FGV_RELAY_URL: optionalEnv("FGV_RELAY_URL"),
+        FGV_RELAY_KEY: optionalEnv("FGV_RELAY_KEY"),
       };
     case "dev":
       return {
         APP_ENV: "dev",
         DATABASE_URL: requireEnv("DATABASE_URL"),
         FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
+        FGV_RELAY_URL: optionalEnv("FGV_RELAY_URL"),
+        FGV_RELAY_KEY: optionalEnv("FGV_RELAY_KEY"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
         NAP_USERNAME: requireEnv("NAP_USERNAME"),
@@ -76,6 +86,8 @@ export function loadSecrets(): Secrets {
         APP_ENV: "prod",
         DATABASE_URL: requireEnv("DATABASE_URL"),
         FGV_PROXY_URL: optionalEnv("FGV_PROXY_URL"),
+        FGV_RELAY_URL: optionalEnv("FGV_RELAY_URL"),
+        FGV_RELAY_KEY: optionalEnv("FGV_RELAY_KEY"),
         BOT_TOKEN: requireEnv("BOT_TOKEN"),
         ADMIN_CHAT_ID: requireEnv("ADMIN_CHAT_ID"),
         NAP_USERNAME: requireEnv("NAP_USERNAME"),

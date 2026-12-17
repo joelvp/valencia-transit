@@ -108,12 +108,12 @@ Not prioritized yet — growth directions.
 
 ## Risks and Mitigations
 
-| Risk                                         | Mitigation                                                                                                       |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| MetroValencia GTFS unavailable or incomplete | Verify data source before starting Phase 4. Have sample fixtures for testing.                                    |
-| Schedules don't match reality                | Disclaimer in bot: "Planned schedules. Real times may vary."                                                     |
-| Ambiguous station names                      | Fuzzy search with confirmation. "Did you mean Xàtiva?"                                                           |
-| NAP portal login changes                     | Admin notification on failure. Manual import as fallback.                                                        |
-| GTFS times > 24:00:00                        | Handle in `TimeOfDay` VO (wrap to next day).                                                                     |
-| Telegram rate limiting                       | `@grammyjs/ratelimiter` middleware.                                                                              |
-| FGV real-time endpoint blocks the server IP  | Fallback to timetable; `FGV_PROXY_URL` route; see [infrastructure.md §9](./docs/infrastructure.md#9-open-items). |
+| Risk                                         | Mitigation                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| MetroValencia GTFS unavailable or incomplete | Verify data source before starting Phase 4. Have sample fixtures for testing.                                                              |
+| Schedules don't match reality                | Disclaimer in bot: "Planned schedules. Real times may vary."                                                                               |
+| Ambiguous station names                      | Fuzzy search with confirmation. "Did you mean Xàtiva?"                                                                                     |
+| NAP portal login changes                     | Admin notification on failure. Manual import as fallback.                                                                                  |
+| GTFS times > 24:00:00                        | Handle in `TimeOfDay` VO (wrap to next day).                                                                                               |
+| Telegram rate limiting                       | `@grammyjs/ratelimiter` middleware.                                                                                                        |
+| FGV real-time endpoint blocks the server IP  | Fallback to timetable; proxy route through our Cloudflare Worker relay; see [infrastructure.md §9](./docs/infrastructure.md#9-open-items). |

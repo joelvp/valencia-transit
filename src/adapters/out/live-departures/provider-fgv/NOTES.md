@@ -113,3 +113,8 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
 - Through WARP a normal answer takes 0.6–1.1 s, so the 600 ms hedge fired on almost every lookup
   and the 1.5 s budget dropped live results (2/5 in a 2026-12-01 check). `dev`/`prod` (behind WARP)
   use `hedgeAfterMs: 1000` and `timeoutMs: 2500`; `local` (direct) keeps 600/1500.
+- 2026-12-17: the proxy route now goes through our own Cloudflare Worker (`ops/fgv-relay`), which
+  FGV still answers. `FGV_RELAY_URL` + `FGV_RELAY_KEY` enable it and take precedence over
+  `FGV_PROXY_URL`; `relayedFetch` sends the request to the Worker with the same path plus the
+  `x-relay-key` header. Measured from the server it is as fast as direct (both slowed by FGV itself);
+  see [docs/infrastructure.md §4c](../../../../../docs/infrastructure.md#4c-cloudflare-worker-relay-proxy-route).
