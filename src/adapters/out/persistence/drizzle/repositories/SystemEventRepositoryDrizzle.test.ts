@@ -108,6 +108,7 @@ describe("SystemEventRepositoryDrizzle", () => {
   describe("findByTypesSince", () => {
     it("should return events of the given types from that instant on, oldest first", async () => {
       await repo.save(new LiveDeparturesUnavailable("direct", "timeout", "2026-12-20T18:58:00Z", 3));
+      await new Promise((resolve) => setTimeout(resolve, 5));
       const since = new Date();
       await new Promise((resolve) => setTimeout(resolve, 5));
       await repo.save(new LiveDeparturesRecovered("direct", 35));
