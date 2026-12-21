@@ -21,6 +21,8 @@ import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { LiveRouteProbe } from "@/adapters/out/live-departures/provider-fgv/LiveRouteProbe";
+import { LiveHealthSummaryJob } from "@/adapters/in/scheduler/LiveHealthSummaryJob";
+import { SendLiveHealthSummary } from "@/core/application/event/SendLiveHealthSummary";
 import { restoreLiveHealth } from "@/adapters/out/live-departures/provider-fgv/restoreLiveHealth";
 import { StationId } from "@/core/domain/station/StationId";
 import { initI18n } from "@/adapters/in/telegram/i18n";
@@ -56,6 +58,21 @@ const liveRouteProbe = liveDepartureProvider
   ? new LiveRouteProbe(container.liveRouter, container.publicConfig.liveDepartures.probe)
   : undefined;
 liveRouteProbe?.start();
+const liveHealthSummaryJob = liveDepartureProvider
+  ? new LiveHealthSummaryJob({
+      summary: new SendLiveHealthSummary(
+        container.systemEventRepository,
+        container.adminNotifier,
+        container.secrets.APP_ENV,
+        container.publicConfig.timezone,
+      ),
+      schedule: {
+        dailyAt: container.publicConfig.liveDepartures.alerts.dailySummaryAt,
+        timezone: container.publicConfig.timezone,
+      },
+    })
+  : undefined;
+liveHealthSummaryJob?.start();
 const timetableUpdateJob = container.publicConfig.timetableUpdates.enabled
   ? createTimetableUpdateJob(container)
   : undefined;
@@ -173,6 +190,7 @@ logger.info({ port }, "Health check server listening");
 
 registerGracefulShutdown([
   { name: "live-route-probe", run: () => liveRouteProbe?.stop() },
+  { name: "live-health-summary-job", run: () => liveHealthSummaryJob?.stop() },
   { name: "timetable-update-job", run: () => timetableUpdateJob?.stop() },
   { name: "telegram-bot", run: () => bot.stop() },
   { name: "health-server", run: () => healthServer.stop() },

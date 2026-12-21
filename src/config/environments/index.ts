@@ -40,8 +40,12 @@ export interface PublicConfig {
     preferredRoute: LiveRoute;
     /** A route is down when `minLookups`+ lookups in the last `windowMinutes` all failed. */
     health: { windowMinutes: number; minLookups: number };
-    /** Periodic lookup on every route: detects outages without users and returns to the preferred route. */
-    probe: { intervalMinutes: number; fgvStationId: number };
+    /** Periodic lookup on every route: detects outages without users and moves traffic between routes.
+     *  A timed-out probe is repeated once with `slowCheckTimeoutMs` to tell a slow FGV from a silent one. */
+    probe: { intervalMinutes: number; fgvStationId: number; slowCheckTimeoutMs: number };
+    /** Admin chat: only outages lasting `notifyAfterMinutes` are sent at once; a summary of the
+     *  last 24 h goes out daily at `dailySummaryAt` ("HH:MM" in `timezone`) when there were any. */
+    alerts: { notifyAfterMinutes: number; dailySummaryAt: string };
   };
   /** Background re-checks of a scheduled-only result until live data shows up (Telegram). */
   liveRetry: {
@@ -89,13 +93,15 @@ function assertLiveNetwork(config: PublicConfig): void {
   }
 }
 
+function assertDailyTime(key: string, value: string): void {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    throw new Error(`Invalid public config: ${key} "${value}" must be HH:MM`);
+  }
+}
+
 function assertTimetableUpdates(config: PublicConfig): void {
   const updates = config.timetableUpdates;
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(updates.dailyAt)) {
-    throw new Error(
-      `Invalid public config: timetableUpdates.dailyAt "${updates.dailyAt}" must be HH:MM`,
-    );
-  }
+  assertDailyTime("timetableUpdates.dailyAt", updates.dailyAt);
   for (const { network, url } of updates.feeds) {
     if (!config.networks.some(({ id }) => id === network)) {
       throw new Error(
@@ -146,6 +152,11 @@ export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   assertTimetableUpdates(config);
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);
+  const { alerts } = config.liveDepartures;
+  assertPositiveIntegers("liveDepartures.alerts", {
+    notifyAfterMinutes: alerts.notifyAfterMinutes,
+  });
+  assertDailyTime("liveDepartures.alerts.dailySummaryAt", alerts.dailySummaryAt);
   return config;
 }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import { LiveRouteProbe, type Timers } from "./LiveRouteProbe";
 import type { LiveRoute } from "@/config/environments";
+import type { FgvOutcome } from "./FgvFailure";
 
 function fakeTimers() {
   let pending: (() => Promise<void>) | undefined;
@@ -27,26 +28,38 @@ function fakeTimers() {
   };
 }
 
+/** A probe result: true / false (timeout), or a specific outcome. */
+type ProbeResult = boolean | FgvOutcome;
+
 function fakeRouter(
-  results: Partial<Record<LiveRoute, () => Promise<boolean>>>,
+  results: Partial<Record<LiveRoute, () => Promise<ProbeResult>>>,
   current: LiveRoute,
+  down = false,
 ) {
   const calls: [LiveRoute, number][] = [];
+  const slowChecks: [LiveRoute, number, number][] = [];
+  const switchedTo: LiveRoute[] = [];
   let restored = 0;
   const router = {
     routes: Object.keys(results) as LiveRoute[],
     preferredRoute: "direct" as LiveRoute,
     currentRoute: current,
-    probe: (route: LiveRoute, id: number) => {
+    isDown: () => down,
+    probe: async (route: LiveRoute, id: number): Promise<FgvOutcome> => {
       calls.push([route, id]);
-      return results[route]!();
+      const result = await results[route]!();
+      if (typeof result !== "boolean") return result;
+      return result ? { ok: true } : { ok: false, reason: "timeout" };
     },
+    slowCheck: async (route: LiveRoute, id: number, timeoutMs: number) =>
+      void slowChecks.push([route, id, timeoutMs]),
     restorePreferredRoute: () => void restored++,
+    useHealthyRoute: (route: LiveRoute) => void switchedTo.push(route),
   };
-  return { router, calls, restored: () => restored };
+  return { router, calls, slowChecks, switchedTo, restored: () => restored };
 }
 
-const config = { intervalMinutes: 5, fgvStationId: 13 };
+const config = { intervalMinutes: 5, fgvStationId: 13, slowCheckTimeoutMs: 10_000 };
 
 describe("LiveRouteProbe", () => {
   it("should probe every route each tick after one interval", async () => {
@@ -95,7 +108,7 @@ describe("LiveRouteProbe", () => {
 
   it("should not schedule the next tick until the running one finishes", async () => {
     const t = fakeTimers();
-    let release!: (ok: boolean) => void;
+    let release!: (ok: ProbeResult) => void;
     const { router } = fakeRouter({ direct: () => new Promise((r) => (release = r)) }, "direct");
     new LiveRouteProbe(router, config, t.timers).start();
 
@@ -127,5 +140,56 @@ describe("LiveRouteProbe", () => {
     new LiveRouteProbe(router, config, t.timers).start();
     await t.fire();
     expect(t.isPending()).toBe(true);
+  });
+
+  it("should move traffic to a route that answers when the current one is declared down", async () => {
+    const t = fakeTimers();
+    const { router, switchedTo, restored } = fakeRouter(
+      { direct: async () => false, proxy: async () => true },
+      "direct",
+      true,
+    );
+    new LiveRouteProbe(router, config, t.timers).start();
+    await t.fire();
+    expect(switchedTo).toEqual(["proxy"]);
+    expect(restored()).toBe(0);
+  });
+
+  it("should keep the current route while it is only failing, not declared down", async () => {
+    const t = fakeTimers();
+    const { router, switchedTo } = fakeRouter(
+      { direct: async () => false, proxy: async () => true },
+      "direct",
+      false,
+    );
+    new LiveRouteProbe(router, config, t.timers).start();
+    await t.fire();
+    expect(switchedTo).toEqual([]);
+  });
+
+  it("should not switch when no other route answers", async () => {
+    const t = fakeTimers();
+    const { router, switchedTo } = fakeRouter(
+      { direct: async () => false, proxy: async () => false },
+      "direct",
+      true,
+    );
+    new LiveRouteProbe(router, config, t.timers).start();
+    await t.fire();
+    expect(switchedTo).toEqual([]);
+  });
+
+  it("should run a slow check after a timed-out probe only", async () => {
+    const t = fakeTimers();
+    const { router, slowChecks } = fakeRouter(
+      {
+        direct: async () => false,
+        proxy: async () => ({ ok: false, reason: "http_503" }),
+      },
+      "direct",
+    );
+    new LiveRouteProbe(router, config, t.timers).start();
+    await t.fire();
+    expect(slowChecks).toEqual([["direct", 13, 10_000]]);
   });
 });

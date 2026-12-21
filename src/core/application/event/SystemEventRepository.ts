@@ -7,6 +7,8 @@ export interface SystemEventRepository {
   findAll(): Promise<StoredSystemEvent[]>;
   findByType(type: ApplicationEventType): Promise<StoredSystemEvent[]>;
   findBySubjectId(subjectId: string): Promise<StoredSystemEvent[]>;
+  /** Events of those types that occurred at or after `since`, oldest first. */
+  findByTypesSince(types: ApplicationEventType[], since: Date): Promise<StoredSystemEvent[]>;
   findLatestBySubjectId(
     subjectId: string,
     types: ApplicationEventType[],

@@ -9,18 +9,33 @@ export interface Timers {
 
 type ProbedRouter = Pick<
   RoutedFgvClient,
-  "routes" | "preferredRoute" | "currentRoute" | "probe" | "restorePreferredRoute"
+  | "routes"
+  | "preferredRoute"
+  | "currentRoute"
+  | "isDown"
+  | "probe"
+  | "slowCheck"
+  | "restorePreferredRoute"
+  | "useHealthyRoute"
 >;
 
-/** Periodically looks up every route so outages show without users and traffic returns to the
- *  preferred route. The next tick is scheduled only after the previous one finishes. */
+export interface LiveRouteProbeConfig {
+  intervalMinutes: number;
+  fgvStationId: number;
+  /** Deadline of the extra lookup after a timed-out probe (see RoutedFgvClient.slowCheck). */
+  slowCheckTimeoutMs: number;
+}
+
+/** Periodically looks up every route so outages show without users, traffic leaves a route
+ *  declared down for one that answers and returns to the preferred route. A timed-out probe is
+ *  followed by a slow check. The next tick is scheduled only after the previous one finishes. */
 export class LiveRouteProbe {
   private handle: unknown;
   private running = false;
 
   constructor(
     private readonly router: ProbedRouter,
-    private readonly config: { intervalMinutes: number; fgvStationId: number },
+    private readonly config: LiveRouteProbeConfig,
     private readonly timers: Timers = { setTimeout, clearTimeout },
   ) {}
 
@@ -50,13 +65,22 @@ export class LiveRouteProbe {
   }
 
   private async probeAll(): Promise<void> {
+    const { fgvStationId, slowCheckTimeoutMs } = this.config;
     const ok = new Map<LiveRoute, boolean>();
     for (const route of this.router.routes) {
-      ok.set(route, await this.router.probe(route, this.config.fgvStationId));
+      const outcome = await this.router.probe(route, fgvStationId);
+      ok.set(route, outcome.ok);
+      if (!outcome.ok && outcome.reason === "timeout") {
+        await this.router.slowCheck(route, fgvStationId, slowCheckTimeoutMs);
+      }
     }
-    const { preferredRoute } = this.router;
-    if (ok.get(preferredRoute) && this.router.currentRoute !== preferredRoute) {
-      this.router.restorePreferredRoute();
+    const { preferredRoute, currentRoute } = this.router;
+    if (ok.get(preferredRoute)) {
+      if (currentRoute !== preferredRoute) this.router.restorePreferredRoute();
+      return;
     }
+    if (!this.router.isDown()) return;
+    const healthy = this.router.routes.find((route) => route !== currentRoute && ok.get(route));
+    if (healthy) this.router.useHealthyRoute(healthy);
   }
 }

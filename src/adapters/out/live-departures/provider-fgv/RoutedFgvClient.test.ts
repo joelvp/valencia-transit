@@ -3,6 +3,7 @@ import { RoutedFgvClient } from "./RoutedFgvClient";
 import type { FgvOutcome } from "./FgvFailure";
 import { FgvApiError } from "./FgvApiError";
 import { LiveRouteSwitched } from "@/core/application/event/LiveRouteSwitched";
+import { LiveSlowCheckCompleted } from "@/core/application/event/LiveSlowCheckCompleted";
 import type { PublishableEvent } from "@/core/application/event/EventBus";
 import type { FgvPrevisionResponse } from "./FgvApiClient";
 import { LiveHealthMonitor } from "./LiveHealthMonitor";
@@ -281,8 +282,8 @@ describe("RoutedFgvClient", () => {
     const proxy = fakeClient(async () => RESPONSE);
     const { client, events, recorded } = setup(direct, proxy);
 
-    expect(await client.probe("direct", 13)).toBe(false);
-    expect(await client.probe("proxy", 13)).toBe(true);
+    expect(await client.probe("direct", 13)).toEqual({ ok: false, reason: "proxy_refused" });
+    expect(await client.probe("proxy", 13)).toEqual({ ok: true });
 
     expect(direct.signals).toHaveLength(1);
     expect(proxy.signals).toHaveLength(1);
@@ -304,6 +305,39 @@ describe("RoutedFgvClient", () => {
     client.restorePreferredRoute();
     expect(client.currentRoute).toBe("direct");
     expect((events[0] as LiveRouteSwitched).reason).toBe("preferred_restored");
+  });
+
+  it("should move to a healthy route unless one is forced", async () => {
+    const { client, events } = setup(
+      fakeClient(async () => RESPONSE),
+      fakeClient(async () => RESPONSE),
+    );
+    client.useHealthyRoute("proxy");
+    expect(client.currentRoute).toBe("proxy");
+    expect((events[0] as LiveRouteSwitched).reason).toBe("current_down");
+
+    client.setMode("direct");
+    client.useHealthyRoute("proxy");
+    expect(client.currentRoute).toBe("direct");
+  });
+
+  it("should publish how long a slow check took, without touching route health", async () => {
+    const { client, events, recorded } = setup(
+      fakeClient(async () => RESPONSE),
+      fakeClient(async () => {
+        throw new DOMException("timed out", "TimeoutError");
+      }),
+    );
+    await client.slowCheck("direct", 13, 10_000);
+    await client.slowCheck("proxy", 13, 10_000);
+
+    const [answered, silent] = events as LiveSlowCheckCompleted[];
+    expect(answered!.route).toBe("direct");
+    expect(answered!.answeredInMs).toBeGreaterThanOrEqual(0);
+    expect(answered!.timeoutMs).toBe(10_000);
+    expect(silent!.route).toBe("proxy");
+    expect(silent!.answeredInMs).toBeNull();
+    expect(recorded).toEqual([]);
   });
 
   describe("setMode", () => {

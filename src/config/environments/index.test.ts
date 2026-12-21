@@ -5,6 +5,7 @@ import localConfig from "./local";
 const original = {
   health: { ...localConfig.liveDepartures.health },
   probe: { ...localConfig.liveDepartures.probe },
+  alerts: { ...localConfig.liveDepartures.alerts },
   telegram: { ...localConfig.telegram },
   timetableUpdates: { ...localConfig.timetableUpdates },
 };
@@ -12,6 +13,7 @@ const original = {
 afterEach(() => {
   Object.assign(localConfig.liveDepartures.health, original.health);
   Object.assign(localConfig.liveDepartures.probe, original.probe);
+  Object.assign(localConfig.liveDepartures.alerts, original.alerts);
   Object.assign(localConfig.telegram, original.telegram);
   Object.assign(localConfig.timetableUpdates, original.timetableUpdates);
 });
@@ -54,11 +56,30 @@ describe("loadPublicConfig", () => {
       expect(loadPublicConfig(env).liveDepartures.probe).toEqual({
         intervalMinutes: 5,
         fgvStationId: 13,
+        slowCheckTimeoutMs: 10_000,
+      });
+      expect(loadPublicConfig(env).liveDepartures.alerts).toEqual({
+        notifyAfterMinutes: 30,
+        dailySummaryAt: "23:00",
       });
     }
   });
 
-  for (const key of ["intervalMinutes", "fgvStationId"] as const) {
+  for (const bad of [0, -1, 1.5, Number.NaN]) {
+    it(`should reject liveDepartures.alerts.notifyAfterMinutes = ${bad}`, () => {
+      localConfig.liveDepartures.alerts.notifyAfterMinutes = bad;
+      expect(() => loadPublicConfig("local")).toThrow("liveDepartures.alerts.notifyAfterMinutes");
+    });
+  }
+
+  for (const bad of ["23", "24:00", "7:30"]) {
+    it(`should reject liveDepartures.alerts.dailySummaryAt = "${bad}"`, () => {
+      localConfig.liveDepartures.alerts.dailySummaryAt = bad;
+      expect(() => loadPublicConfig("local")).toThrow("liveDepartures.alerts.dailySummaryAt");
+    });
+  }
+
+  for (const key of ["intervalMinutes", "fgvStationId", "slowCheckTimeoutMs"] as const) {
     for (const bad of [0, -1, 1.5, Number.NaN]) {
       it(`should reject liveDepartures.probe.${key} = ${bad}`, () => {
         localConfig.liveDepartures.probe[key] = bad;

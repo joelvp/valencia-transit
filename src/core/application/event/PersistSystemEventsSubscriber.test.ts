@@ -13,6 +13,7 @@ function makeMockRepository(): SystemEventRepository {
     findAll: mock(() => Promise.resolve([])),
     findByType: mock(() => Promise.resolve([])),
     findBySubjectId: mock(() => Promise.resolve([])),
+    findByTypesSince: mock(() => Promise.resolve([])),
     findLatestBySubjectId: mock(() => Promise.resolve(null)),
   };
 }
