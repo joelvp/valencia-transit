@@ -126,6 +126,7 @@ export function createContainer(): Container {
     adminNotifier,
     secrets.APP_ENV,
     publicConfig.timezone,
+    { notifyAfterMinutes: publicConfig.liveDepartures.alerts.notifyAfterMinutes },
   );
   const notifyAdminOfTimetables = new NotifyAdminOfTimetableUpdatesSubscriber(
     adminNotifier,
@@ -210,7 +211,10 @@ export function createContainer(): Container {
     adminNotifier,
     db,
     warmUpLiveDepartures: () => liveRouter.primeSession(),
-    dispose: () => sql.end(),
+    dispose: () => {
+      notifyAdmin.stop();
+      return sql.end();
+    },
   };
 }
 

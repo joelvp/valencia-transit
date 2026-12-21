@@ -1,5 +1,6 @@
 import type { EventBus } from "@/core/application/event/EventBus";
 import { LiveRouteSwitched } from "@/core/application/event/LiveRouteSwitched";
+import { LiveSlowCheckCompleted } from "@/core/application/event/LiveSlowCheckCompleted";
 import type { LiveRoute } from "@/config/environments";
 import type {
   LiveRouteControl,
@@ -8,7 +9,7 @@ import type {
   SetLiveRouteModeResult,
 } from "./LiveRouteControl";
 import type { FgvApiClient, FgvPrevisionResponse } from "./FgvApiClient";
-import { classifyFgvFailure, isConnectionFailure } from "./FgvFailure";
+import { classifyFgvFailure, isConnectionFailure, type FgvOutcome } from "./FgvFailure";
 import type { LiveHealthMonitor } from "./LiveHealthMonitor";
 
 type RouteClient = Pick<FgvApiClient, "fetchPrevisiones" | "primeSession">;
@@ -65,7 +66,7 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
   }
 
   /** One lookup on that route only: no failover, own deadline, outcome recorded. Never throws. */
-  async probe(route: LiveRoute, fgvStationId: number): Promise<boolean> {
+  async probe(route: LiveRoute, fgvStationId: number): Promise<FgvOutcome> {
     const deadline = AbortSignal.timeout(this.options.timeoutMs);
     try {
       await this.attempt(
@@ -73,16 +74,39 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
         (client, signal) => client.fetchPrevisiones(fgvStationId, signal),
         deadline,
       );
-      return true;
-    } catch {
-      return false;
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, reason: classifyFgvFailure(error) };
     }
+  }
+
+  /** One lookup with a long deadline, kept out of route health: tells a slow FGV from a silent one.
+   *  Publishes how long it took. Never throws. */
+  async slowCheck(route: LiveRoute, fgvStationId: number, timeoutMs: number): Promise<void> {
+    const started = Date.now();
+    let answeredInMs: number | null = null;
+    try {
+      await this.options.clients[route]!.fetchPrevisiones(
+        fgvStationId,
+        AbortSignal.timeout(timeoutMs),
+      );
+      answeredInMs = Date.now() - started;
+    } catch {
+      // No answer in time (or an error): published as no answer.
+    }
+    void this.eventBus.publish(new LiveSlowCheckCompleted(route, answeredInMs, timeoutMs));
   }
 
   /** Move traffic back once the preferred route works again. No-op while a route is forced. */
   restorePreferredRoute(): void {
     if (this.forced) return;
     this.switchTo(this.options.preferredRoute, "preferred_restored");
+  }
+
+  /** Move traffic off a route declared down to one that just answered. No-op while forced. */
+  useHealthyRoute(route: LiveRoute): void {
+    if (this.forced) return;
+    this.switchTo(route, "current_down");
   }
 
   status(): LiveRouteStatus {

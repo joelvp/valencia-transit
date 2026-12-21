@@ -103,7 +103,10 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
   `network`, never on FGV HTTP errors or timeouts). Each route has its own `FgvApiClient` and
   session (`RoutedFgvClient`); `LiveHealthMonitor` alerts the admin on outages, recoveries and
   switches, and `LiveRouteProbe` checks every route every 5 min and moves traffic back to the
-  preferred one. See [docs/plan/live-departures-monitoring.md](../../../../../docs/plan/live-departures-monitoring.md).
+  preferred one, or to a route that answers while the current one is declared down. A probe that
+  times out is repeated once with a 10 s deadline (`LiveSlowCheckCompleted`) to tell a slow FGV
+  from a silent one. Only outages over 30 min reach the admin at once; the rest go to a daily
+  summary. See [docs/plan/live-departures-monitoring.md](../../../../../docs/plan/live-departures-monitoring.md).
 - Users see the outage too: once the route in use is declared down (`health.minLookups` failed
   lookups in a row within `windowMinutes`, 3 in 15 min), a failed lookup throws
   `LiveSourceDownError`, the result carries `liveDown` and Telegram shows a notice instead of

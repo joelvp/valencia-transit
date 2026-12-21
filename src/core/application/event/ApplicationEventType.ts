@@ -8,4 +8,5 @@ export enum ApplicationEventType {
   LIVE_DEPARTURES_UNAVAILABLE = "live_departures.unavailable",
   LIVE_DEPARTURES_RECOVERED = "live_departures.recovered",
   LIVE_ROUTE_SWITCHED = "live_departures.route_switched",
+  LIVE_SLOW_CHECK_COMPLETED = "live_departures.slow_check_completed",
 }

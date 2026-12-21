@@ -86,6 +86,27 @@ both will be needed again.
 
 A + B would have fixed and reported the 2026-12-14 outage on their own; C covers quiet hours.
 
+## Update 2026-12-21: quieter alerts, switch on outage, slow checks
+
+On 2026-12-20 (18:42–20:33 Madrid) both routes timed out almost together, several times, and
+recovered after 15–36 min: FGV itself, since the relay and our server are different networks.
+Only the 5-min probes saw it, and the admin chat got a message per route and per transition.
+
+- **Alerts**: `NotifyAdminOfLiveHealthSubscriber` only alerts outages still going after
+  `liveDepartures.alerts.notifyAfterMinutes` (30) from their first failure, one message for every
+  route down at that moment, and announces the recovery only of an alerted outage (recoveries
+  within a minute share a message). Route switches are no longer sent.
+- **Daily summary**: `SendLiveHealthSummary`, run by `LiveHealthSummaryJob` at
+  `alerts.dailySummaryAt` (23:00), reads the last 24 h of `system_events`: outages per route
+  (count, total, longest, still down), route switches and slow checks. Nothing is sent on a day
+  without outages.
+- **Switch on outage**: the probe moves traffic to another route that just answered when the
+  current one is declared down (`LiveRouteSwitched` reason `current_down`), and back to the
+  preferred route as before. Still no per-request failover on timeouts.
+- **Slow check**: after a probe that timed out, one more lookup with `probe.slowCheckTimeoutMs`
+  (10 s), outside route health, stored as `LiveSlowCheckCompleted` (`answeredInMs` or null).
+  If FGV mostly answers late rather than never, raising `timeoutMs` would help users.
+
 ## Agents
 
 Mostly adapter work, plus new events: `adapters` (client, monitor, routed fetch, notifier,

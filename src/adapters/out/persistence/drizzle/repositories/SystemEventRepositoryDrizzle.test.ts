@@ -104,4 +104,23 @@ describe("SystemEventRepositoryDrizzle", () => {
       expect(await repo.findLatestBySubjectId("proxy", types)).toBeNull();
     });
   });
+
+  describe("findByTypesSince", () => {
+    it("should return events of the given types from that instant on, oldest first", async () => {
+      await repo.save(new LiveDeparturesUnavailable("direct", "timeout", "2026-12-20T18:58:00Z", 3));
+      const since = new Date();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await repo.save(new LiveDeparturesRecovered("direct", 35));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await repo.save(new LiveDeparturesRecovered("proxy", 15));
+      await repo.save(new TransitDataImported("metrovalencia", 1, 1, 1, 1));
+
+      const events = await repo.findByTypesSince(
+        [ApplicationEventType.LIVE_DEPARTURES_UNAVAILABLE, ApplicationEventType.LIVE_DEPARTURES_RECOVERED],
+        since,
+      );
+
+      expect(events.map((e) => e.subjectId)).toEqual(["direct", "proxy"]);
+    });
+  });
 });
