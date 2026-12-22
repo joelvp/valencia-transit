@@ -49,8 +49,7 @@ function fakeTimers() {
 function setup({
   result = imported as UpdateNetworkTimetableResult | Error,
   sync = new LiveStationMappingReport([StationId.parse("metrovalencia:1")], []) as
-    | LiveStationMappingReport
-    | Error,
+    LiveStationMappingReport | Error,
 } = {}) {
   const sent: string[] = [];
   const t = fakeTimers();

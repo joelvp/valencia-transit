@@ -4,11 +4,7 @@ import { AnalyticsEventType } from "./AnalyticsEventType.ts";
 import type { SearchMode } from "./SearchMode.ts";
 
 export type DepartureSearchFailureReason =
-  | "station_not_found"
-  | "not_connected"
-  | "no_service"
-  | "no_active_service"
-  | "no_more_today";
+  "station_not_found" | "not_connected" | "no_service" | "no_active_service" | "no_more_today";
 
 // Never carries user-typed text, only ids of stations that were resolved.
 export class DepartureSearchFailed extends AnalyticsEvent {

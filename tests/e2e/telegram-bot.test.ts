@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
 import { initI18n } from "@/adapters/in/telegram/i18n";
-import type { Update, UserFromGetMe } from "grammy/types";
+import type { Update, BotFullInfo } from "grammy/types";
 import { createFavorites } from "tests/helpers/favorites";
 import { createContainer, type Container } from "@/adapters/container";
 import { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
@@ -121,7 +121,7 @@ describe("TelegramBot E2E", () => {
       can_join_groups: true,
       can_read_all_group_messages: false,
       supports_inline_queries: false,
-    } as UserFromGetMe;
+    } as BotFullInfo;
 
     const changeUserLanguage = new ChangeUserLanguage(
       container.userRepository,
