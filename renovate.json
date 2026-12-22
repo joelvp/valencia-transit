@@ -33,6 +33,11 @@
       "groupSlug": "all-minor-patch"
     },
     {
+      "description": "Own PR: a minor can reformat files and fail CI, which must not hold back the weekly group",
+      "matchPackageNames": ["prettier"],
+      "groupName": "Prettier"
+    },
+    {
       "description": "Runtime: .bun-version, .mise.toml, engines and the Docker image move together and are merged by hand",
       "matchDepNames": ["bun", "oven/bun"],
       "groupName": "Bun",
