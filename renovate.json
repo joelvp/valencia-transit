@@ -2,12 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "timezone": "Europe/Madrid",
-  "schedule": ["before 6am on Monday"],
+  "schedule": ["on Monday"],
   "rangeStrategy": "bump",
   "automergeStrategy": "merge-commit",
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 6am on the first day of the month"],
+    "schedule": ["on the first day of the month"],
     "automerge": true,
     "platformAutomerge": false
   },
