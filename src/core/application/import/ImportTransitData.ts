@@ -20,8 +20,7 @@ export interface ImportSummary {
 }
 
 export type ImportTransitDataResult =
-  | { type: "imported"; summary: ImportSummary }
-  | { type: "unknown_network"; network: string };
+  { type: "imported"; summary: ImportSummary } | { type: "unknown_network"; network: string };
 
 export class ImportTransitData {
   constructor(

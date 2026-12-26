@@ -137,9 +137,9 @@ describe("SyncLiveStationMapping across networks sharing station names", () => {
 
 describe("GetNextDepartures with a per-network live provider registry", () => {
   let container: Container;
-  const findLiveArrivals = mock(
-    async (): Promise<LiveArrival[]> => [new LiveArrival(LineId.of(METRO, "L"), "Xàtiva", 2)],
-  );
+  const findLiveArrivals = mock(async (): Promise<LiveArrival[]> => [
+    new LiveArrival(LineId.of(METRO, "L"), "Xàtiva", 2),
+  ]);
 
   function useCase() {
     const metroProvider: LiveDepartureProvider = { findLiveArrivals };

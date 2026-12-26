@@ -1,5 +1,5 @@
 import { describe, it, expect, mock, beforeAll } from "bun:test";
-import type { UserFromGetMe } from "grammy/types";
+import type { BotFullInfo } from "grammy/types";
 import { makeFavorites, asFavorites } from "./handlers/favoritesTestSupport";
 import { LiveRetryScheduler } from "./LiveRetryScheduler";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
@@ -14,7 +14,7 @@ const FAKE_BOT_INFO = {
   can_join_groups: true,
   can_read_all_group_messages: false,
   supports_inline_queries: false,
-} as UserFromGetMe;
+} as BotFullInfo;
 
 function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999") {
   const mockResolveStation = { execute: mock(() => Promise.resolve(null)) };

@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { limit } from "@grammyjs/ratelimiter";
-import type { Update, UserFromGetMe } from "grammy/types";
+import type { Update, BotFullInfo } from "grammy/types";
 import type { ResolveStation } from "@/core/application/query/ResolveStation";
 import type { GetNextDepartures } from "@/core/application/query/GetNextDepartures";
 import type { GetStationDepartures } from "@/core/application/query/GetStationDepartures";
@@ -43,7 +43,7 @@ export interface AdminOptions {
 
 export interface TelegramBotOptions {
   /** Pre-set bot info to skip the `getMe` network call. Useful in tests. */
-  botInfo?: UserFromGetMe;
+  botInfo?: BotFullInfo;
   /** Disable rate limiting. Useful in tests. */
   disableRateLimit?: boolean;
 }
