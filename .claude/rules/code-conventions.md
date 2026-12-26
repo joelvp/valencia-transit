@@ -51,7 +51,7 @@
 
 - **No anemic entities**. Entities have methods, not just data.
 - **Value Objects are immutable**. Use `readonly` properties. Validate in constructor. Create one when it validates, computes or prevents a mix-up — not one per string field by reflex.
-- **Read side vs write side**. Repositories (`find` + `save`) only for aggregates users change (`User`, `SavedJourneys`); one per aggregate root. Imported or external data is read through query ports (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by the import (`TimetableStore`).
+- **Read side vs write side**. Repositories (`find` + `save`) only for aggregates users change (`User`, `SavedJourneys`, `FavoriteStations`); one per aggregate root. Imported or external data is read through query ports (`StationDirectory`, `LineCatalog`, `TimetableQuery`) and written only by the import (`TimetableStore`).
 - **Network-qualified ids**. Transit ids are `{ network, code }` (`StationId.of`, `StationId.parse`, `.value` = `"metrovalencia:123"`). Never look up by code alone.
 - **No source formats in core**. GTFS, FGV and other sources live in their adapter; core sees `NetworkTimetable`, `TimetableRun`, `LiveArrival`.
 - **Errors are typed**. Extend a base `DomainError` class. Never throw generic `Error`.
