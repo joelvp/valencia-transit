@@ -117,7 +117,13 @@ kept locking us out.
 - **SSH:** `root` only, key-based, reachable only over Tailscale. Root password is locked
   (`passwd -S` → `L`); `PermitRootLogin without-password`. Passwords and keyboard-interactive auth
   are off (`/etc/ssh/sshd_config.d/10-no-passwords.conf`).
-- **Updates:** `unattended-upgrades` enabled (Ubuntu default).
+- **Updates:** `unattended-upgrades` enabled (Ubuntu default). It never reboots: when
+  `/run/reboot-required` exists, reboot by hand (about 40 s without bot on 2026-12-26; everything
+  starts by itself).
+- **Logs:** Docker writes container logs to journald (`/etc/docker/daemon.json`, tag = container
+  name), so they survive deploys; `json-file` lost them each time. journald keeps 30 days of
+  everything (`/etc/systemd/journald.conf.d/retention.conf`). A container only uses the driver set
+  when it was created: those from before 2026-12-26 switch when they are recreated.
 - **Docker** 29.x, installed by the Coolify script. Address pool `10.0.0.0/8` in /24 blocks:
   `docker0` 10.0.0.1, `coolify` 10.0.1.1, `source_default` 10.0.2.1.
 - **Coolify's own SSH key:** Coolify manages Docker by SSH-ing into this host as root from its
@@ -127,7 +133,7 @@ kept locking us out.
   → Keys & Tokens → Private Keys if it gets lost.
 - **Host services we added:** `warp-svc` (Cloudflare) and `warp-proxy-bridge` (socat), see section 4.
 - **All host changes are scripted** in [`ops/server-setup.sh`](../ops/server-setup.sh) (SSH
-  hardening, Tailscale, WARP, the bridge unit and an FGV check). It is idempotent: re-running it on
+  hardening, Tailscale, WARP, the bridge unit, log retention and an FGV check). It is idempotent: re-running it on
   a configured server changes nothing. Run it from the laptop:
   `ssh root@<SERVER_TS_IP> 'bash -s' < ops/server-setup.sh`.
 
@@ -395,6 +401,9 @@ curl -s -H "Authorization: Bearer $T" "$API/deployments/<DEPLOYMENT_UUID>" | jq 
 
 **Logs:** `ssh root@<SERVER_TS_IP> 'docker logs --tail 100 $(docker ps -qf name=<BOT_DEV_UUID>)'`
 
+Including earlier deploys (last 30 days):
+`ssh root@<SERVER_TS_IP> 'journalctl CONTAINER_NAME=<BOT_DEV_UUID> --since "3 days ago" -o cat'`
+
 **GTFS updates are automatic:** the bot downloads Metrovalencia's published GTFS a minute after it
 starts and every day at 04:30 (Madrid), imports it when the file changed and passes the checks, then
 re-links FGV station ids. Every outcome goes to the admin chat. To run it now:
@@ -455,7 +464,8 @@ redeploy.
    `http://<SERVER_TS_IP>:8000` (the panel is never public, so nobody can claim it first). Back up
    `/data/coolify/source/.env` to the password manager.
 6. Run `ops/server-setup.sh` again: it creates the WARP bridge on the new `coolify` network and
-   checks FGV (expect 200). Note the `FGV_PROXY_URL` it prints.
+   checks FGV (expect 200). Note the `FGV_PROXY_URL` it prints. It also sends container logs to
+   journald: restart Docker when it asks, before creating the apps.
 7. Coolify Settings → Advanced: API on, MCP off. Create an API token.
 8. Coolify: project `valencia-transit`, environments `production` + `dev`; GitHub App source
    installed on this repo only.
