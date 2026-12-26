@@ -32,6 +32,8 @@ export interface PublicConfig {
     network: string;
     /** Global deadline for one live lookup (all FGV requests combined). */
     timeoutMs: number;
+    /** Same deadline for background retries, where nobody is waiting; longer, to catch a slow FGV. */
+    backgroundTimeoutMs: number;
     /** Resend an unanswered FGV request after this long (see provider-fgv/NOTES.md). */
     hedgeAfterMs: number;
     /** Egress for FGV: `auto` fails over between direct and proxy; the proxy route needs FGV_RELAY_URL + FGV_RELAY_KEY or FGV_PROXY_URL. */
@@ -49,7 +51,10 @@ export interface PublicConfig {
   };
   /** Background re-checks of a scheduled-only result until live data shows up (Telegram). */
   liveRetry: {
+    /** Wait after a failed lookup. */
     intervalSeconds: number;
+    /** Wait after the source answered but doesn't cover these trains yet (too far ahead). */
+    notYetIntervalSeconds: number;
     maxAttempts: number;
     /** Retries running at once across all chats; above it a search just doesn't retry. */
     maxConcurrent: number;
@@ -150,6 +155,10 @@ export function loadPublicConfig(appEnv: AppEnv): PublicConfig {
   assertPositiveIntegers("liveRetry", config.liveRetry);
   assertPositiveIntegers("telegram", config.telegram);
   assertTimetableUpdates(config);
+  assertPositiveIntegers("liveDepartures", {
+    timeoutMs: config.liveDepartures.timeoutMs,
+    backgroundTimeoutMs: config.liveDepartures.backgroundTimeoutMs,
+  });
   assertPositiveIntegers("liveDepartures.health", config.liveDepartures.health);
   assertPositiveIntegers("liveDepartures.probe", config.liveDepartures.probe);
   const { alerts } = config.liveDepartures;

@@ -12,6 +12,7 @@
   "refreshButton": "🔄 Actualitzar",
   "updatedAt": "🔄 Actualitzat {{time}}",
   "waitingLive": "⏳ Buscant dades en directe…",
+  "liveNotYet": "⏳ FGV encara no dona el temps real d'estos trens. Actualitzaré el missatge quan ho faça.",
   "liveDown": "⚠️ FGV no està donant temps en directe ara mateix. Et mostrem els horaris planificats.",
   "stationsHeader": "🚉 <b>Estacions disponibles:</b>",
   "noStations": "ℹ️ No hi ha estacions disponibles.",

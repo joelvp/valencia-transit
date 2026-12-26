@@ -34,7 +34,7 @@ function makeClient(body: FgvPrevisionResponse = PREVISION_BODY) {
 describe("LiveDepartureProviderFgv", () => {
   it("should return [] without any client call when the station has no fgv mapping", async () => {
     const { client, fetchPrevisiones } = makeClient();
-    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(null).store, client);
+    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(null).store, client, 5000);
 
     const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
 
@@ -47,6 +47,7 @@ describe("LiveDepartureProviderFgv", () => {
       NETWORK,
       makeStore(78).store,
       makeClient().client,
+      5000,
     );
 
     const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
@@ -64,13 +65,28 @@ describe("LiveDepartureProviderFgv", () => {
   it("should resolve the fgv station id via the store and query the client with it", async () => {
     const { store, findLiveId } = makeStore(78);
     const { client, fetchPrevisiones } = makeClient();
-    const provider = new LiveDepartureProviderFgv(NETWORK, store, client);
+    const provider = new LiveDepartureProviderFgv(NETWORK, store, client, 5000);
     const stationId = StationId.of(NETWORK, "ST1");
 
     await provider.findLiveArrivals(stationId, new Date());
 
     expect(findLiveId).toHaveBeenCalledWith(stationId);
-    expect(fetchPrevisiones).toHaveBeenCalledWith(78);
+    expect(fetchPrevisiones).toHaveBeenCalledWith(78, undefined);
+  });
+
+  it("should give only background lookups their own, longer deadline", async () => {
+    const { client, fetchPrevisiones } = makeClient();
+    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, client, 20);
+    const stationId = StationId.of(NETWORK, "ST1");
+
+    await provider.findLiveArrivals(stationId, new Date(), "interactive");
+    await provider.findLiveArrivals(stationId, new Date(), "background");
+
+    const [interactive, background] = fetchPrevisiones.mock.calls.map(([, deadline]) => deadline);
+    expect(interactive).toBeUndefined();
+    expect(background!.aborted).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(background!.aborted).toBe(true);
   });
 
   it("should fall back to the group line id when a train has no line_id", async () => {
@@ -81,6 +97,7 @@ describe("LiveDepartureProviderFgv", () => {
       NETWORK,
       makeStore(78).store,
       makeClient(body).client,
+      5000,
     );
 
     const result = await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
@@ -96,6 +113,7 @@ describe("LiveDepartureProviderFgv", () => {
       NETWORK,
       makeStore(78).store,
       makeClient(body).client,
+      5000,
     );
 
     expect(await provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date())).toEqual([]);
@@ -103,7 +121,7 @@ describe("LiveDepartureProviderFgv", () => {
 
   it("should propagate client failures", async () => {
     const client = { fetchPrevisiones: () => Promise.reject(new Error("boom")) };
-    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, client);
+    const provider = new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, client, 5000);
 
     await expect(
       provider.findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date()),
@@ -112,10 +130,15 @@ describe("LiveDepartureProviderFgv", () => {
 
   it("should throw LiveSourceDownError when a lookup fails while the source is confirmed down", async () => {
     const failing = (isDown: boolean) =>
-      new LiveDepartureProviderFgv(NETWORK, makeStore(78).store, {
-        fetchPrevisiones: () => Promise.reject(new Error("timeout")),
-        isDown: () => isDown,
-      }).findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
+      new LiveDepartureProviderFgv(
+        NETWORK,
+        makeStore(78).store,
+        {
+          fetchPrevisiones: () => Promise.reject(new Error("timeout")),
+          isDown: () => isDown,
+        },
+        5000,
+      ).findLiveArrivals(StationId.of(NETWORK, "ST1"), new Date());
 
     await expect(failing(true)).rejects.toBeInstanceOf(LiveSourceDownError);
     await expect(failing(false)).rejects.not.toBeInstanceOf(LiveSourceDownError);

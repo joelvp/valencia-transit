@@ -40,6 +40,7 @@ function makeData(sources: ("live" | "scheduled")[]): DeparturesResult {
     timezone: "Europe/Madrid",
     searchedAt: new Date(),
     liveDown: false,
+    liveAnswered: false,
   };
 }
 
@@ -230,6 +231,17 @@ describe("deliverDepartures", () => {
     expect((scheduler.start.mock.calls[0] as unknown[])[0]).toBe(7);
   });
 
+  it("should say FGV has no live times yet and retry slowly when it answered without these trains", async () => {
+    const ctx = makeCtx();
+    const { scheduler } = makeScheduler(true);
+
+    await deliver(ctx, { ...makeData(["scheduled"]), liveAnswered: true }, scheduler);
+
+    expect(replyArgs(ctx)[0]).toContain("⏳ FGV aún no da el tiempo real");
+    expect(replyArgs(ctx)[0]).not.toContain("Buscando datos en directo");
+    expect((scheduler.start.mock.calls[0] as unknown[])[2]).toBe("not_yet");
+  });
+
   it("should not retry when the result already has live data", async () => {
     const ctx = makeCtx();
     const { scheduler } = makeScheduler();
@@ -366,6 +378,13 @@ describe("live retry attempt", () => {
 
     expect(await attempt(info(false))).toBe("pending");
     expect(edited(ctx)[2]).toContain("⏳");
+  });
+
+  it("should report not_yet when FGV answers but doesn't cover these trains", async () => {
+    const { attempt, ctx } = await startRetry({ ...makeData(["scheduled"]), liveAnswered: true });
+
+    expect(await attempt(info(false))).toBe("not_yet");
+    expect(edited(ctx)[2]).toContain("⏳ FGV aún no da el tiempo real");
   });
 
   it("should stop waiting and show the outage notice once live is confirmed down", async () => {

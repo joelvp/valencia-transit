@@ -9,6 +9,7 @@ import { usageContext } from "@/adapters/in/telegram/usageContext";
 import type {
   LiveRetryScheduler,
   RetryAttemptInfo,
+  RetryOutcome,
 } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { formatClock, formatDepartures } from "./formatters";
@@ -79,7 +80,7 @@ function buildView(
   if (data.liveDown) parts.push(t("liveDown"));
   if (options.updatedAt)
     parts.push(t("updatedAt", { time: formatClock(options.updatedAt, data.timezone) }));
-  if (options.waiting) parts.push(t("waitingLive"));
+  if (options.waiting) parts.push(t(data.liveAnswered ? "liveNotYet" : "waitingLive"));
   if (options.suggestFavorite) parts.push(t("suggestFavorite"));
   return {
     text: parts.join("\n\n"),
@@ -144,7 +145,11 @@ export async function deliverDepartures(
   const messageId = await send(buildView(t, data, { updatedAt, waiting, ...state }));
 
   if (waiting && messageId !== undefined) {
-    deps.scheduler.start(chatId, (info) => retryOnce(ctx, deps, t, data, messageId, info));
+    deps.scheduler.start(
+      chatId,
+      (info) => retryOnce(ctx, deps, t, data, messageId, info),
+      data.liveAnswered ? "not_yet" : "pending",
+    );
   }
 }
 
@@ -185,7 +190,7 @@ async function retryOnce(
   previous: DeparturesResult,
   messageId: number,
   info: RetryAttemptInfo,
-): Promise<"pending" | "done"> {
+): Promise<RetryOutcome> {
   const result = await deps.useCase.execute(
     previous.origin.id,
     previous.destination.id,
@@ -218,5 +223,6 @@ async function retryOnce(
       reply_markup: view.reply_markup,
     }),
   );
-  return waiting ? "pending" : "done";
+  if (!waiting) return "done";
+  return result.liveAnswered ? "not_yet" : "pending";
 }

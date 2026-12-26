@@ -1,7 +1,10 @@
 import { logger } from "@/config/logger";
 
 export interface LiveRetryConfig {
+  /** Wait after a failed lookup. */
   intervalSeconds: number;
+  /** Wait after the source answered without these trains. */
+  notYetIntervalSeconds: number;
   maxAttempts: number;
   maxConcurrent: number;
 }
@@ -11,7 +14,9 @@ export interface Timers {
   clearTimeout(handle: unknown): void;
 }
 
-export type RetryOutcome = "pending" | "done";
+/** `pending`: the lookup failed, try again soon. `not_yet`: the source answered but doesn't cover
+ *  these trains yet, so check less often. */
+export type RetryOutcome = "pending" | "not_yet" | "done";
 
 export interface RetryAttemptInfo {
   /** 1-based. */
@@ -48,15 +53,22 @@ export class LiveRetryScheduler {
     }
   }
 
-  start(chatId: number, attempt: RetryAttempt): void {
+  /** `reason` is why the first result had no live data; it sets the wait before the first attempt. */
+  start(
+    chatId: number,
+    attempt: RetryAttempt,
+    reason: Exclude<RetryOutcome, "done"> = "pending",
+  ): void {
     this.cancel(chatId);
     if (this.active.size >= this.config.maxConcurrent) return;
 
     const retry: ActiveRetry = { handle: undefined, cancelled: false };
     this.active.set(chatId, retry);
 
-    const schedule = (n: number): void => {
-      retry.handle = this.timers.setTimeout(() => run(n), this.config.intervalSeconds * 1000);
+    const schedule = (n: number, after: Exclude<RetryOutcome, "done">): void => {
+      const { intervalSeconds, notYetIntervalSeconds } = this.config;
+      const seconds = after === "not_yet" ? notYetIntervalSeconds : intervalSeconds;
+      retry.handle = this.timers.setTimeout(() => run(n), seconds * 1000);
     };
     const finish = (): void => {
       if (this.active.get(chatId) === retry) this.active.delete(chatId);
@@ -70,14 +82,14 @@ export class LiveRetryScheduler {
           isCancelled: () => retry.cancelled,
         });
         if (retry.cancelled) return;
-        if (outcome === "pending" && n < this.config.maxAttempts) schedule(n + 1);
+        if (outcome !== "done" && n < this.config.maxAttempts) schedule(n + 1, outcome);
         else finish();
       } catch (err) {
         logger.warn({ err, chatId }, "Live retry stopped after an error");
         finish();
       }
     };
-    schedule(1);
+    schedule(1, reason);
   }
 
   cancel(chatId: number): void {

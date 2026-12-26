@@ -178,6 +178,7 @@ describe("GetNextDepartures + FGV live provider Component Test", () => {
       METRO,
       container.liveStationLinkRepository,
       new FgvApiClient(fetchFn, "https://fgv.test/api", TIMEOUT_MS),
+      TIMEOUT_MS,
     );
     return new GetNextDepartures(
       container.stationDirectory,

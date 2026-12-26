@@ -27,8 +27,8 @@ describe("LiveDepartureProviderRegistry", () => {
     );
     const id = StationId.of(new NetworkId("metrovalencia"), "ST1");
 
-    expect(await registry.findLiveArrivals(id, now)).toEqual([arrival]);
-    expect(metro.findLiveArrivals).toHaveBeenCalledWith(id, now);
+    expect(await registry.findLiveArrivals(id, now, "background")).toEqual([arrival]);
+    expect(metro.findLiveArrivals).toHaveBeenCalledWith(id, now, "background");
     expect(other.findLiveArrivals).not.toHaveBeenCalled();
   });
 

@@ -3,10 +3,11 @@ import {
   LiveRetryScheduler,
   type RetryAttempt,
   type RetryAttemptInfo,
+  type RetryOutcome,
   type Timers,
 } from "./LiveRetryScheduler";
 
-const CONFIG = { intervalSeconds: 30, maxAttempts: 3, maxConcurrent: 2 };
+const CONFIG = { intervalSeconds: 30, notYetIntervalSeconds: 60, maxAttempts: 3, maxConcurrent: 2 };
 
 function makeTimers() {
   const pending = new Map<number, { fn: () => Promise<void>; ms: number }>();
@@ -75,6 +76,19 @@ describe("LiveRetryScheduler", () => {
       [3, true],
     ]);
     expect(clock.pending.size).toBe(0);
+  });
+
+  it("should wait longer before the next attempt when the source answered without the trains", async () => {
+    const { scheduler, clock } = makeScheduler();
+    const outcomes: RetryOutcome[] = ["pending", "not_yet"];
+    const waits = () => [...clock.pending.values()].map((t) => t.ms);
+
+    scheduler.start(1, async () => outcomes.shift()!, "not_yet");
+    expect(waits()).toEqual([60_000]);
+    await clock.fire();
+    expect(waits()).toEqual([30_000]);
+    await clock.fire();
+    expect(waits()).toEqual([60_000]);
   });
 
   it("should cancel the previous retry of a chat when a new one starts", async () => {

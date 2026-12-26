@@ -1,4 +1,7 @@
-import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
+import type {
+  LiveDepartureProvider,
+  LiveLookupUrgency,
+} from "@/core/domain/live/LiveDepartureProvider";
 import { LiveArrival } from "@/core/domain/live/LiveArrival";
 import { LineId } from "@/core/domain/line/LineId";
 import type { NetworkId } from "@/core/domain/network/NetworkId";
@@ -16,17 +19,25 @@ export class LiveDepartureProviderFgv implements LiveDepartureProvider {
     private readonly network: NetworkId,
     private readonly links: LiveStationLinkRepository,
     private readonly client: FgvLiveClient,
+    /** Deadline of a `background` lookup; an `interactive` one uses the client's own. */
+    private readonly backgroundTimeoutMs: number,
   ) {}
 
-  async findLiveArrivals(stationId: StationId, now: Date): Promise<LiveArrival[]> {
+  async findLiveArrivals(
+    stationId: StationId,
+    now: Date,
+    urgency: LiveLookupUrgency = "interactive",
+  ): Promise<LiveArrival[]> {
     // FGV returns seconds-remaining directly; `now` is unused here.
     void now;
     const liveId = await this.links.findLiveId(stationId);
     if (liveId === null) return [];
 
+    const deadline =
+      urgency === "background" ? AbortSignal.timeout(this.backgroundTimeoutMs) : undefined;
     let data: FgvPrevisionResponse;
     try {
-      data = await this.client.fetchPrevisiones(Number(liveId));
+      data = await this.client.fetchPrevisiones(Number(liveId), deadline);
     } catch (error) {
       if (this.client.isDown?.()) throw new LiveSourceDownError(this.network.value, error);
       throw error;

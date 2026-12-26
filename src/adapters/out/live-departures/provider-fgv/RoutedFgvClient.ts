@@ -19,7 +19,7 @@ export interface RoutedFgvClientOptions {
   clients: Partial<Record<LiveRoute, RouteClient>>;
   startRoute: LiveRoute;
   preferredRoute: LiveRoute;
-  /** Single deadline for one lookup, shared by every route tried. */
+  /** Default deadline for one lookup, shared by every route tried. */
   timeoutMs: number;
 }
 
@@ -46,8 +46,8 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
     return this.run((client, deadline) => client.primeSession(deadline));
   }
 
-  fetchPrevisiones(fgvStationId: number): Promise<FgvPrevisionResponse> {
-    return this.run((client, deadline) => client.fetchPrevisiones(fgvStationId, deadline));
+  fetchPrevisiones(fgvStationId: number, deadline?: AbortSignal): Promise<FgvPrevisionResponse> {
+    return this.run((client, signal) => client.fetchPrevisiones(fgvStationId, signal), deadline);
   }
 
   /** True while the route in use is declared down by the health monitor (outage confirmed). */
@@ -133,8 +133,10 @@ export class RoutedFgvClient implements RouteClient, LiveRouteControl {
     return { ok: true };
   }
 
-  private async run<T>(op: (client: RouteClient, deadline: AbortSignal) => Promise<T>): Promise<T> {
-    const deadline = AbortSignal.timeout(this.options.timeoutMs);
+  private async run<T>(
+    op: (client: RouteClient, deadline: AbortSignal) => Promise<T>,
+    deadline: AbortSignal = AbortSignal.timeout(this.options.timeoutMs),
+  ): Promise<T> {
     const route = this.current;
     try {
       return await this.attempt(route, op, deadline);
