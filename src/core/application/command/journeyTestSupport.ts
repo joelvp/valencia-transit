@@ -1,5 +1,7 @@
 import { mock } from "bun:test";
 import type { SavedJourneysRepository } from "@/core/domain/journey/SavedJourneysRepository";
+import type { FavoriteStations } from "@/core/domain/favorite/FavoriteStations";
+import type { FavoriteStationsRepository } from "@/core/domain/favorite/FavoriteStationsRepository";
 import type { SavedJourneys } from "@/core/domain/journey/SavedJourneys";
 import type { TransactionManager } from "@/core/domain/shared/TransactionManager";
 import type { StationDirectory } from "@/core/domain/station/StationDirectory";
@@ -35,4 +37,12 @@ export function makeTransactionManager(): TransactionManager & { committed: bool
     },
   };
   return tx;
+}
+
+export function makeFavoriteStationsRepo(favorites: FavoriteStations): FavoriteStationsRepository {
+  return {
+    findByUserId: mock(() => Promise.resolve(favorites)),
+    findForChange: mock(() => Promise.resolve(favorites)),
+    save: mock(() => Promise.resolve()),
+  };
 }

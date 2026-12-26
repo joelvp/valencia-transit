@@ -515,6 +515,7 @@ describe("TelegramBot E2E", () => {
       expect(board.text).toContain("🚉 <b>Xàtiva</b>");
       expect(board.reply_markup!.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([
         "sb|r|metrovalencia:ST2",
+        "fs|s|metrovalencia:ST2",
       ]);
     });
 
@@ -534,6 +535,38 @@ describe("TelegramBot E2E", () => {
 
       const edit = apiCalls.find((c) => c.method === "editMessageText")!.payload as Sent;
       expect(edit.text).toContain("🚉 <b>Colón</b>");
+    });
+
+    it("should save a station and open it in one tap from Estación and Favoritos", async () => {
+      const buttons = (m: Sent) => m.reply_markup!.inline_keyboard.flat();
+      const lastEdit = () =>
+        apiCalls.filter((c) => c.method === "editMessageText").at(-1)!.payload as Sent;
+
+      await bot.handleUpdate(makeCallbackUpdate("fs|s|metrovalencia:ST2"));
+      const toggled = apiCalls.find((c) => c.method === "editMessageReplyMarkup")!.payload as Sent;
+      expect(buttons(toggled)[1]).toEqual({
+        text: "✅ Guardado",
+        callback_data: "fs|r|metrovalencia:ST2",
+      });
+
+      await bot.handleUpdate(makeTextUpdate("🔎 Estación"));
+      expect(buttons(sent().at(-1)!)[0]).toEqual({
+        text: "⭐ Xàtiva",
+        callback_data: "sb|o|metrovalencia:ST2",
+      });
+      await bot.handleUpdate(makeCallbackUpdate("sb|o|metrovalencia:ST2"));
+      expect(buttons(lastEdit()).map((b) => b.callback_data)).toContain("fs|r|metrovalencia:ST2");
+
+      await bot.handleUpdate(makeCommandUpdate("/favoritos"));
+      expect(buttons(sent().at(-1)!)[0]).toEqual({
+        text: "🚉 Xàtiva",
+        callback_data: "sg|metrovalencia:ST2",
+      });
+      await bot.handleUpdate(makeCallbackUpdate("sg|metrovalencia:ST2"));
+      expect(sent().at(-1)!.text).toContain("🚉 <b>Xàtiva</b>");
+
+      await bot.handleUpdate(makeCallbackUpdate("fs|l|metrovalencia:ST2"));
+      expect(lastEdit().text).toContain("Aún no tienes favoritos");
     });
   });
 

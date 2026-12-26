@@ -206,6 +206,40 @@ describe("handleListCallback", () => {
   });
 });
 
+describe("favourite stations in the list", () => {
+  const stations = [{ id: "7", name: "Xàtiva" }];
+  const rows = (call: unknown[]) =>
+    (call[1] as { reply_markup: Keyboard }).reply_markup.inline_keyboard;
+
+  it("should show stations after the journeys", async () => {
+    const ctx = makeCtx();
+    const favorites = makeFavorites({ favorites: [view("1", "2")], stations });
+
+    await favoritesHandler(asFavorites(favorites))(ctx as never);
+
+    expect(rows(ctx.reply.mock.calls[0]!)).toEqual([
+      [{ text: "N1 → N2", callback_data: "go|1|2" }],
+      [{ text: "🚉 Xàtiva", callback_data: "sg|7" }],
+      [{ text: "✏️ Editar", callback_data: "fvl|e" }],
+    ]);
+  });
+
+  it("should offer to remove stations in edit mode, even without journeys", async () => {
+    const ctx = makeCtx();
+
+    await handleListCallback(
+      ctx as never,
+      { type: "list_edit" },
+      asFavorites(makeFavorites({ stations })),
+    );
+
+    expect(rows(ctx.editMessageText.mock.calls[0]!)).toEqual([
+      [{ text: "✖️ Xàtiva", callback_data: "fs|l|7" }],
+      [{ text: "✅ Hecho", callback_data: "fvl|v" }],
+    ]);
+  });
+});
+
 describe("handleGoCallback", () => {
   const scheduler = { cancel: mock(() => undefined) };
   const station = (id: string) => ({ id, name: `N${id}` });

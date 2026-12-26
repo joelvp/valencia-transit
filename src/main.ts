@@ -17,6 +17,10 @@ import { RenameFavoriteJourney } from "@/core/application/command/RenameFavorite
 import { MoveFavoriteJourneyUp } from "@/core/application/command/MoveFavoriteJourneyUp";
 import { IsFavoriteJourney } from "@/core/application/query/IsFavoriteJourney";
 import { ListSavedJourneys } from "@/core/application/query/ListSavedJourneys";
+import { AddFavoriteStation } from "@/core/application/command/AddFavoriteStation";
+import { RemoveFavoriteStation } from "@/core/application/command/RemoveFavoriteStation";
+import { IsFavoriteStation } from "@/core/application/query/IsFavoriteStation";
+import { ListFavoriteStations } from "@/core/application/query/ListFavoriteStations";
 import { TelegramBot } from "@/adapters/in/telegram/TelegramBot";
 import { InMemoryConversationStore } from "@/adapters/in/telegram/conversation/InMemoryConversationStore";
 import { LiveRetryScheduler } from "@/adapters/in/telegram/LiveRetryScheduler";
@@ -138,6 +142,22 @@ const favorites = {
     container.transactionManager,
   ),
   list: new ListSavedJourneys(container.savedJourneysRepository, container.stationDirectory),
+  stations: {
+    add: new AddFavoriteStation(
+      container.favoriteStationsRepository,
+      container.stationDirectory,
+      container.transactionManager,
+    ),
+    remove: new RemoveFavoriteStation(
+      container.favoriteStationsRepository,
+      container.transactionManager,
+    ),
+    isFavorite: new IsFavoriteStation(container.favoriteStationsRepository),
+    list: new ListFavoriteStations(
+      container.favoriteStationsRepository,
+      container.stationDirectory,
+    ),
+  },
 };
 
 const liveRetryScheduler = new LiveRetryScheduler(

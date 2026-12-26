@@ -140,6 +140,13 @@ Migration on `saved_journeys`: `name text NULL`, `search_count integer NOT NULL 
 - Edit list: `fvl|e` shows one full-width row per favourite → `fve|<o>|<d>` opens its submenu (header: name + "Origin → Destination"): `fvn|…` rename (asks for the name with inline ✖️ Cancelar; conversation state `awaiting_favorite_name`; a menu button cancels it), `fvu|…` move up (re-renders the edit list), `fvl|r|…` remove, `fvl|e` back.
 - Suggestion line appended to the result text only for user searches (not refresh / auto-refresh).
 
+## Favourite stations (2026-12-26)
+
+- `FavoriteStations` aggregate (one per user, ordered, max 6, separate from the 6 journeys), table `favorite_stations`. No custom names, reordering or events.
+- Station board: `[🔄 Actualizar]` / `[⭐ Guardar]` (or `✅ Guardado`), callbacks `fs|s|<id>` / `fs|r|<id>`.
+- `🔎 Estación` offers them as buttons that open the board in place (`sb|o|<id>`).
+- `⭐ Favoritos` lists them after the journeys; `sg|<id>` answers in a new message. In edit mode a tap removes the station (`fs|l|<id>`).
+
 ## Later
 
 - Line → station picker.

@@ -45,7 +45,7 @@ export function menuHandler(deps: MenuDeps) {
     deps.scheduler.cancel(chatId);
     switch (menuActionOf(ctx.message?.text)) {
       case "station":
-        return startStationFlow(ctx, deps.conversations);
+        return startStationFlow(ctx, deps.favorites.stations, deps.conversations);
       case "search":
         return startSearchFlow(ctx, deps.favorites, deps.conversations);
       case "favorites":

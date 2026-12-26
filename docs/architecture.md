@@ -39,20 +39,20 @@ skill.
 | `time`                 | `TimeOfDay` (GTFS times past 24:00), `ServiceDate`, `ServiceCalendar`            |
 | `departure`            | `DepartureBoard`: next departures, live/scheduled merge, midnight crossover (one journey, or every train leaving a station) |
 | `live`                 | `LiveArrival`, `LiveDepartureProvider` port, station matching for live ids       |
-| `user`, `journey`      | Write-side aggregates: `User`, `SavedJourneys` (favourites + recents)            |
+| `user`, `journey`, `favorite` | Write-side aggregates: `User`, `SavedJourneys` (favourites + recents), `FavoriteStations` |
 
 **Read side vs write side.** Imported and external data (stations, lines, timetables, live
 arrivals) is read through query ports and written only by the import (`TimetableStore`, which
 replaces a whole network atomically). Repositories with `find` + `save` exist only for state users
-change: `UserRepository`, `SavedJourneysRepository`. Commands that change them take a row lock
+change: `UserRepository`, `SavedJourneysRepository`, `FavoriteStationsRepository`. Commands that change them take a row lock
 (`findForChange`).
 
 ## Application
 
 | Folder      | Use cases                                                                       |
 | ----------- | ------------------------------------------------------------------------------- |
-| `query`     | `ResolveStation`, `GetNextDepartures`, `GetStationDepartures`, `ListLines`, `GetLineStations`, `ListSavedJourneys`, `IsFavoriteJourney` |
-| `command`   | `IdentifyUser`, `ChangeUserLanguage`, `RecordJourneySearch`, favourite add/remove/rename/move |
+| `query`     | `ResolveStation`, `GetNextDepartures`, `GetStationDepartures`, `ListLines`, `GetLineStations`, `ListSavedJourneys`, `IsFavoriteJourney`, `ListFavoriteStations`, `IsFavoriteStation` |
+| `command`   | `IdentifyUser`, `ChangeUserLanguage`, `RecordJourneySearch`, favourite add/remove/rename/move, favourite station add/remove |
 | `import`    | `ImportTransitData`, `SyncLiveStationMapping`                                   |
 | `event`     | Application events (live health, imports) and their subscribers                 |
 | `analytics` | Usage events persisted by `PersistAnalyticsEventsSubscriber`                    |

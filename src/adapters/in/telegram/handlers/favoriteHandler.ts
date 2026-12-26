@@ -13,6 +13,7 @@ import type {
   ListSavedJourneys,
   ListSavedJourneysResult,
 } from "@/core/application/query/ListSavedJourneys";
+import type { StationView } from "@/core/application/query/StationView";
 import { UserId } from "@/core/domain/user/UserId";
 import { getT } from "@/adapters/in/telegram/i18n";
 import type { ConversationStore } from "@/adapters/in/telegram/conversation/ConversationStore";
@@ -20,6 +21,7 @@ import { encodeCallback, type ActionOf } from "@/adapters/in/telegram/callbackDa
 import { usageContext } from "@/adapters/in/telegram/usageContext";
 import { logger } from "@/config/logger";
 import { editIgnoringNotModified, resultKeyboard, type DeliveryDeps } from "./departureMessage";
+import type { FavoriteStationsSupport } from "./favoriteStationHandler";
 import { deliverOutcome, replyOutcome } from "./searchOutcome";
 
 type Translate = ReturnType<typeof getT>;
@@ -32,6 +34,21 @@ export interface FavoritesSupport {
   rename: RenameFavoriteJourney;
   moveUp: MoveFavoriteJourneyUp;
   list: ListSavedJourneys;
+  stations: FavoriteStationsSupport;
+}
+
+/** Everything the favourites list shows. */
+export type SavedFavorites = ListSavedJourneysResult & { stations: StationView[] };
+
+export async function loadFavorites(
+  favorites: FavoritesSupport,
+  userId: UserId,
+): Promise<SavedFavorites> {
+  const [journeys, stations] = await Promise.all([
+    favorites.list.execute(userId),
+    favorites.stations.list.execute(userId),
+  ]);
+  return { ...journeys, stations };
 }
 
 export function deliveryDeps(
@@ -92,7 +109,7 @@ export const journeyLabel = (j: JourneyView): string => j.name ?? routeLabel(j);
 // Full-width rows: Telegram truncates button text when two buttons share a row.
 export function renderFavorites(
   t: Translate,
-  { favorites, recents }: ListSavedJourneysResult,
+  { favorites, recents, stations }: SavedFavorites,
   editing = false,
 ) {
   const goButton = (j: JourneyView) =>
@@ -100,7 +117,8 @@ export function renderFavorites(
       journeyLabel(j),
       encodeCallback({ type: "go", originId: j.originId, destinationId: j.destinationId }),
     );
-  if (favorites.length > 0 && editing) {
+  const hasFavorites = favorites.length + stations.length > 0;
+  if (hasFavorites && editing) {
     const rows = favorites.map((j) => [
       InlineKeyboard.text(
         `✏️ ${journeyLabel(j)}`,
@@ -111,13 +129,21 @@ export function renderFavorites(
         }),
       ),
     ]);
+    for (const s of stations) {
+      const data = encodeCallback({ type: "station_list_remove", stationId: s.id });
+      rows.push([InlineKeyboard.text(`✖️ ${s.name}`, data)]);
+    }
     rows.push([
       InlineKeyboard.text(t("favoritesDoneButton"), encodeCallback({ type: "list_done" })),
     ]);
     return { text: t("favoritesEditTitle"), reply_markup: new InlineKeyboard(rows) };
   }
-  if (favorites.length > 0) {
+  if (hasFavorites) {
     const rows = favorites.map((j) => [goButton(j)]);
+    for (const s of stations) {
+      const data = encodeCallback({ type: "station_go", stationId: s.id });
+      rows.push([InlineKeyboard.text(`🚉 ${s.name}`, data)]);
+    }
     rows.push([
       InlineKeyboard.text(t("favoritesEditButton"), encodeCallback({ type: "list_edit" })),
     ]);
@@ -135,7 +161,7 @@ export function renderFavorites(
 export function favoritesHandler(favorites: FavoritesSupport) {
   return async (ctx: ExtendedContext): Promise<void> => {
     const t = getT(ctx.lang);
-    const view = renderFavorites(t, await favorites.list.execute(new UserId(ctx.userId)));
+    const view = renderFavorites(t, await loadFavorites(favorites, new UserId(ctx.userId)));
     await ctx.reply(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup });
   };
 }
@@ -160,7 +186,7 @@ export async function handleListCallback(
       usageContext(ctx).traceId,
     );
     await ctx.answerCallbackQuery({ text: t("favoriteRemoved") });
-    await editList(ctx, t, await favorites.list.execute(userId), true);
+    await editList(ctx, t, await loadFavorites(favorites, userId), true);
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Favourite list remove — error");
     await ctx.answerCallbackQuery({ text: t("errUnknown") }).catch(() => undefined);
@@ -175,7 +201,7 @@ async function rerenderList(
 ): Promise<void> {
   try {
     await ctx.answerCallbackQuery();
-    await editList(ctx, t, await favorites.list.execute(new UserId(ctx.userId)), editing);
+    await editList(ctx, t, await loadFavorites(favorites, new UserId(ctx.userId)), editing);
   } catch (err) {
     logger.error({ userId: ctx.userId, err }, "Favourite list render — error");
   }
@@ -184,7 +210,7 @@ async function rerenderList(
 export async function editList(
   ctx: ExtendedContext,
   t: Translate,
-  saved: ListSavedJourneysResult,
+  saved: SavedFavorites,
   editing: boolean,
 ): Promise<void> {
   const view = renderFavorites(t, saved, editing);

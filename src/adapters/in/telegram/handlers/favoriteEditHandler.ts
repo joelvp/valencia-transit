@@ -9,6 +9,7 @@ import { editIgnoringNotModified } from "./departureMessage";
 import {
   editList,
   journeyLabel,
+  loadFavorites,
   renderFavorites,
   routeLabel,
   type FavoritesSupport,
@@ -32,7 +33,7 @@ export async function handleFavoriteEditCallback(
     await ctx.answerCallbackQuery();
     if (action.type === "favorite_move_up") {
       await favorites.moveUp.execute(userId, originId, destinationId);
-      await editList(ctx, t, await favorites.list.execute(userId), true);
+      await editList(ctx, t, await loadFavorites(favorites, userId), true);
     } else if (action.type === "favorite_rename") {
       conversations.set(ctx.chat?.id ?? 0, {
         step: "awaiting_favorite_name",
@@ -59,7 +60,7 @@ async function showSubmenu(
   destinationId: string,
 ): Promise<void> {
   const t = getT(ctx.lang);
-  const saved = await favorites.list.execute(new UserId(ctx.userId));
+  const saved = await loadFavorites(favorites, new UserId(ctx.userId));
   const index = saved.favorites.findIndex(
     (j) => j.originId === originId && j.destinationId === destinationId,
   );
@@ -118,7 +119,7 @@ export async function handleFavoriteNameInput(
       return;
     }
     await ctx.reply(t("favoriteRenamed"));
-    const view = renderFavorites(t, await favorites.list.execute(userId));
+    const view = renderFavorites(t, await loadFavorites(favorites, userId));
     await ctx.reply(view.text, { parse_mode: "HTML", reply_markup: view.reply_markup });
   } catch (err) {
     conversations.clear(chatId);

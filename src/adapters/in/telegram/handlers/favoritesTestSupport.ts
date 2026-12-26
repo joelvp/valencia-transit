@@ -2,7 +2,7 @@ import { mock } from "bun:test";
 import type { FavoritesSupport } from "./favoriteHandler";
 
 export function makeFavorites(
-  saved: { favorites?: unknown[]; recents?: unknown[] } = {},
+  saved: { favorites?: unknown[]; recents?: unknown[]; stations?: unknown[] } = {},
   addStatus = "added",
 ) {
   return {
@@ -23,6 +23,12 @@ export function makeFavorites(
       execute: mock<(...args: unknown[]) => Promise<unknown>>(() =>
         Promise.resolve({ status: "moved" }),
       ),
+    },
+    stations: {
+      add: { execute: mock(() => Promise.resolve({ status: addStatus })) },
+      remove: { execute: mock(() => Promise.resolve({ status: "removed" })) },
+      isFavorite: { execute: mock(() => Promise.resolve(false)) },
+      list: { execute: mock(() => Promise.resolve(saved.stations ?? [])) },
     },
     list: {
       execute: mock(() =>
