@@ -90,24 +90,55 @@ function build({
 }
 
 describe("GetStationDepartures", () => {
-  it("should return the station's directions with their next departures", async () => {
-    const { useCase } = build();
+  it("should list the station's next departures of every direction, soonest first", async () => {
+    const { useCase } = build({
+      today: [runAt("14:12", "Aeroport"), runAt("14:05"), runAt("14:20")],
+    });
 
     const result = await useCase.execute("test:S1", now, TG);
 
     expect(result).toMatchObject({
       type: "departures",
       station: { id: "test:S1", name: "Xàtiva" },
-      windowMinutes: 90,
       timezone: "Europe/Madrid",
       liveDown: false,
-      directions: [
+      departures: [
         {
           line: { id: "3", key: "test:3", color: "DD052C" },
           headsign: "Rafelbunyol",
-          departures: [{ time: "14:05", minutesRemaining: 5, source: "scheduled" }],
+          time: "14:05",
+          minutesRemaining: 5,
+          source: "scheduled",
         },
-        { headsign: "Aeroport", departures: [{ time: "14:12", minutesRemaining: 12 }] },
+        { headsign: "Aeroport", time: "14:12", minutesRemaining: 12 },
+        { headsign: "Rafelbunyol", time: "14:20", minutesRemaining: 20 },
+      ],
+    });
+  });
+
+  it("should show at most the next ten departures", async () => {
+    const today = Array.from({ length: 12 }, (_, i) => runAt(`14:${10 + i}`));
+    const { useCase } = build({ today });
+
+    const result = await useCase.execute("test:S1", now, TG);
+
+    expect(result.type === "departures" && result.departures.map((d) => d.time)).toEqual(
+      today.slice(0, 10).map((r) => r.departsAt.value.slice(0, 5)),
+    );
+  });
+
+  it("should order by the live time when it changes which train leaves first", async () => {
+    const live: LiveDepartureProvider = {
+      findLiveArrivals: mock(() => Promise.resolve([new LiveArrival(l3, "Rafelbunyol", 14)])),
+    };
+    const { useCase } = build({ live });
+
+    const result = await useCase.execute("test:S1", now, TG);
+
+    expect(result).toMatchObject({
+      departures: [
+        { headsign: "Aeroport", minutesRemaining: 12, source: "scheduled" },
+        { headsign: "Rafelbunyol", minutesRemaining: 14, source: "live" },
       ],
     });
   });
@@ -132,7 +163,7 @@ describe("GetStationDepartures", () => {
 
     const result = await useCase.execute("test:S1", now, TG);
 
-    expect(result.type === "departures" && result.directions[0]!.departures[0]).toMatchObject({
+    expect(result.type === "departures" && result.departures[0]).toMatchObject({
       minutesRemaining: 7,
       source: "live",
     });
@@ -188,7 +219,7 @@ describe("GetStationDepartures", () => {
     expect(event).toBeInstanceOf(StationBoardViewed);
     expect(event).toMatchObject({
       stationId: "test:S1",
-      directionsCount: 2,
+      departuresCount: 2,
       source: "scheduled",
       mode: "refresh",
       userId: "u1",

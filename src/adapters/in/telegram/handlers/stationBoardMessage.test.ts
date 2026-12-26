@@ -20,30 +20,31 @@ const station = { id: "metrovalencia:15", network: "metrovalencia", name: "Xàti
 const board = (liveDown = false) => ({
   type: "departures" as const,
   station,
-  directions: [
-    {
-      line: L3,
-      headsign: "Rafelbunyol",
-      departures: [
-        dep(2, "14:02", "live"),
-        dep(10, "14:10", "scheduled"),
-        dep(75, "15:15", "scheduled"),
-      ],
-    },
+  departures: [
+    dep(2, "14:02", "live"),
+    { ...dep(10, "14:10", "scheduled"), headsign: "Aeroport" },
+    dep(75, "15:15", "scheduled"),
+    { ...dep(80, "15:20", "scheduled"), line: null },
   ],
-  windowMinutes: 90,
   timezone: "Europe/Madrid",
   searchedAt: new Date(),
   liveDown,
 });
 
 describe("formatStationBoard", () => {
-  it("should show one line per direction with waits, then clock times past an hour", () => {
+  it("should show one row per train with its wait, or its clock time past an hour", () => {
     const text = formatStationBoard(getT("es"), board());
 
     expect(text).toContain("🚉 <b>Xàtiva</b>");
-    expect(text).toContain("Salidas en los próximos 90 min:");
-    expect(text).toContain("🔴 <b>L3</b> → Rafelbunyol: 📡 2 min · 🕒 10 min · 🕒 15:15");
+    expect(text).toContain("Próximas salidas:");
+    expect(text).toContain(
+      [
+        "🔴 <b>L3</b> Rafelbunyol — <b>2 min</b> 📡",
+        "🔴 <b>L3</b> Aeroport — <b>10 min</b> 🕒",
+        "🔴 <b>L3</b> Rafelbunyol — <b>15:15</b> 🕒",
+        "⚪ Rafelbunyol — <b>15:20</b> 🕒",
+      ].join("\n"),
+    );
     expect(text).toContain(getT("es")("legendMixed"));
   });
 

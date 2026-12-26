@@ -143,4 +143,4 @@ Migration on `saved_journeys`: `name text NULL`, `search_count integer NOT NULL 
 ## Later
 
 - Line → station picker.
-- Dropped (2026-12-17): nearest station from a shared location. Replaced by the station board: menu `🔎 Estación` (all departures of a station, by line and direction, next 90 min) and `🔎 Buscar` renamed `🧭 Trayecto`.
+- Dropped (2026-12-17): nearest station from a shared location. Replaced by the station board: menu `🔎 Estación` (next departures of a station, soonest first, one row per train) and `🔎 Buscar` renamed `🧭 Trayecto`.

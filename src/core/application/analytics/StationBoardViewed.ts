@@ -10,7 +10,7 @@ export class StationBoardViewed extends AnalyticsEvent {
 
   constructor(
     readonly stationId: string,
-    readonly directionsCount: number,
+    readonly departuresCount: number,
     readonly source: DeparturesSource | null,
     readonly mode: StationBoardMode,
     context: UsageContext,

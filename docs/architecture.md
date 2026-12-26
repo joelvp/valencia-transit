@@ -37,7 +37,7 @@ skill.
 | `station`, `line`      | Read models (`Station`, `Line`) and their query ports (`StationDirectory`, `LineCatalog`) |
 | `timetable`            | `NetworkTimetable` (what an import produces), `TimetableRun`, query/store ports  |
 | `time`                 | `TimeOfDay` (GTFS times past 24:00), `ServiceDate`, `ServiceCalendar`            |
-| `departure`            | `DepartureBoard`: next departures, live/scheduled merge, midnight crossover; `StationBoard`: every departure from one station, grouped by line and direction, soonest first |
+| `departure`            | `DepartureBoard`: next departures, live/scheduled merge, midnight crossover (one journey, or every train leaving a station) |
 | `live`                 | `LiveArrival`, `LiveDepartureProvider` port, station matching for live ids       |
 | `user`, `journey`      | Write-side aggregates: `User`, `SavedJourneys` (favourites + recents)            |
 
