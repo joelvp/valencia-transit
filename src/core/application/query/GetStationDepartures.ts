@@ -5,12 +5,11 @@ import {
 } from "@/core/application/analytics/StationBoardViewed";
 import type { EventBus } from "@/core/application/event/EventBus";
 import { LiveSourceDownError } from "@/core/domain/error/LiveSourceDownError";
-import type { BoardDirection } from "@/core/domain/departure/BoardDirection";
+import type { Departure } from "@/core/domain/departure/Departure";
 import { DepartureBoard } from "@/core/domain/departure/DepartureBoard";
 import { LineAttribution } from "@/core/domain/departure/LineAttribution";
 import { LineRef } from "@/core/domain/departure/LineRef";
 import { ScheduledRun } from "@/core/domain/departure/ScheduledRun";
-import { StationBoard } from "@/core/domain/departure/StationBoard";
 import type { Line } from "@/core/domain/line/Line";
 import type { LineCatalog } from "@/core/domain/line/LineCatalog";
 import type { LiveArrival } from "@/core/domain/live/LiveArrival";
@@ -29,18 +28,11 @@ export interface StationBoardOptions extends UsageContext {
   mode?: StationBoardMode;
 }
 
-export interface DirectionView {
-  line: DepartureView["line"];
-  headsign: string | null;
-  departures: DepartureView[];
-}
-
 export type GetStationDeparturesResult =
   | {
       type: "departures";
       station: StationView;
-      directions: DirectionView[];
-      windowMinutes: number;
+      departures: DepartureView[];
       timezone: string;
       searchedAt: Date;
       /** The live source is confirmed down (not a one-off failure): times are scheduled only. */
@@ -50,7 +42,7 @@ export type GetStationDeparturesResult =
   | { type: "no_active_service"; date: string }
   | { type: "station_not_found"; stationId: string };
 
-/** Every line and direction leaving a station in the next `windowMinutes`, live when available. */
+/** The next trains leaving a station, any line or direction, soonest first. Live when available. */
 export class GetStationDepartures {
   constructor(
     private readonly stationDirectory: StationDirectory,
@@ -59,7 +51,7 @@ export class GetStationDepartures {
     private readonly networkCatalog: NetworkCatalog,
     private readonly eventBus: EventBus,
     private readonly liveDepartureProvider?: LiveDepartureProvider,
-    private readonly board: StationBoard = new StationBoard(),
+    private readonly board: DepartureBoard = new DepartureBoard({ maxDepartures: 10 }),
     readonly windowMinutes: number = 90,
   ) {}
 
@@ -110,20 +102,19 @@ export class GetStationDepartures {
     }
 
     const { live, liveDown } = await this.tryLiveArrivals(station.id, now);
-    const directions = this.board.build({
+    const departures = this.board.build({
       today: todayRuns.map((r) => toScheduledRun(r, lines)),
       crossover: crossoverRuns.map((r) => toScheduledRun(r, lines)),
       live,
       servingLines: lines.map((l) => new LineRef(l.id, l.color)),
       now: currentTime,
     });
-    this.publish(stationView.id, directions, mode, context);
+    this.publish(stationView.id, departures, mode, context);
 
     return {
       type: "departures",
       station: stationView,
-      directions: directions.map(toDirectionView),
-      windowMinutes: this.windowMinutes,
+      departures: departures.map(toDepartureView),
       timezone: network.timezone,
       searchedAt: now,
       liveDown,
@@ -132,14 +123,13 @@ export class GetStationDepartures {
 
   private publish(
     stationId: string,
-    directions: BoardDirection[],
+    departures: Departure[],
     mode: StationBoardMode,
     context: UsageContext,
   ): void {
-    const departures = directions.flatMap((d) => d.departures);
     const source = departures.length > 0 ? DepartureBoard.sourceOf(departures) : null;
     void this.eventBus.publish(
-      new StationBoardViewed(stationId, directions.length, source, mode, context),
+      new StationBoardViewed(stationId, departures.length, source, mode, context),
     );
   }
 
@@ -166,9 +156,4 @@ export class GetStationDepartures {
 
 function toScheduledRun(run: StationRun, lines: Line[]): ScheduledRun {
   return ScheduledRun.fromStationRun(run, LineAttribution.of(run.routeLineId, lines));
-}
-
-function toDirectionView(direction: BoardDirection): DirectionView {
-  const departures = direction.departures.map(toDepartureView);
-  return { line: departures[0]!.line, headsign: direction.headsign, departures };
 }

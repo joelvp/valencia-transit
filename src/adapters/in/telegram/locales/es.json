@@ -1,6 +1,6 @@
 {
   "usage": "⚠️ Uso: /salida &lt;origen&gt; - &lt;destino&gt;",
-  "helpText": "🤖 <b>Valencia Transit</b> — próximos metros de Valencia\n\n✍️ <b>Lo más rápido: escríbeme el trayecto</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo hace falta poner mayúsculas ni acentos: <i>nou octubre a xativa</i> también vale.\n\n📱 <b>O usa los botones de abajo</b>\n🔎 <b>Estación</b> — todas las salidas de una estación, por línea y sentido\n🧭 <b>Trayecto</b> — tus favoritos y últimas búsquedas a un toque, o escribe origen y destino paso a paso\n⭐ <b>Favoritos</b> — tus trayectos guardados\n🚇 <b>Líneas</b> — líneas y paradas\n⚙️ <b>Ajustes</b> — idioma, privacidad y ayuda\n\n<b>Debajo de cada resultado</b>\n🔄 actualiza los tiempos · ⭐ guarda el trayecto",
+  "helpText": "🤖 <b>Valencia Transit</b> — próximos metros de Valencia\n\n✍️ <b>Lo más rápido: escríbeme el trayecto</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo hace falta poner mayúsculas ni acentos: <i>nou octubre a xativa</i> también vale.\n\n📱 <b>O usa los botones de abajo</b>\n🔎 <b>Estación</b> — próximas salidas de una estación, en orden de hora\n🧭 <b>Trayecto</b> — tus favoritos y últimas búsquedas a un toque, o escribe origen y destino paso a paso\n⭐ <b>Favoritos</b> — tus trayectos guardados\n🚇 <b>Líneas</b> — líneas y paradas\n⚙️ <b>Ajustes</b> — idioma, privacidad y ayuda\n\n<b>Debajo de cada resultado</b>\n🔄 actualiza los tiempos · ⭐ guarda el trayecto",
   "privacyText": "🔒 <b>Privacidad</b>\n\nPara funcionar y mejorar el bot guardamos:\n· Tu id de Telegram, para recordar tu idioma.\n· Las estaciones y líneas que consultas, con la fecha, para estadísticas de uso.\n· Tus trayectos favoritos y los 5 últimos que has buscado, para ofrecértelos de nuevo, con los nombres que les pongas. Se borran junto con tus datos.\n\nNo guardamos tu nombre, tu usuario ni tu número de teléfono, y no compartimos nada con terceros. Los horarios en directo se piden a FGV sin enviar ningún dato tuyo.\n\nPara consultar o borrar tus datos, escribe a {{email}}",
   "privacyCode": "Incluye en el correo tu código de usuario:\n<code>{{code}}</code>",
   "nextDepartures": "Próximas salidas:",
@@ -74,7 +74,6 @@
   "menuStation": "🔎 Estación",
   "askStation": "🚉 ¿Qué estación? Escribe su nombre.",
   "stationBoardTitle": "🚉 <b>{{station}}</b>",
-  "stationBoardWindow": "Salidas en los próximos {{minutes}} min:",
   "stationBoardEmpty": "🚉 <b>{{station}}</b>\n\nNo sale ningún tren en los próximos {{minutes}} min.",
   "allDeparturesButton": "🚉 Todas las salidas de esta estación"
 }

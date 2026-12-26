@@ -1,8 +1,5 @@
 import { InlineKeyboard } from "grammy";
-import type {
-  DirectionView,
-  GetStationDeparturesResult,
-} from "@/core/application/query/GetStationDepartures";
+import type { GetStationDeparturesResult } from "@/core/application/query/GetStationDepartures";
 import type { DepartureView } from "@/core/application/query/DepartureView";
 import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import type { getT } from "@/adapters/in/telegram/i18n";
@@ -13,16 +10,16 @@ type Translate = ReturnType<typeof getT>;
 type BoardResult = Extract<GetStationDeparturesResult, { type: "departures" }>;
 
 /** Soon departures read as a wait ("4 min"); later ones as the clock time. */
-function formatDeparture(d: DepartureView): string {
-  const when = d.minutesRemaining < 60 ? `${d.minutesRemaining} min` : formatTime(d.time);
-  return `${SOURCE_ICON[d.source]} ${when}`;
+function formatWhen(d: DepartureView): string {
+  return d.minutesRemaining < 60 ? `${d.minutesRemaining} min` : formatTime(d.time);
 }
 
-function formatDirection(direction: DirectionView): string {
-  const code = direction.line?.id;
+/** One row per train, like the panel at the stop: line, destination, wait. */
+function formatRow(d: DepartureView): string {
+  const code = d.line?.id;
   const line = code ? `${lineNumberToEmoji(code)} <b>${lineNumberToName(code)}</b>` : "⚪";
-  const headsign = direction.headsign ? ` → ${direction.headsign}` : "";
-  return `${line}${headsign}: ${direction.departures.map(formatDeparture).join(" · ")}`;
+  const destination = d.headsign ? ` ${d.headsign}` : "";
+  return `${line}${destination} — <b>${formatWhen(d)}</b> ${SOURCE_ICON[d.source]}`;
 }
 
 export function stationBoardKeyboard(t: Translate, stationId: string): InlineKeyboard {
@@ -33,15 +30,14 @@ export function stationBoardKeyboard(t: Translate, stationId: string): InlineKey
 }
 
 export function formatStationBoard(t: Translate, data: BoardResult, updatedAt?: Date): string {
-  const departures = data.directions.flatMap((d) => d.departures);
   const parts = [
     [
       t("stationBoardTitle", { station: data.station.name }),
       "",
-      t("stationBoardWindow", { minutes: data.windowMinutes }),
-      ...data.directions.map(formatDirection),
+      t("nextDepartures"),
+      ...data.departures.map(formatRow),
       "",
-      t(legendKey(departures)),
+      t(legendKey(data.departures)),
     ].join("\n"),
   ];
   if (data.liveDown) parts.push(t("liveDown"));

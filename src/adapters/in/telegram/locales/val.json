@@ -1,6 +1,6 @@
 {
   "usage": "⚠️ Ús: /eixida &lt;origen&gt; - &lt;destí&gt;",
-  "helpText": "🤖 <b>Valencia Transit</b> — pròxims metros de València\n\n✍️ <b>El més ràpid: escriu-me el trajecte</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo cal posar majúscules ni accents: <i>nou octubre a xativa</i> també val.\n\n📱 <b>O usa els botons d'ací baix</b>\n🔎 <b>Estació</b> — totes les eixides d'una estació, per línia i sentit\n🧭 <b>Trajecte</b> — els teus preferits i últimes cerques a un toc, o escriu origen i destí pas a pas\n⭐ <b>Preferits</b> — els teus trajectes guardats\n🚇 <b>Línies</b> — línies i parades\n⚙️ <b>Ajustos</b> — idioma, privacitat i ajuda\n\n<b>Sota cada resultat</b>\n🔄 actualitza els temps · ⭐ guarda el trajecte",
+  "helpText": "🤖 <b>Valencia Transit</b> — pròxims metros de València\n\n✍️ <b>El més ràpid: escriu-me el trajecte</b>\n· <code>Nou d'Octubre a Xàtiva</code>\n· <code>Benimaclet - Colón</code>\nNo cal posar majúscules ni accents: <i>nou octubre a xativa</i> també val.\n\n📱 <b>O usa els botons d'ací baix</b>\n🔎 <b>Estació</b> — pròximes eixides d'una estació, en ordre d'hora\n🧭 <b>Trajecte</b> — els teus preferits i últimes cerques a un toc, o escriu origen i destí pas a pas\n⭐ <b>Preferits</b> — els teus trajectes guardats\n🚇 <b>Línies</b> — línies i parades\n⚙️ <b>Ajustos</b> — idioma, privacitat i ajuda\n\n<b>Sota cada resultat</b>\n🔄 actualitza els temps · ⭐ guarda el trajecte",
   "privacyText": "🔒 <b>Privacitat</b>\n\nPer a funcionar i millorar el bot, guardem:\n· El teu ID de Telegram, per a recordar el teu idioma.\n· Les estacions i línies que consultes, amb la data, per a estadístiques d'ús.\n· Els teus trajectes favorits i els 5 últims que has buscat, per a oferir-te'ls de nou, amb els noms que els pose. S'esborren junt amb les teues dades.\n\nNo guardem el teu nom, el teu usuari ni el teu número de telèfon, i no compartim res amb tercers. Els horaris en directe es demanen a FGV sense enviar cap dada teua.\n\nPer a consultar o esborrar les teues dades, escriu a {{email}}.",
   "privacyCode": "Inclou en el correu el teu codi d'usuari:\n<code>{{code}}</code>",
   "nextDepartures": "Pròximes eixides:",
@@ -74,7 +74,6 @@
   "menuStation": "🔎 Estació",
   "askStation": "🚉 Quina estació? Escriu el seu nom.",
   "stationBoardTitle": "🚉 <b>{{station}}</b>",
-  "stationBoardWindow": "Eixides en els pròxims {{minutes}} min:",
   "stationBoardEmpty": "🚉 <b>{{station}}</b>\n\nNo ix cap tren en els pròxims {{minutes}} min.",
   "allDeparturesButton": "🚉 Totes les eixides d'esta estació"
 }
