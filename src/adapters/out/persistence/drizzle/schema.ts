@@ -297,3 +297,15 @@ export const savedJourneys = pgTable(
     }),
   }),
 );
+
+export const favoriteStations = pgTable(
+  "favorite_stations",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    stationId: text("station_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.userId, t.stationId] }) }),
+);

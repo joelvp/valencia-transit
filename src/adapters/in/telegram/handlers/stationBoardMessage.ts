@@ -22,11 +22,19 @@ function formatRow(d: DepartureView): string {
   return `${line}${destination} — <b>${formatWhen(d)}</b> ${SOURCE_ICON[d.source]}`;
 }
 
-export function stationBoardKeyboard(t: Translate, stationId: string): InlineKeyboard {
-  return new InlineKeyboard().text(
-    t("refreshButton"),
-    encodeCallback({ type: "station_board", stationId, refresh: true }),
-  );
+/** Refresh, then save/saved; tapping the favourite button toggles it. */
+export function stationBoardKeyboard(
+  t: Translate,
+  stationId: string,
+  isFavorite: boolean,
+): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(t("refreshButton"), encodeCallback({ type: "station_board", stationId, refresh: true }))
+    .row()
+    .text(
+      isFavorite ? t("savedButton") : t("saveButton"),
+      encodeCallback({ type: isFavorite ? "station_unsave" : "station_save", stationId }),
+    );
 }
 
 export function formatStationBoard(t: Translate, data: BoardResult, updatedAt?: Date): string {

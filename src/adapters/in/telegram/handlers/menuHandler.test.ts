@@ -30,12 +30,12 @@ const journey = (o: string, d: string) => ({
   destinationName: `N${d}`,
 });
 
-function makeHandler(saved = {}) {
+function makeHandler(saved = {}, favorites = makeFavorites(saved)) {
   const scheduler = { cancel: mock(() => undefined) };
   const listLines = { execute: mock(() => Promise.resolve([])) };
   const handler = menuHandler({
     scheduler: scheduler as never,
-    favorites: asFavorites(makeFavorites(saved)),
+    favorites: asFavorites(favorites),
     listLines: listLines as never,
     eventBus,
     contactEmail: "p@example.com",
@@ -75,6 +75,32 @@ describe("menuHandler", () => {
     expect(rows[0]!.text).toStartWith("⭐");
     expect(rows[1]!.text).toStartWith("🕘");
     expect(conversations.get(51)?.step).toBe("awaiting_origin");
+  });
+
+  it("should offer the favourite stations when asking for a station", async () => {
+    const { handler } = makeHandler({ stations: [{ id: "7", name: "Xàtiva" }] });
+    const ctx = makeCtx("🔎 Estación", 55);
+
+    await handler(ctx as never);
+
+    const [text, opts] = ctx.reply.mock.calls[0] as [string, { reply_markup: Keyboard }];
+    expect(text).toContain("Elige una estación");
+    expect(opts.reply_markup.inline_keyboard).toEqual([
+      [{ text: "⭐ Xàtiva", callback_data: "sb|o|7" }],
+      [{ text: "✖️ Cancelar", callback_data: "cx" }],
+    ]);
+    expect(conversations.get(55)?.step).toBe("awaiting_station");
+  });
+
+  it("should still ask for a station when the favourites cannot be read", async () => {
+    const favorites = makeFavorites();
+    favorites.stations.list.execute = mock(() => Promise.reject(new Error("db")));
+    const { handler } = makeHandler({}, favorites);
+    const ctx = makeCtx("🔎 Estación", 56);
+
+    await handler(ctx as never);
+
+    expect((ctx.reply.mock.calls[0] as [string])[0]).toContain("¿Qué estación?");
   });
 
   it("should only ask the origin plus cancel when nothing is saved", async () => {

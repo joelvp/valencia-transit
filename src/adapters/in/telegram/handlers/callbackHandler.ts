@@ -24,7 +24,8 @@ import { handleFavoriteEditCallback } from "./favoriteEditHandler";
 import { handleLanguageCallback } from "./languageHandler";
 import { handleLineStationsCallback, handleLocationCallback } from "./lineStationsHandler";
 import { settingsCallbackHandler } from "./menuHandler";
-import { handleStationBoardCallback } from "./stationBoardHandler";
+import { handleStationBoardCallback, handleStationGoCallback } from "./stationBoardHandler";
+import { handleStationFavoriteCallback, handleStationListRemove } from "./favoriteStationHandler";
 import { handleCancelCallback } from "./searchPrompt";
 import {
   handlePickCallback,
@@ -102,8 +103,22 @@ export function callbackHandler(deps: CallbackDeps) {
           action,
           deps.getStationDepartures,
           deps.conversations,
+          deps.favorites.stations,
           isDebounced,
         );
+      case "station_go":
+        return handleStationGoCallback(
+          ctx,
+          action,
+          deps.getStationDepartures,
+          deps.conversations,
+          deps.favorites.stations,
+        );
+      case "station_save":
+      case "station_unsave":
+        return handleStationFavoriteCallback(ctx, action, deps.favorites.stations);
+      case "station_list_remove":
+        return handleStationListRemove(ctx, action, deps.favorites);
       case "settings":
         return settings(ctx, action);
       case "cancel":

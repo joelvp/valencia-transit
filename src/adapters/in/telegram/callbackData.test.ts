@@ -37,6 +37,10 @@ const CASES: [CallbackAction, string][] = [
   [{ type: "pick_destination", originId: O, destinationId: D }, `d|d|${D}|${O}`],
   [{ type: "station_board", stationId: O, refresh: false }, `sb|o|${O}`],
   [{ type: "station_board", stationId: O, refresh: true }, `sb|r|${O}`],
+  [{ type: "station_go", stationId: O }, `sg|${O}`],
+  [{ type: "station_save", stationId: O }, `fs|s|${O}`],
+  [{ type: "station_unsave", stationId: O }, `fs|r|${O}`],
+  [{ type: "station_list_remove", stationId: O }, `fs|l|${O}`],
   [{ type: "settings", screen: "lang" }, "set|lang"],
   [{ type: "settings", screen: "privacy" }, "set|privacy"],
   [{ type: "settings", screen: "help" }, "set|help"],
@@ -54,7 +58,7 @@ describe("callbackData", () => {
 
   it("should cover every action type", () => {
     const types = new Set(CASES.map(([action]) => action.type));
-    expect(types.size).toBe(21);
+    expect(types.size).toBe(25);
   });
 
   it("should accept data of exactly 64 bytes", () => {

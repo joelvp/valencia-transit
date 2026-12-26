@@ -61,7 +61,14 @@ export function departureHandler(
       }
 
       if (state?.step === "awaiting_station") {
-        await handleStationInput(ctx, text, resolveStation, getStationDepartures, conversations);
+        await handleStationInput(
+          ctx,
+          text,
+          resolveStation,
+          getStationDepartures,
+          conversations,
+          favorites.stations,
+        );
         return;
       }
 
