@@ -19,7 +19,7 @@ export class StationBoard {
     });
   }
 
-  /** Directions ordered by line, then by their next departure. */
+  /** Directions ordered by their next departure; ties by line, unknown lines last. */
   build(input: BoardInput): BoardDirection[] {
     const groups = new Map<string, Departure[]>();
     for (const departure of this.merger.build(input)) {
@@ -28,17 +28,19 @@ export class StationBoard {
     }
     return [...groups.values()]
       .map((d) => new BoardDirection(d[0]!.line, d[0]!.headsign, d.slice(0, this.perDirection)))
-      .sort(byLineThenNext);
+      .sort(byNextThenLine);
   }
 }
 
-function byLineThenNext(a: BoardDirection, b: BoardDirection): number {
+function byNextThenLine(a: BoardDirection, b: BoardDirection): number {
+  return a.next.minutesRemaining - b.next.minutesRemaining || byLine(a, b);
+}
+
+function byLine(a: BoardDirection, b: BoardDirection): number {
   const lineA = a.line?.lineId.code;
   const lineB = b.line?.lineId.code;
-  if (lineA !== lineB) {
-    if (lineA === undefined) return 1;
-    if (lineB === undefined) return -1;
-    return lineA.localeCompare(lineB, undefined, { numeric: true });
-  }
-  return a.next.minutesRemaining - b.next.minutesRemaining;
+  if (lineA === lineB) return 0;
+  if (lineA === undefined) return 1;
+  if (lineB === undefined) return -1;
+  return lineA.localeCompare(lineB, undefined, { numeric: true });
 }

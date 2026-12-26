@@ -34,7 +34,7 @@ const input = (over: Partial<Parameters<StationBoard["build"]>[0]> = {}) => ({
 });
 
 describe("StationBoard", () => {
-  it("should group departures by line and direction, ordered by line", () => {
+  it("should group departures by line and direction, ordered by next departure", () => {
     const result = board.build(
       input({
         today: [
@@ -48,10 +48,10 @@ describe("StationBoard", () => {
     );
 
     expect(summary(result)).toEqual([
-      ["1", "Bétera", ["4", "14"]],
-      ["1", "Castelló", ["8"]],
-      ["3", "Rafelbunyol", ["5"]],
       ["10", "Natzaret", ["2"]],
+      ["1", "Bétera", ["4", "14"]],
+      ["3", "Rafelbunyol", ["5"]],
+      ["1", "Castelló", ["8"]],
     ]);
   });
 
@@ -72,12 +72,28 @@ describe("StationBoard", () => {
     expect(summary(result)).toEqual([["1", "Bétera", ["6L", "20"]]]);
   });
 
-  it("should put departures without a known line last", () => {
+  it("should order by the live time when it changes which direction leaves first", () => {
     const result = board.build(
-      input({ today: [run("10:01", null, "Somewhere"), run("10:09", L3, "Rafelbunyol")] }),
+      input({
+        today: [run("10:04", L1, "Bétera"), run("10:05", L3, "Rafelbunyol")],
+        live: [new LiveArrival(L1.lineId, "Bétera", 7)],
+      }),
     );
 
-    expect(summary(result).map((d) => d[0])).toEqual(["3", null]);
+    expect(summary(result)).toEqual([
+      ["3", "Rafelbunyol", ["5"]],
+      ["1", "Bétera", ["7L"]],
+    ]);
+  });
+
+  it("should break ties by line number, with unknown lines last", () => {
+    const today = [
+      run("10:05", null, "Somewhere"),
+      run("10:05", L10, "Natzaret"),
+      run("10:05", L3, "Rafelbunyol"),
+    ];
+
+    expect(summary(board.build(input({ today }))).map((d) => d[0])).toEqual(["3", "10", null]);
   });
 
   it("should return no directions when nothing leaves", () => {
