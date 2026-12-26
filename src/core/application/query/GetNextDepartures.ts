@@ -13,7 +13,10 @@ import { ScheduledRun } from "@/core/domain/departure/ScheduledRun";
 import type { Line } from "@/core/domain/line/Line";
 import type { LineCatalog } from "@/core/domain/line/LineCatalog";
 import type { LiveArrival } from "@/core/domain/live/LiveArrival";
-import type { LiveDepartureProvider } from "@/core/domain/live/LiveDepartureProvider";
+import type {
+  LiveDepartureProvider,
+  LiveLookupUrgency,
+} from "@/core/domain/live/LiveDepartureProvider";
 import type { NetworkCatalog } from "@/core/domain/network/NetworkCatalog";
 import { StationId } from "@/core/domain/station/StationId";
 import type { StationDirectory } from "@/core/domain/station/StationDirectory";
@@ -40,6 +43,8 @@ export type GetNextDeparturesResult =
       searchedAt: Date;
       /** The live source is confirmed down (not a one-off failure): times are scheduled only. */
       liveDown: boolean;
+      /** The live source answered: with no live departures, these trains are still too far ahead. */
+      liveAnswered: boolean;
     }
   | {
       type: "no_more_today";
@@ -159,7 +164,11 @@ export class GetNextDepartures {
       };
     }
 
-    const { live, liveDown } = await this.tryLiveArrivals(origin.id, now);
+    const { live, liveDown, liveAnswered } = await this.tryLiveArrivals(
+      origin.id,
+      now,
+      mode === "auto_refresh" ? "background" : "interactive",
+    );
     const departures = this.board.build({
       today: todayRuns.map((r) => toScheduledRun(r, servingLines)),
       crossover: crossoverRuns.map((r) => toScheduledRun(r, servingLines)),
@@ -192,6 +201,7 @@ export class GetNextDepartures {
       timezone: network.timezone,
       searchedAt: now,
       liveDown,
+      liveAnswered,
     };
   }
 
@@ -199,19 +209,25 @@ export class GetNextDepartures {
   private async tryLiveArrivals(
     originId: StationId,
     now: Date,
-  ): Promise<{ live: LiveArrival[]; liveDown: boolean }> {
-    if (!this.liveDepartureProvider) return { live: [], liveDown: false };
+    urgency: LiveLookupUrgency,
+  ): Promise<{ live: LiveArrival[]; liveDown: boolean; liveAnswered: boolean }> {
+    if (!this.liveDepartureProvider) return { live: [], liveDown: false, liveAnswered: false };
     try {
       return {
-        live: await this.liveDepartureProvider.findLiveArrivals(originId, now),
+        live: await this.liveDepartureProvider.findLiveArrivals(originId, now, urgency),
         liveDown: false,
+        liveAnswered: true,
       };
     } catch (error) {
       logger.warn(
         { originId: originId.value, err: error instanceof Error ? error.message : String(error) },
         "Live departures failed, falling back to scheduled",
       );
-      return { live: [], liveDown: error instanceof LiveSourceDownError };
+      return {
+        live: [],
+        liveDown: error instanceof LiveSourceDownError,
+        liveAnswered: false,
+      };
     }
   }
 }

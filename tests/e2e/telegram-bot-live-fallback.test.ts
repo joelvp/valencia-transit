@@ -71,6 +71,7 @@ describe("TelegramBot live-departures fail-safe E2E", () => {
         "https://fgv.test/api",
         50,
       ),
+      50,
     );
     const getNextDepartures = new GetNextDepartures(
       container.stationDirectory,

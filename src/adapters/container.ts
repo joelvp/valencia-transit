@@ -139,7 +139,8 @@ export function createContainer(): Container {
     notifyAdminOfTimetables,
   ]);
 
-  const { timeoutMs, hedgeAfterMs, route, preferredRoute, health } = publicConfig.liveDepartures;
+  const { timeoutMs, backgroundTimeoutMs, hedgeAfterMs, route, preferredRoute, health } =
+    publicConfig.liveDepartures;
   const liveNetwork = new NetworkId(publicConfig.liveDepartures.network);
   const proxy = createProxyRoute(secrets);
   if (route !== "direct" && !proxy) {
@@ -183,7 +184,12 @@ export function createContainer(): Container {
     new Map<string, LiveDepartureProvider>([
       [
         liveNetwork.value,
-        new LiveDepartureProviderFgv(liveNetwork, liveStationLinkRepository, liveRouter),
+        new LiveDepartureProviderFgv(
+          liveNetwork,
+          liveStationLinkRepository,
+          liveRouter,
+          backgroundTimeoutMs,
+        ),
       ],
     ]),
   );

@@ -201,6 +201,7 @@ describe("departure search characterisation", () => {
           METRO,
           container.liveStationLinkRepository,
           new FgvApiClient(fetchFn, "https://fgv.test/api", 50),
+          50,
         )
       : undefined;
     return new GetNextDepartures(

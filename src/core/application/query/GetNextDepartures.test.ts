@@ -143,6 +143,7 @@ describe("GetNextDepartures", () => {
       timezone: "Europe/Madrid",
       searchedAt: now,
       liveDown: false,
+      liveAnswered: false,
     });
   });
 
@@ -266,6 +267,29 @@ describe("GetNextDepartures", () => {
     ]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("should flag liveAnswered when the source answers, even without these trains", async () => {
+    const run = (findLiveArrivals: LiveDepartureProvider["findLiveArrivals"]) =>
+      build({ live: { findLiveArrivals } }).useCase.execute("test:S1", "test:S2", now, TG);
+
+    expect(await run(async () => [])).toMatchObject({ liveAnswered: true, liveDown: false });
+    expect(await run(() => Promise.reject(new Error("boom")))).toMatchObject({
+      liveAnswered: false,
+    });
+  });
+
+  it("should look up live arrivals in the background only on an automatic refresh", async () => {
+    const findLiveArrivals = mock<LiveDepartureProvider["findLiveArrivals"]>(async () => []);
+    const { useCase } = build({ live: { findLiveArrivals } });
+
+    await useCase.execute("test:S1", "test:S2", now, TG);
+    await useCase.execute("test:S1", "test:S2", now, { ...TG, mode: "auto_refresh" });
+
+    expect(findLiveArrivals.mock.calls.map((call) => call[2])).toEqual([
+      "interactive",
+      "background",
+    ]);
   });
 
   it("should flag liveDown only when the live source is confirmed down", async () => {

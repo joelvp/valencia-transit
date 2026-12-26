@@ -61,6 +61,16 @@ function setup(
 }
 
 describe("RoutedFgvClient", () => {
+  it("should use the caller's deadline instead of its own when given", async () => {
+    const direct = fakeClient(async () => RESPONSE);
+    const { client } = setup(direct, undefined);
+    const deadline = AbortSignal.timeout(5000);
+
+    await client.fetchPrevisiones(78, deadline);
+
+    expect(direct.signals).toEqual([deadline]);
+  });
+
   it("should use the start route and not switch while it answers", async () => {
     const direct = fakeClient(async () => RESPONSE);
     const proxy = fakeClient(async () => RESPONSE);
