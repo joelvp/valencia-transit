@@ -349,7 +349,7 @@ describe("live retry attempt", () => {
 
   const info = (isLast: boolean, cancelled = false) => ({
     attempt: 1,
-    isLast,
+    isLast: () => isLast,
     isCancelled: () => cancelled,
   });
   const edited = (ctx: ReturnType<typeof makeCtx>) =>

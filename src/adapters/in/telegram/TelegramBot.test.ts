@@ -46,7 +46,14 @@ function makeBot(disableRateLimit = true, adminChatId: string | undefined = "999
     support: {
       refresh: {
         scheduler: new LiveRetryScheduler(
-          { intervalSeconds: 30, notYetIntervalSeconds: 60, maxAttempts: 4, maxConcurrent: 20 },
+          {
+            intervalSeconds: 30,
+            notYetIntervalSeconds: 60,
+            firstIntervalSeconds: 30,
+            notYetMaxAttempts: 4,
+            maxAttempts: 4,
+            maxConcurrent: 20,
+          },
           async () => false,
         ),
       },

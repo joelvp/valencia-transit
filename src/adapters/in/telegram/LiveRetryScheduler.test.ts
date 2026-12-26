@@ -7,7 +7,14 @@ import {
   type Timers,
 } from "./LiveRetryScheduler";
 
-const CONFIG = { intervalSeconds: 30, notYetIntervalSeconds: 60, maxAttempts: 3, maxConcurrent: 2 };
+const CONFIG = {
+  firstIntervalSeconds: 10,
+  intervalSeconds: 30,
+  maxAttempts: 3,
+  notYetIntervalSeconds: 60,
+  notYetMaxAttempts: 4,
+  maxConcurrent: 2,
+};
 
 function makeTimers() {
   const pending = new Map<number, { fn: () => Promise<void>; ms: number }>();
@@ -39,12 +46,12 @@ function makeScheduler(isLive: (id: string) => Promise<boolean> = async () => tr
 }
 
 describe("LiveRetryScheduler", () => {
-  it("should schedule the first attempt after the configured interval", () => {
+  it("should schedule the first attempt soon after a failed lookup", () => {
     const { scheduler, clock } = makeScheduler();
 
     scheduler.start(1, async () => "pending");
 
-    expect([...clock.pending.values()].map((t) => t.ms)).toEqual([30_000]);
+    expect([...clock.pending.values()].map((t) => t.ms)).toEqual([10_000]);
   });
 
   it("should stop retrying once an attempt reports done", async () => {
@@ -63,7 +70,7 @@ describe("LiveRetryScheduler", () => {
     const seen: [number, boolean][] = [];
 
     scheduler.start(1, async ({ attempt, isLast }) => {
-      seen.push([attempt, isLast]);
+      seen.push([attempt, isLast("pending")]);
       return "pending";
     });
     await clock.fire();
@@ -78,17 +85,35 @@ describe("LiveRetryScheduler", () => {
     expect(clock.pending.size).toBe(0);
   });
 
-  it("should wait longer before the next attempt when the source answered without the trains", async () => {
+  it("should check again soon and then less often when the source answered without the trains", async () => {
     const { scheduler, clock } = makeScheduler();
-    const outcomes: RetryOutcome[] = ["pending", "not_yet"];
+    const outcomes: RetryOutcome[] = ["not_yet", "pending", "done"];
     const waits = () => [...clock.pending.values()].map((t) => t.ms);
 
     scheduler.start(1, async () => outcomes.shift()!, "not_yet");
-    expect(waits()).toEqual([60_000]);
-    await clock.fire();
     expect(waits()).toEqual([30_000]);
     await clock.fire();
     expect(waits()).toEqual([60_000]);
+    await clock.fire();
+    expect(waits()).toEqual([30_000]);
+  });
+
+  it("should count failures and answers without the trains against separate limits", async () => {
+    const { scheduler, clock } = makeScheduler();
+    const outcomes: RetryOutcome[] = [
+      "pending",
+      "not_yet",
+      "not_yet",
+      "not_yet",
+      "pending",
+      "not_yet",
+    ];
+    const attempt = mock<RetryAttempt>(async () => outcomes.shift()!);
+
+    scheduler.start(1, attempt);
+    while (clock.pending.size > 0) await clock.fire();
+
+    expect(attempt).toHaveBeenCalledTimes(6);
   });
 
   it("should cancel the previous retry of a chat when a new one starts", async () => {

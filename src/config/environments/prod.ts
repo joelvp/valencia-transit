@@ -17,7 +17,14 @@ const config: PublicConfig = {
     probe: { intervalMinutes: 5, fgvStationId: 13, slowCheckTimeoutMs: 10_000 },
     alerts: { notifyAfterMinutes: 30, dailySummaryAt: "23:00" },
   },
-  liveRetry: { intervalSeconds: 3, notYetIntervalSeconds: 60, maxAttempts: 20, maxConcurrent: 20 },
+  liveRetry: {
+    firstIntervalSeconds: 1,
+    intervalSeconds: 3,
+    maxAttempts: 20,
+    notYetIntervalSeconds: 15,
+    notYetMaxAttempts: 80,
+    maxConcurrent: 20,
+  },
   telegram: { conversationTtlMinutes: 15 },
   timetableUpdates: {
     enabled: true,

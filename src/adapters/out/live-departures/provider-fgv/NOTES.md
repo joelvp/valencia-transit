@@ -68,11 +68,13 @@ Not a substitute for a circuit breaker: if FGV is fully down, every lookup still
 
 When a Telegram search shows only scheduled times, it is retried in the background. Two cases:
 
-- **The lookup failed** → retry every `liveRetry.intervalSeconds` (3 s), each with
+- **The lookup failed** → retry after 1 s (`liveRetry.firstIntervalSeconds`: a repeated lookup usually
+  works at once), then every 3 s (`intervalSeconds`), up to 20 times, each with
   `liveDepartures.backgroundTimeoutMs` (5 s) instead of `timeoutMs`: nobody is waiting, and FGV is
   sometimes slow rather than silent. Of the 287 slow checks of 2026-12-21 to 26 in dev, 63% answered
   within 2.5 s, 84% within 5 s and 93% within 10 s. 5 s because a hung request delays the next try.
-- **FGV answered without these trains** → retry every `liveRetry.notYetIntervalSeconds` (60 s). A
+- **FGV answered without these trains** → retry after 3 s in case the board was incomplete, then every
+  15 s (`liveRetry.notYetIntervalSeconds`) for about 20 min. A
   station's board holds only a few trains, so its reach depends on how busy it is: about 13-15 min
   at Benimaclet, Xàtiva or Colón, over an hour at Foios or Bétera (2026-12-26, 20:15). Before that,
   asking every 3 s finds nothing.

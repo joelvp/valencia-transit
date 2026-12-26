@@ -51,11 +51,14 @@ export interface PublicConfig {
   };
   /** Background re-checks of a scheduled-only result until live data shows up (Telegram). */
   liveRetry: {
-    /** Wait after a failed lookup. */
+    /** Wait before the first retry of a failed lookup, then between the next ones. */
+    firstIntervalSeconds: number;
     intervalSeconds: number;
-    /** Wait after the source answered but doesn't cover these trains yet (too far ahead). */
-    notYetIntervalSeconds: number;
     maxAttempts: number;
+    /** Same when the source answered but doesn't cover these trains yet (too far ahead); its first
+     *  retry waits `intervalSeconds`. */
+    notYetIntervalSeconds: number;
+    notYetMaxAttempts: number;
     /** Retries running at once across all chats; above it a search just doesn't retry. */
     maxConcurrent: number;
   };

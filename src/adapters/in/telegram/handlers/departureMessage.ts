@@ -10,6 +10,7 @@ import type {
   LiveRetryScheduler,
   RetryAttemptInfo,
   RetryOutcome,
+  RetryReason,
 } from "@/adapters/in/telegram/LiveRetryScheduler";
 import { encodeCallback } from "@/adapters/in/telegram/callbackData";
 import { formatClock, formatDepartures } from "./formatters";
@@ -200,7 +201,9 @@ async function retryOnce(
   if (result.type !== "departures" || info.isCancelled()) return "done";
 
   const hasLive = result.departures.some((d) => d.source === "live");
-  const waiting = !hasLive && !result.liveDown && result.departures.length > 0 && !info.isLast;
+  const reason: RetryReason = result.liveAnswered ? "not_yet" : "pending";
+  const waiting =
+    !hasLive && !result.liveDown && result.departures.length > 0 && !info.isLast(reason);
   if (hasLive) {
     logger.info(
       { originId: previous.origin.id, attempt: info.attempt },
@@ -223,6 +226,5 @@ async function retryOnce(
       reply_markup: view.reply_markup,
     }),
   );
-  if (!waiting) return "done";
-  return result.liveAnswered ? "not_yet" : "pending";
+  return waiting ? reason : "done";
 }

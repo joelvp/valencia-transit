@@ -1,11 +1,16 @@
 import { logger } from "@/config/logger";
 
 export interface LiveRetryConfig {
-  /** Wait after a failed lookup. */
+  /** Wait before the first retry of a failed lookup. */
+  firstIntervalSeconds: number;
+  /** Wait between failed lookups. */
   intervalSeconds: number;
-  /** Wait after the source answered without these trains. */
-  notYetIntervalSeconds: number;
+  /** Failed lookups before giving up. */
   maxAttempts: number;
+  /** Wait between lookups the source answers without these trains (the first comes sooner). */
+  notYetIntervalSeconds: number;
+  /** Lookups answered without these trains before giving up. */
+  notYetMaxAttempts: number;
   maxConcurrent: number;
 }
 
@@ -16,12 +21,14 @@ export interface Timers {
 
 /** `pending`: the lookup failed, try again soon. `not_yet`: the source answered but doesn't cover
  *  these trains yet, so check less often. */
-export type RetryOutcome = "pending" | "not_yet" | "done";
+export type RetryOutcome = RetryReason | "done";
+export type RetryReason = "pending" | "not_yet";
 
 export interface RetryAttemptInfo {
   /** 1-based. */
   attempt: number;
-  isLast: boolean;
+  /** True if no retry would follow this attempt when it ends for that reason. */
+  isLast: (reason: RetryReason) => boolean;
   /** True once a newer search in the chat superseded this retry: the attempt must not edit. */
   isCancelled: () => boolean;
 }
@@ -54,21 +61,18 @@ export class LiveRetryScheduler {
   }
 
   /** `reason` is why the first result had no live data; it sets the wait before the first attempt. */
-  start(
-    chatId: number,
-    attempt: RetryAttempt,
-    reason: Exclude<RetryOutcome, "done"> = "pending",
-  ): void {
+  start(chatId: number, attempt: RetryAttempt, reason: RetryReason = "pending"): void {
     this.cancel(chatId);
     if (this.active.size >= this.config.maxConcurrent) return;
 
     const retry: ActiveRetry = { handle: undefined, cancelled: false };
     this.active.set(chatId, retry);
 
-    const schedule = (n: number, after: Exclude<RetryOutcome, "done">): void => {
-      const { intervalSeconds, notYetIntervalSeconds } = this.config;
-      const seconds = after === "not_yet" ? notYetIntervalSeconds : intervalSeconds;
-      retry.handle = this.timers.setTimeout(() => run(n), seconds * 1000);
+    const used: Record<RetryReason, number> = { pending: 0, not_yet: 0 };
+    const isLast = (reason: RetryReason): boolean => used[reason] + 1 >= this.limitOf(reason);
+    const schedule = (n: number, after: RetryReason): void => {
+      const ms = this.waitSeconds(n, after) * 1000;
+      retry.handle = this.timers.setTimeout(() => run(n), ms);
     };
     const finish = (): void => {
       if (this.active.get(chatId) === retry) this.active.delete(chatId);
@@ -78,18 +82,30 @@ export class LiveRetryScheduler {
       try {
         const outcome = await attempt({
           attempt: n,
-          isLast: n >= this.config.maxAttempts,
+          isLast,
           isCancelled: () => retry.cancelled,
         });
         if (retry.cancelled) return;
-        if (outcome !== "done" && n < this.config.maxAttempts) schedule(n + 1, outcome);
-        else finish();
+        if (outcome === "done" || isLast(outcome)) return finish();
+        used[outcome]++;
+        schedule(n + 1, outcome);
       } catch (err) {
         logger.warn({ err, chatId }, "Live retry stopped after an error");
         finish();
       }
     };
     schedule(1, reason);
+  }
+
+  private limitOf(reason: RetryReason): number {
+    return reason === "not_yet" ? this.config.notYetMaxAttempts : this.config.maxAttempts;
+  }
+
+  /** The first retry comes sooner: a repeated lookup usually works, and a board may be incomplete. */
+  private waitSeconds(attempt: number, reason: RetryReason): number {
+    const { firstIntervalSeconds, intervalSeconds, notYetIntervalSeconds } = this.config;
+    if (reason === "pending") return attempt === 1 ? firstIntervalSeconds : intervalSeconds;
+    return attempt === 1 ? intervalSeconds : notYetIntervalSeconds;
   }
 
   cancel(chatId: number): void {

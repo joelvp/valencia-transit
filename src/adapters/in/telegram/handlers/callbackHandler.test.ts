@@ -12,7 +12,14 @@ const conversations = new InMemoryConversationStore(60_000);
 
 const noRetry = {
   scheduler: new LiveRetryScheduler(
-    { intervalSeconds: 30, notYetIntervalSeconds: 60, maxAttempts: 4, maxConcurrent: 20 },
+    {
+      intervalSeconds: 30,
+      notYetIntervalSeconds: 60,
+      firstIntervalSeconds: 30,
+      notYetMaxAttempts: 4,
+      maxAttempts: 4,
+      maxConcurrent: 20,
+    },
     async () => false,
   ),
 };
